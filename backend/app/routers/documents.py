@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -8,7 +8,7 @@ from app.dependencies import get_current_student, require_admin
 from app.models import Chunk, Document, User
 from app.schemas.document import DocumentCreate, DocumentOut
 from app.schemas.document_request import DocumentRequestCreate, DocumentRequestOut
-from app.services import stub_data
+from app.services import ingest_service, retrieval, stub_data
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -72,6 +72,64 @@ def create_document(
     return document
 
 
+@router.get("/search", response_model=list[dict])
+def search_knowledge_base(
+    q: str,
+    limit: int = 5,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    top_k = min(max(limit, 1), 20)
+    matches = retrieval.search(db, q, top_k=top_k, min_score=0.0)
+    return [
+        {
+            "chunk_id": str(match.chunk_id),
+            "document_id": str(match.document_id),
+            "title": match.title,
+            "category": match.category,
+            "score": round(match.score, 4),
+            "content": match.content[:500],
+        }
+        for match in matches
+    ]
+
+
+@router.post("/pdf", response_model=dict, status_code=201)
+async def upload_pdf(
+    file: UploadFile = File(...),
+    title: str = Form(...),
+    category: str | None = Form(default=None),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    data = await file.read(ingest_service.MAX_PDF_BYTES + 1)
+    if len(data) > ingest_service.MAX_PDF_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="File exceeds 10 MB limit",
+        )
+    try:
+        document = ingest_service.ingest_pdf_bytes(
+            db,
+            data,
+            title=title,
+            category=category,
+            content_type=file.content_type or "",
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+
+    return {
+        "doc_id": str(document.id),
+        "title": document.title,
+        "category": document.category,
+        "chunked": document.chunked,
+        "embedded": document.chunked,
+    }
+
+
 @router.get("/{document_id}", response_model=DocumentOut)
 def get_document(
     document_id: UUID,
@@ -98,8 +156,14 @@ def rechunk_document(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    _get_document(document_id, db)
-    return {"detail": "Chunking and embedding will be implemented in Phase 3"}
+    document = _get_document(document_id, db)
+    count = ingest_service.rechunk_document(db, document)
+    db.refresh(document)
+    return {
+        "document_id": str(document.id),
+        "chunks": count,
+        "chunked": document.chunked,
+    }
 
 
 @router.get("/{document_id}/chunks", response_model=list[dict])

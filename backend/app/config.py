@@ -56,6 +56,20 @@ class Settings:
     FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
     BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
 
+    # RAG (Track A: hybrid keyword retrieval on Postgres; no paid services)
+    RAG_ENABLED = os.getenv("RAG_ENABLED", "true").lower() == "true"
+    RAG_TOP_K = int(os.getenv("RAG_TOP_K", "4"))
+    RAG_MIN_SCORE = float(os.getenv("RAG_MIN_SCORE", "0.15"))
+    RAG_TIMEOUT_SECONDS = float(os.getenv("RAG_TIMEOUT_SECONDS", "8"))
+    RAG_CACHE_TTL_SECONDS = int(os.getenv("RAG_CACHE_TTL_SECONDS", "120"))
+    RAG_CACHE_MAX_ENTRIES = int(os.getenv("RAG_CACHE_MAX_ENTRIES", "128"))
+
+    # RAG (Track B: optional embedding provider, disabled by default)
+    RAG_EMBEDDINGS_ENABLED = os.getenv("RAG_EMBEDDINGS_ENABLED", "false").lower() == "true"
+    EMBEDDINGS_API_KEY = os.getenv("EMBEDDINGS_API_KEY", "")
+    EMBEDDINGS_BASE_URL = os.getenv("EMBEDDINGS_BASE_URL", "")
+    EMBEDDINGS_MODEL = os.getenv("EMBEDDINGS_MODEL", "")
+    EMBEDDINGS_DIMENSIONS = int(os.getenv("EMBEDDINGS_DIMENSIONS", "384"))
+
 
 settings = Settings()
-

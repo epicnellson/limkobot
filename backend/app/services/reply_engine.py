@@ -8,7 +8,7 @@ LLM, then to the RAG stub.
 import re
 
 from app.services.llm_service import answer as llm_answer
-from app.services.rag_service import answer as rag_answer
+from app.services.rag_service import FALLBACK_TEXT, try_answer as rag_try_answer
 
 WELCOME_TEXT = (
     "Welcome to Limkokwing University! How can I help you today?\n\n"
@@ -131,6 +131,8 @@ FLAG_SEVERITY = "high"
 
 MENU_TRIGGERS = ("menu", "start", "main menu", "options", "0")
 
+_MENU_DIGIT = re.compile(r"^([0-5])[.)\]:]$")
+
 MENU = {
     "1": {
         "intent": "fees",
@@ -211,11 +213,26 @@ def _matches(text: str, keyword: str) -> bool:
     return keyword in text
 
 
+def _menu_option(text: str) -> dict | None:
+    """Resolve ``1``, ``1.``, ``1)`` and similar dot-number menu forms."""
+    option = MENU.get(text)
+    if option is not None:
+        return option
+    match = _MENU_DIGIT.match(text)
+    if match is not None:
+        return MENU.get(match.group(1))
+    return None
+
+
 def select_reply(message_text: str) -> tuple[str, str | None, str]:
-    """Return (reply, intent_type, routing) for a message."""
+    """Return (reply, intent_type, routing) for a message.
+
+    Order: menu/dot-number -> Krio LLM -> keyword rules -> RAG -> general LLM ->
+    static fallback. RAG is used only above ``RAG_MIN_SCORE``.
+    """
     text = message_text.lower().strip()
 
-    menu_option = MENU.get(text)
+    menu_option = _menu_option(text)
     if menu_option:
         return menu_option["reply"], menu_option["intent"], "menu"
 
@@ -233,11 +250,15 @@ def select_reply(message_text: str) -> tuple[str, str | None, str]:
                 return KRIO_WELCOME_TEXT, name, "rule"
             return rule["reply"], name, "rule"
 
+    rag_reply = rag_try_answer(message_text)
+    if rag_reply:
+        return rag_reply, None, "rag"
+
     generated = llm_answer(message_text)
     if generated:
         return generated, None, "llm"
 
-    return rag_answer(message_text), None, "rag"
+    return FALLBACK_TEXT, None, "rag"
 
 
 def is_negative(message_text: str) -> bool:

@@ -1,18 +1,185 @@
+"""Hybrid RAG answer generation.
+
+Flow: Track A keyword retrieval (and optional Track B vectors) over the
+knowledge base, then a short answer synthesized from the retrieved chunks by
+the existing free Groq client. Any failure, timeout, or low-confidence result
+returns ``None`` from :func:`try_answer` so the reply engine can continue to its
+general LLM step and, finally, the exact static fallback text.
+
+The public :func:`answer` keeps the original ``(query, conversation_id) -> str``
+contract and never raises.
+"""
+
+from __future__ import annotations
+
 import logging
+import queue
+import threading
+
+from app.config import settings
+from app.database import SessionLocal
+from app.services import retrieval
+from app.services.llm_service import answer as llm_answer
 
 logger = logging.getLogger(__name__)
 
+FALLBACK_TEXT = (
+    "I'm still learning about Limkokwing University, so I may not have that answer yet.\n\n"
+    "Reply 1. Fees, 2. Exam schedule, 3. Registration, 4. Programmes, "
+    "5 = Support, or type MENU. A staff member will follow up on anything else."
+)
+
+MAX_CONTEXT_CHARS = 2400
+MAX_SOURCE_CHARS = 600
+
+
+def _compact(text: str) -> str:
+    return " ".join((text or "").split())
+
+
+def _source_line(index: int, title: str, category: str | None) -> str:
+    label = title.strip() or "Knowledge base"
+    if category:
+        label = f"{label} ({category})"
+    return f"[{index}] {label}"
+
+
+def _format_context(chunks: list[retrieval.RetrievedChunk]) -> str:
+    blocks: list[str] = []
+    used = 0
+    for index, chunk in enumerate(chunks, start=1):
+        body = _compact(chunk.content)
+        if not body:
+            continue
+        block = f"{_source_line(index, chunk.title, chunk.category)}\n{body}"
+        if used + len(block) > MAX_CONTEXT_CHARS:
+            remaining = max(0, MAX_CONTEXT_CHARS - used)
+            if remaining < 120:
+                break
+            block = block[:remaining]
+        blocks.append(block)
+        used += len(block)
+        if used >= MAX_CONTEXT_CHARS:
+            break
+    return "\n\n".join(blocks)
+
+
+def _extractive_answer(chunks: list[retrieval.RetrievedChunk]) -> str:
+    """Deterministic fallback when the LLM is unavailable but retrieval hit."""
+    top = chunks[0]
+    snippet = _compact(top.content)[:MAX_SOURCE_CHARS]
+    if snippet and not snippet.endswith((".", "!", "?")):
+        snippet += "."
+    source = top.title.strip() or "the knowledge base"
+    if top.category:
+        source = f"{source} ({top.category})"
+    return f"Here is what I found:\n\n{snippet}\n\nSource: {source}"
+
+
+def _synthesize(query: str, chunks: list[retrieval.RetrievedChunk]) -> str | None:
+    context = _format_context(chunks)
+    if not context:
+        return None
+
+    generated = llm_answer(query, context=context)
+    if generated:
+        return generated
+    return _extractive_answer(chunks)
+
+
+def _run_pipeline(
+    query: str, conversation_id: str | None, db
+) -> str | None:
+    if not settings.RAG_ENABLED:
+        return None
+
+    owned_session = False
+    if db is None:
+        if SessionLocal is None:
+            return None
+        db = SessionLocal()
+        owned_session = True
+
+    try:
+        chunks = retrieval.search(
+            db,
+            query,
+            top_k=int(settings.RAG_TOP_K),
+            min_score=float(settings.RAG_MIN_SCORE),
+        )
+        if not chunks:
+            return None
+
+        best = max(chunk.score for chunk in chunks)
+        if best < float(settings.RAG_MIN_SCORE):
+            return None
+
+        answer = _synthesize(query, chunks)
+        logger.info(
+            "RAG answer query=%r conversation=%s chunks=%s score=%.3f",
+            query,
+            conversation_id,
+            len(chunks),
+            best,
+        )
+        return answer
+    except Exception:  # noqa: BLE001 - RAG must never break the webhook
+        logger.exception("RAG pipeline failed for query=%r", query)
+        return None
+    finally:
+        if owned_session:
+            db.close()
+
+
+def _run_with_timeout(query: str, conversation_id: str | None) -> str | None:
+    """Bound the whole pipeline (retrieval + LLM) by RAG_TIMEOUT_SECONDS."""
+    timeout = float(settings.RAG_TIMEOUT_SECONDS)
+    if timeout <= 0:
+        return _run_pipeline(query, conversation_id, None)
+
+    results: queue.Queue[str | None] = queue.Queue(maxsize=1)
+
+    def worker() -> None:
+        try:
+            results.put(_run_pipeline(query, conversation_id, None))
+        except Exception:  # noqa: BLE001 - never leak from the worker thread
+            logger.exception("RAG worker failed for query=%r", query)
+            results.put(None)
+
+    thread = threading.Thread(target=worker, name="rag-answer", daemon=True)
+    thread.start()
+    thread.join(timeout)
+    if thread.is_alive():
+        logger.warning("RAG timed out after %.1fs for query=%r", timeout, query)
+        return None
+
+    try:
+        return results.get_nowait()
+    except queue.Empty:
+        return None
+
+
+def try_answer(
+    query: str,
+    conversation_id: str | None = None,
+    db=None,
+) -> str | None:
+    """Return a grounded answer or ``None`` when confidence/track/failure says stop."""
+    if not (query or "").strip():
+        return None
+
+    if db is not None:
+        return _run_pipeline(query, conversation_id, db)
+    if SessionLocal is None:
+        return None
+    return _run_with_timeout(query, conversation_id)
+
 
 def answer(query: str, conversation_id: str | None = None) -> str:
-    """Generate a bot answer.
-
-    Phase 3 will replace this stub with the hybrid RAG pipeline:
-    vector + keyword retrieval over knowledge-base chunks, then LLM
-    answer generation with citations.
-    """
-    logger.info("RAG stub answer for query=%r conversation=%s", query, conversation_id)
-    return (
-        "I'm still learning about Limkokwing University, so I may not have that answer yet.\n\n"
-        "Reply 1. Fees, 2. Exam schedule, 3. Registration, 4. Programmes, "
-        "5 = Support, or type MENU. A staff member will follow up on anything else."
-    )
+    """Backward-compatible entry point; always returns usable text."""
+    try:
+        generated = try_answer(query, conversation_id=conversation_id)
+    except Exception:  # noqa: BLE001 - belt and braces for the webhook
+        logger.exception("RAG answer wrapper failed for query=%r", query)
+        generated = None
+    return generated or FALLBACK_TEXT
