@@ -183,6 +183,7 @@ def _keyword_search(
         WHERE (
                 c.content_tsv @@ plainto_tsquery('simple', :query)
                 OR c.content % :query
+                OR word_similarity(:query, c.content) > 0.35
                 OR word_similarity(:expanded, c.content) > 0.35
               )
         """
