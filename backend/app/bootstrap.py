@@ -5,6 +5,7 @@ is logged and swallowed instead of aborting application startup.
 """
 
 import logging
+from pathlib import Path
 
 from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
@@ -17,6 +18,8 @@ from app.models import User
 from app.services.auth_service import hash_password
 
 logger = logging.getLogger(__name__)
+
+RAG_MIGRATION_PATH = Path(__file__).resolve().parent.parent / "migrations" / "001_rag.sql"
 
 
 def ensure_admin(db: Session) -> User | None:
@@ -50,6 +53,31 @@ def ensure_admin(db: Session) -> User | None:
     return user
 
 
+def ensure_rag_schema() -> None:
+    """Apply the optional, additive RAG migration without failing startup.
+
+    Only Postgres is supported. Every error is logged so a missing extension or
+    insufficient privilege degrades to "keyword retrieval unavailable" instead
+    of stopping the webhook.
+    """
+    if engine is None:
+        return
+    if engine.dialect.name != "postgresql":
+        logger.info("Skipping RAG migration for %s backend", engine.dialect.name)
+        return
+    if not RAG_MIGRATION_PATH.exists():
+        logger.warning("RAG migration file missing: %s", RAG_MIGRATION_PATH)
+        return
+
+    try:
+        statement = RAG_MIGRATION_PATH.read_text(encoding="utf-8")
+        with engine.begin() as connection:
+            connection.exec_driver_sql(statement)
+        logger.info("RAG schema is ready")
+    except Exception as exc:  # noqa: BLE001 - optional feature must not block startup
+        logger.error("RAG schema migration failed: %s", exc)
+
+
 def init_database() -> None:
     if engine is None or SessionLocal is None:
         logger.warning("DATABASE_URL not set; skipping table creation and admin seed")
@@ -57,6 +85,7 @@ def init_database() -> None:
 
     try:
         Base.metadata.create_all(bind=engine)
+        ensure_rag_schema()
         with SessionLocal() as db:
             ensure_admin(db)
     except SQLAlchemyError as exc:

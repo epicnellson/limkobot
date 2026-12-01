@@ -1,0 +1,333 @@
+"""Hybrid keyword retrieval over knowledge-base chunks (RAG Track A).
+
+Ranking combines Postgres full-text search (``ts_rank_cd`` over a generated
+``content_tsv`` column) with ``pg_trgm`` fuzzy similarity, which helps with
+short questions and Krio spellings. Every failure path returns an empty list so
+the WhatsApp webhook can fall back to its static reply.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import text
+
+from app.config import settings
+from app.services import embeddings
+
+logger = logging.getLogger(__name__)
+
+MAX_QUERY_CHARS = 400
+MAX_SNIPPET_CHARS = 600
+STATEMENT_TIMEOUT_MS = 2000
+CANDIDATE_LIMIT = 60
+VECTOR_CANDIDATE_LIMIT = 200
+
+# Small static synonym map for common English/Krio admissions vocabulary.
+SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("fee", "fees", "tuition", "payment", "pay", "cost", "charge", "kɔst", "kost"),
+    ("exam", "exams", "test", "tests", "assessment"),
+    ("registration", "register", "enrol", "enroll", "enrolment", "enrollment"),
+    ("programme", "programmes", "program", "programs", "course", "courses", "degree"),
+    ("admission", "admissions", "apply", "application", "entry"),
+    ("deadline", "deadlines", "date", "dates", "schedule", "timetable"),
+)
+
+_REVERSE_SYNONYMS: dict[str, tuple[str, ...]] = {}
+for _group in SYNONYM_GROUPS:
+    for _term in _group:
+        _REVERSE_SYNONYMS.setdefault(_term, _group)
+
+
+@dataclass(frozen=True)
+class RetrievedChunk:
+    chunk_id: Any
+    document_id: Any
+    title: str
+    category: str | None
+    content: str
+    score: float
+
+
+_cache: dict[tuple, tuple[float, list[RetrievedChunk]]] = {}
+_cache_lock = threading.Lock()
+
+
+def clear_cache() -> None:
+    with _cache_lock:
+        _cache.clear()
+
+
+def normalize_query(query: str) -> str:
+    collapsed = " ".join((query or "").split())
+    return collapsed[:MAX_QUERY_CHARS].strip()
+
+
+def expand_query(query: str) -> str:
+    """Append synonym terms so fuzzy matching can bridge English and Krio."""
+    normalized = normalize_query(query)
+    if not normalized:
+        return ""
+
+    words = re.findall(r"[a-z0-9ɛɔ]+", normalized.lower())
+    seen = set(words)
+    additions: list[str] = []
+    for word in words:
+        group = _REVERSE_SYNONYMS.get(word)
+        if not group:
+            continue
+        for term in group:
+            if term not in seen:
+                seen.add(term)
+                additions.append(term)
+
+    if not additions:
+        return normalized
+    return f"{normalized} {' '.join(additions)}"
+
+
+def combine_score(ts_rank: float, trgm: float, word_trgm: float = 0.0) -> float:
+    """Normalize full-text and trigram signals into a 0..1 confidence score."""
+    try:
+        fts = min(1.0, max(0.0, float(ts_rank or 0.0)) * 8.0)
+        fuzzy = max(float(trgm or 0.0), float(word_trgm or 0.0))
+    except (TypeError, ValueError):
+        return 0.0
+    return round(min(1.0, 0.45 * fts + 0.55 * fuzzy), 6)
+
+
+def _cache_get(key: tuple, ttl: int) -> list[RetrievedChunk] | None:
+    if ttl <= 0:
+        return None
+    with _cache_lock:
+        entry = _cache.get(key)
+        if entry is None:
+            return None
+        stored_at, chunks = entry
+        if time.monotonic() - stored_at > ttl:
+            _cache.pop(key, None)
+            return None
+        return list(chunks)
+
+
+def _cache_set(key: tuple, chunks: list[RetrievedChunk]) -> None:
+    ttl = int(settings.RAG_CACHE_TTL_SECONDS)
+    if ttl <= 0:
+        return
+
+    max_entries = max(1, int(settings.RAG_CACHE_MAX_ENTRIES))
+    now = time.monotonic()
+    with _cache_lock:
+        for stale_key in [k for k, (at, _) in _cache.items() if now - at > ttl]:
+            _cache.pop(stale_key, None)
+        while len(_cache) >= max_entries:
+            _cache.pop(next(iter(_cache)))
+        _cache[key] = (now, list(chunks))
+
+
+def _set_statement_timeout(db, milliseconds: int) -> None:
+    try:
+        db.execute(text(f"SET LOCAL statement_timeout = {int(milliseconds)}"))
+    except Exception:  # noqa: BLE001 - not every session/backend supports SET
+        logger.debug("Could not set statement timeout", exc_info=True)
+
+
+def _row_value(row, key: str, default=None):
+    try:
+        return row[key]
+    except (KeyError, TypeError, IndexError):
+        if hasattr(row, "get"):
+            return row.get(key, default)
+        return default
+
+
+def _keyword_search(
+    db,
+    *,
+    query: str,
+    expanded: str,
+    top_k: int,
+    min_score: float | None,
+    document_id: Any | None,
+) -> list[RetrievedChunk]:
+    document_clause = ""
+    params: dict[str, Any] = {
+        "query": query,
+        "expanded": expanded,
+        "candidate_limit": CANDIDATE_LIMIT,
+    }
+    if document_id is not None:
+        document_clause = " AND c.document_id = :document_id"
+        params["document_id"] = document_id
+
+    sql = text(
+        """
+        SELECT c.id AS chunk_id,
+               c.document_id AS document_id,
+               d.title AS title,
+               d.category AS category,
+               c.content AS content,
+               ts_rank_cd(c.content_tsv, plainto_tsquery('simple', :query)) AS ts_rank,
+               similarity(c.content, :query) AS trgm,
+               GREATEST(
+                   word_similarity(:query, c.content),
+                   word_similarity(:expanded, c.content)
+               ) AS word_trgm
+        FROM chunks c
+        JOIN documents d ON d.id = c.document_id
+        WHERE (
+                c.content_tsv @@ plainto_tsquery('simple', :query)
+                OR c.content % :query
+                OR word_similarity(:expanded, c.content) > 0.35
+              )
+        """
+        + document_clause
+        + """
+        ORDER BY ts_rank DESC, trgm DESC
+        LIMIT :candidate_limit
+        """
+    )
+
+    _set_statement_timeout(db, STATEMENT_TIMEOUT_MS)
+    result = db.execute(sql, params)
+    rows = result.mappings().all()
+
+    chunks: list[RetrievedChunk] = []
+    for row in rows:
+        score = combine_score(
+            _row_value(row, "ts_rank", 0.0),
+            _row_value(row, "trgm", 0.0),
+            _row_value(row, "word_trgm", 0.0),
+        )
+        if min_score is not None and score < min_score:
+            continue
+
+        content = str(_row_value(row, "content", "") or "").strip()
+        if not content:
+            continue
+
+        chunks.append(
+            RetrievedChunk(
+                chunk_id=_row_value(row, "chunk_id"),
+                document_id=_row_value(row, "document_id"),
+                title=str(_row_value(row, "title", "") or ""),
+                category=_row_value(row, "category"),
+                content=content[:MAX_SNIPPET_CHARS],
+                score=score,
+            )
+        )
+
+    chunks.sort(key=lambda chunk: (-chunk.score, str(chunk.chunk_id)))
+    return chunks[:top_k]
+
+
+def _vector_search(db, *, query: str, top_k: int) -> list[RetrievedChunk]:
+    """Optional Track B branch; any failure returns an empty list."""
+    if not embeddings.is_enabled():
+        return []
+
+    vector = embeddings.embed_text(query)
+    if not vector:
+        return []
+
+    try:
+        result = db.execute(
+            text(
+                """
+                SELECT c.id AS chunk_id,
+                       c.document_id AS document_id,
+                       d.title AS title,
+                       d.category AS category,
+                       c.content AS content,
+                       c.embedding_vec AS embedding_vec
+                FROM chunks c
+                JOIN documents d ON d.id = c.document_id
+                WHERE c.embedding_vec IS NOT NULL
+                LIMIT :candidate_limit
+                """
+            ),
+            {"candidate_limit": VECTOR_CANDIDATE_LIMIT},
+        )
+        rows = result.mappings().all()
+    except Exception:  # noqa: BLE001 - Track B must never break Track A
+        logger.debug("Vector search unavailable", exc_info=True)
+        return []
+
+    chunks: list[RetrievedChunk] = []
+    for row in rows:
+        stored = embeddings.parse_vector(_row_value(row, "embedding_vec"))
+        if not stored or len(stored) != len(vector):
+            continue
+        similarity = embeddings.cosine(vector, stored)
+        score = round(max(0.0, min(1.0, (similarity + 1.0) / 2.0)), 6)
+        chunks.append(
+            RetrievedChunk(
+                chunk_id=_row_value(row, "chunk_id"),
+                document_id=_row_value(row, "document_id"),
+                title=str(_row_value(row, "title", "") or ""),
+                category=_row_value(row, "category"),
+                content=str(_row_value(row, "content", "") or "")[:MAX_SNIPPET_CHARS],
+                score=score,
+            )
+        )
+
+    chunks.sort(key=lambda chunk: (-chunk.score, str(chunk.chunk_id)))
+    return chunks[:top_k]
+
+
+def search(
+    db,
+    query: str,
+    *,
+    top_k: int = 4,
+    min_score: float | None = None,
+    document_id: Any | None = None,
+) -> list[RetrievedChunk]:
+    """Return the best matching chunks for ``query`` or ``[]`` on any failure."""
+    normalized = normalize_query(query)
+    if not normalized:
+        return []
+
+    top_k = max(1, min(int(top_k), 50))
+    expanded = expand_query(normalized)
+
+    cache_key = (normalized, expanded, top_k, min_score, str(document_id))
+    cached = _cache_get(cache_key, int(settings.RAG_CACHE_TTL_SECONDS))
+    if cached is not None:
+        return cached
+
+    if db is None:
+        return []
+
+    try:
+        chunks = _keyword_search(
+            db,
+            query=normalized,
+            expanded=expanded,
+            top_k=top_k,
+            min_score=min_score,
+            document_id=document_id,
+        )
+    except Exception:  # noqa: BLE001 - retrieval must never break the webhook
+        logger.warning("Keyword retrieval failed; returning no chunks", exc_info=True)
+        return []
+
+    vector_chunks = _vector_search(db, query=normalized, top_k=top_k)
+    if vector_chunks:
+        by_id: dict[str, RetrievedChunk] = {str(chunk.chunk_id): chunk for chunk in chunks}
+        for chunk in vector_chunks:
+            key = str(chunk.chunk_id)
+            existing = by_id.get(key)
+            if existing is None or chunk.score > existing.score:
+                by_id[key] = chunk
+        merged = list(by_id.values())
+        merged.sort(key=lambda chunk: (-chunk.score, str(chunk.chunk_id)))
+        chunks = merged[:top_k]
+
+    _cache_set(cache_key, chunks)
+    return chunks
