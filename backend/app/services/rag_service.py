@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 FALLBACK_TEXT = (
     "I'm still learning about Limkokwing University, so I may not have that answer yet.\n\n"
     "Reply 1. Fees, 2. Exam schedule, 3. Registration, 4. Programmes, "
-    "5 = Support, or type MENU. A staff member will follow up on anything else."
+    "5. Support, or type MENU. A staff member will follow up on anything else."
 )
 
 MAX_CONTEXT_CHARS = 2400

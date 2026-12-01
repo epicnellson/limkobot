@@ -1,8 +1,8 @@
 """Deterministic reply selection for WhatsApp and chat messages.
 
 Shared by the in-memory stub store and the database-backed store so both
-paths answer identically. Unmatched messages fall back to the free Groq
-LLM, then to the RAG stub.
+paths answer identically. Unmatched messages fall back to grounded RAG
+retrieval, then the free Groq LLM, then the static fallback.
 """
 
 import re
