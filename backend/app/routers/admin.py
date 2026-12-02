@@ -1,5 +1,6 @@
 from datetime import timezone
 from io import BytesIO
+import logging
 from pathlib import Path
 from uuid import UUID
 
@@ -20,9 +21,10 @@ from app.models import (
 )
 from app.schemas.auth import UserOut
 from app.schemas.sentiment import SentimentFlagOut
-from app.services import voice_service
+from app.services import ingest_service, voice_service
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+logger = logging.getLogger(__name__)
 
 ALLOWED_ROLES = ("student", "admin")
 ALLOWED_EXTENSIONS = {".pdf", ".txt", ".md", ".markdown", ".html", ".htm"}
@@ -193,11 +195,20 @@ async def upload_knowledge_base(
     db.commit()
     db.refresh(document)
 
+    chunks = 0
+    try:
+        chunks = ingest_service.rechunk_document(db, document)
+    except Exception:  # noqa: BLE001 - upload stays valid; rechunk can be retried
+        logger.exception("Auto-chunk failed for document %s", document.id)
+        db.rollback()
+    db.refresh(document)
+
     return {
         "doc_id": str(document.id),
         "title": document.title,
         "category": document.category,
         "embedded": document.chunked,
+        "chunks": chunks,
         "updated_at": (
             document.updated_at.isoformat() if document.updated_at else None
         ),

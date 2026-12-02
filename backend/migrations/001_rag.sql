@@ -16,7 +16,7 @@ BEGIN
     BEGIN
         CREATE EXTENSION IF NOT EXISTS pg_trgm;
     EXCEPTION WHEN OTHERS THEN
-        RAISE NOTICE 'pg_trgm unavailable (%): %', SQLSTATE, SQLERRM;
+        RAISE NOTICE 'pg_trgm unavailable ';
     END;
 
     BEGIN
@@ -24,14 +24,14 @@ BEGIN
             ADD COLUMN IF NOT EXISTS content_tsv tsvector
             GENERATED ALWAYS AS (to_tsvector('simple', coalesce(content, ''))) STORED;
     EXCEPTION WHEN OTHERS THEN
-        RAISE NOTICE 'content_tsv column unavailable (%): %', SQLSTATE, SQLERRM;
+        RAISE NOTICE 'content_tsv column unavailable ';
     END;
 
     BEGIN
         CREATE INDEX IF NOT EXISTS idx_chunks_content_tsv
             ON chunks USING GIN (content_tsv);
     EXCEPTION WHEN OTHERS THEN
-        RAISE NOTICE 'content_tsv index unavailable (%): %', SQLSTATE, SQLERRM;
+        RAISE NOTICE 'content_tsv index unavailable ';
     END;
 
     IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm') THEN
@@ -39,28 +39,28 @@ BEGIN
             CREATE INDEX IF NOT EXISTS idx_chunks_content_trgm
                 ON chunks USING GIN (content gin_trgm_ops);
         EXCEPTION WHEN OTHERS THEN
-            RAISE NOTICE 'trigram index unavailable (%): %', SQLSTATE, SQLERRM;
+            RAISE NOTICE 'trigram index unavailable ';
         END;
     END IF;
 
     BEGIN
         CREATE EXTENSION IF NOT EXISTS vector;
     EXCEPTION WHEN OTHERS THEN
-        RAISE NOTICE 'pgvector unavailable (%): %', SQLSTATE, SQLERRM;
+        RAISE NOTICE 'pgvector unavailable ';
     END;
 
     IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector') THEN
         BEGIN
             EXECUTE 'ALTER TABLE chunks ADD COLUMN IF NOT EXISTS embedding_vec vector(384)';
         EXCEPTION WHEN OTHERS THEN
-            RAISE NOTICE 'embedding_vec column unavailable (%): %', SQLSTATE, SQLERRM;
+            RAISE NOTICE 'embedding_vec column unavailable ';
         END;
 
         BEGIN
             EXECUTE 'CREATE INDEX IF NOT EXISTS idx_chunks_embedding_vec '
                     'ON chunks USING hnsw (embedding_vec vector_cosine_ops)';
         EXCEPTION WHEN OTHERS THEN
-            RAISE NOTICE 'embedding_vec index unavailable (%): %', SQLSTATE, SQLERRM;
+            RAISE NOTICE 'embedding_vec index unavailable ';
         END;
     END IF;
 END
