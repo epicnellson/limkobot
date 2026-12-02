@@ -58,6 +58,9 @@ class _FakeUploadSession:
     def commit(self):
         pass
 
+    def rollback(self):
+        pass
+
     def refresh(self, document):
         now = datetime.now(timezone.utc)
         if document.id is None:

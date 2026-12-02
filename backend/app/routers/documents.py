@@ -1,3 +1,4 @@
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
@@ -11,6 +12,7 @@ from app.schemas.document_request import DocumentRequestCreate, DocumentRequestO
 from app.services import ingest_service, retrieval, stub_data
 
 router = APIRouter(prefix="/documents", tags=["documents"])
+logger = logging.getLogger(__name__)
 
 
 def _get_document(document_id: UUID, db: Session) -> Document:
@@ -65,9 +67,17 @@ def create_document(
         source_url=payload.source_url,
         category=payload.category,
         content=payload.content,
+        chunked=False,
     )
     db.add(document)
     db.commit()
+    db.refresh(document)
+
+    try:
+        ingest_service.rechunk_document(db, document)
+    except Exception:  # noqa: BLE001 - the document stays valid; rechunk can be retried
+        logger.exception("Auto-chunk failed for document %s", document.id)
+        db.rollback()
     db.refresh(document)
     return document
 
