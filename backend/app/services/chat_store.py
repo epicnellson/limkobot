@@ -22,7 +22,13 @@ from app.models import (
     Student,
     User,
 )
-from app.services import reply_engine, stub_data
+from app.services import (
+    class_lookup,
+    onboarding,
+    reply_engine,
+    stub_data,
+    timetable_lookup,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,32 +40,46 @@ def database_available() -> bool:
     return SessionLocal is not None
 
 
+def _personal_reply(db: Session, student, message_text: str):
+    """Timetable first, then class/semester lists; None when neither applies."""
+    if timetable_lookup.is_timetable_question(message_text):
+        reply = timetable_lookup.answer(db, student, message_text)
+        if reply is not None:
+            return reply
+    if class_lookup.is_class_question(message_text):
+        return class_lookup.answer(db, student)
+    return None
+
+
 def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, str]:
     """Answer without waiting on database writes so the student is served fast."""
     if database_available():
-        with _known_lock:
-            known = phone_number in _known_numbers
-        if not known:
-            db = SessionLocal()
-            try:
-                exists = (
-                    db.query(Student.student_id)
-                    .filter(Student.phone_number == phone_number)
-                    .first()
-                    is not None
-                )
-            except Exception:  # noqa: BLE001 - still answer the student
-                logger.exception("Student lookup failed for %s; replying anyway", phone_number)
-                exists = True
-            finally:
-                db.close()
-            if exists:
-                with _known_lock:
-                    _known_numbers.add(phone_number)
-            else:
-                return reply_engine.WELCOME_TEXT, "welcome", "welcome"
+        reply = _database_quick_reply(phone_number, message_text)
+        if reply is not None:
+            return reply
 
     return reply_engine.select_reply(message_text)
+
+
+def _database_quick_reply(
+    phone_number: str, message_text: str
+) -> tuple[str, str | None, str] | None:
+    db = SessionLocal()
+    try:
+        student, _ = _get_or_create_student(db, phone_number)
+        reply = onboarding.step(student, message_text)
+        if reply is None:
+            reply = _personal_reply(db, student, message_text)
+        db.commit()
+        with _known_lock:
+            _known_numbers.add(phone_number)
+        return reply
+    except Exception:  # noqa: BLE001 - still answer from the rule engine
+        db.rollback()
+        logger.exception("Database quick reply failed for %s; using rules", phone_number)
+        return None
+    finally:
+        db.close()
 
 
 def record_exchange(
@@ -112,13 +132,18 @@ def answer_message(phone_number: str, message_text: str, input_type: str = "text
         db.close()
 
 
-def _answer_in_db(db: Session, phone_number: str, message_text: str, input_type: str = "text") -> dict:
-    student, student_created = _get_or_create_student(db, phone_number)
+def _answer_in_db(
+    db: Session, phone_number: str, message_text: str, input_type: str = "text"
+) -> dict:
+    student, _ = _get_or_create_student(db, phone_number)
 
-    if student_created:
-        reply, intent_type, routing = reply_engine.WELCOME_TEXT, "welcome", "welcome"
-    else:
+    reply = onboarding.step(student, message_text)
+    if reply is None:
+        reply = _personal_reply(db, student, message_text)
+    if reply is None:
         reply, intent_type, routing = reply_engine.select_reply(message_text)
+    else:
+        reply, intent_type, routing = reply
 
     return _persist_exchange(
         db, phone_number, message_text, reply, intent_type, routing, input_type
@@ -227,4 +252,3 @@ def _active_conversation(db: Session, user: User) -> Conversation:
     db.add(conversation)
     db.flush()
     return conversation
-

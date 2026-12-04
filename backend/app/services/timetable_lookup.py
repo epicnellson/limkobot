@@ -1,0 +1,302 @@
+"""Answer "what is my timetable?" from the department timetable data.
+
+Timetable slots are imported from the department JPEGs into ``timetable_slots``
+(see ``backend/scripts/import_timetables.py``). When the table has not been
+populated yet the same data is read from the bundled JSON snapshot, so the
+feature works before the importer runs. Structured OCR fields are used when
+present and the raw cell text is the fallback, so a slot never renders blank.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import date, timedelta
+from pathlib import Path
+
+from app.models import Document, TimetableSlot
+from app.services import class_lookup, programme_aliases
+
+_DAY_ORDER = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+]
+_TIME_ORDER = {
+    "8:30-11:30": 0,
+    "11:30-14:30": 1,
+    "14:30-17:30": 2,
+    "17:30-20:30": 3,
+}
+
+_DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "timetables.json"
+
+_QUESTION_RE = re.compile(
+    r"(?i)\b(?:"
+    r"my (?:class |lecture )?timetable|(?:class|lecture) timetable|"
+    r"my class schedule|weekly schedule|my lectures|"
+    r"what (?:classes|lectures) do i have|"
+    r"what time (?:is|are) my (?:class|classes|lectures)|"
+    r"when (?:is|are|do) my (?:class|classes|lectures)|"
+    r"do i have (?:class|classes|lectures)"
+    r")\b"
+)
+
+_CLASS_CODE_RE = re.compile(r"\b([A-Z]{2,5})\s*[- ]?\s*(\d{3,4}[A-Z]?)\b", re.I)
+
+_NO_TIMETABLE = (
+    "I do not have a timetable for {programme} yet. Please ask a staff member "
+    "to upload the current department timetable."
+)
+
+
+def is_timetable_question(message_text: str) -> bool:
+    return _QUESTION_RE.search(message_text or "") is not None
+
+
+def _norm(value: str | None) -> str:
+    return re.sub(r"[^A-Z0-9]", "", (value or "").upper())
+
+
+def _clean(value: str | None) -> str:
+    if not value:
+        return ""
+    return re.sub(r"\s+", " ", value.replace("\ufffd", " ")).strip()
+
+
+def _field(item, key: str):
+    if isinstance(item, dict):
+        return item.get(key)
+    return getattr(item, key, None)
+
+
+def _time_order(value: str | None) -> int:
+    return _TIME_ORDER.get(_clean(value).replace(" ", ""), 9)
+
+
+def _load_json() -> list[dict]:
+    try:
+        data = json.loads(_DATA_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    rows: list[dict] = []
+    for timetable in data:
+        for slot in timetable.get("slots", []):
+            row = dict(slot)
+            row["programme"] = timetable.get("programme")
+            row["semester"] = timetable.get("semester")
+            row["source_file"] = timetable.get("file")
+            rows.append(row)
+    return rows
+
+
+def _load_rows(db) -> list:
+    rows: list = []
+    if db is not None:
+        try:
+            rows = (
+                db.query(TimetableSlot)
+                .filter(TimetableSlot.is_active.is_(True))
+                .all()
+            )
+        except Exception:  # noqa: BLE001 - table may not exist yet on old DBs
+            rows = []
+    return rows if rows else _load_json()
+
+
+def _as_date(value):
+    if isinstance(value, date):
+        return date(value.year, value.month, value.day)
+    if isinstance(value, str) and value:
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def _latest_versions(rows: list) -> list:
+    """Keep the newest effective version per (programme, semester)."""
+    newest: dict[tuple[str, str], date] = {}
+    for row in rows:
+        if _field(row, "is_active") is False:
+            continue
+        effective = _as_date(_field(row, "effective_from"))
+        if effective is None:
+            continue
+        key = (_norm(_field(row, "programme")), _clean(_field(row, "semester")))
+        if key not in newest or effective > newest[key]:
+            newest[key] = effective
+
+    kept: list = []
+    for row in rows:
+        if _field(row, "is_active") is False:
+            continue
+        effective = _as_date(_field(row, "effective_from"))
+        key = (_norm(_field(row, "programme")), _clean(_field(row, "semester")))
+        if key in newest:
+            if effective == newest[key]:
+                kept.append(row)
+        else:
+            kept.append(row)
+    return kept
+
+
+def _class_code(class_name: str | None) -> str:
+    match = _CLASS_CODE_RE.search(class_name or "")
+    if match is None:
+        return ""
+    return _norm(match.group(1) + match.group(2))
+
+
+def _candidate_keys(db, student) -> list[str]:
+    keys: list[str] = []
+    programme_key = _norm(getattr(student, "programme", None))
+    if programme_key:
+        keys.append(programme_key)
+    names = [getattr(student, "programme", None)]
+
+    student_id = (getattr(student, "id_number", None) or "").strip()
+    if student_id and db is not None:
+        try:
+            docs = (
+                db.query(Document)
+                .filter(
+                    Document.category == "Academics",
+                    Document.content.like(f"%{student_id}%"),
+                )
+                .limit(8)
+                .all()
+            )
+        except Exception:  # noqa: BLE001 - lookup is best effort
+            docs = []
+
+        for doc in docs:
+            info = class_lookup._extract(doc.content or "", student_id)
+            if not info:
+                continue
+            if not getattr(student, "programme", None) and info.get("programme"):
+                student.programme = info["programme"][:100]
+            if info.get("programme"):
+                names.append(info["programme"])
+            code = _class_code(info.get("class_name"))
+            if code and code not in keys:
+                keys.append(code)
+
+    if db is not None:
+        for code in programme_aliases.codes_for(db, names):
+            if code and code not in keys:
+                keys.append(code)
+    return keys
+
+
+def _match(rows: list, key: str) -> list:
+    exact = [row for row in rows if _norm(_field(row, "programme")) == key]
+    if exact:
+        return exact
+    trimmed = key.rstrip("F")
+    folded = [
+        row
+        for row in rows
+        if _norm(_field(row, "programme")).rstrip("F") == trimmed
+    ]
+    if folded:
+        return folded
+    return [
+        row
+        for row in rows
+        if _norm(_field(row, "programme")).startswith(key)
+        or key.startswith(_norm(_field(row, "programme")))
+    ]
+
+
+def _target_days(message_text: str) -> set[str]:
+    text = (message_text or "").lower()
+    if "today" in text:
+        return {date.today().strftime("%A")}
+    if "tomorrow" in text:
+        return {(date.today() + timedelta(days=1)).strftime("%A")}
+    return {day for day in _DAY_ORDER if day.lower() in text}
+
+
+def _slot_line(slot) -> str:
+    time = _clean(_field(slot, "time"))
+    name = _clean(_field(slot, "course_name")) or _clean(_field(slot, "course_code"))
+    if not name:
+        name = _clean(_field(slot, "raw")) or "Class"
+    head = f"{time} - {name}" if time else name
+
+    extras = []
+    room = _clean(_field(slot, "room"))
+    lecturer = _clean(_field(slot, "lecturer"))
+    if room and room.lower() not in name.lower():
+        extras.append(room)
+    if lecturer and lecturer.lower() not in name.lower():
+        extras.append(lecturer)
+    if extras:
+        head += f" ({', '.join(extras)})"
+    return head
+
+
+def _format(slots: list) -> str:
+    groups: dict[tuple[str, str], list] = {}
+    for slot in slots:
+        programme = _clean(_field(slot, "programme"))
+        semester = _clean(_field(slot, "semester"))
+        groups.setdefault((programme, semester), []).append(slot)
+
+    blocks = []
+    for (programme, semester), group in groups.items():
+        title = f"*{programme}* timetable"
+        if semester:
+            title += f" (Semester {semester})"
+        lines = [title]
+        by_day: dict[str, list] = {}
+        for slot in group:
+            by_day.setdefault(_clean(_field(slot, "day")), []).append(slot)
+        for day in _DAY_ORDER:
+            if day not in by_day:
+                continue
+            lines.append(f"\n*{day}*")
+            for slot in sorted(
+                by_day[day], key=lambda item: _time_order(_field(item, "time"))
+            ):
+                lines.append(f"- {_slot_line(slot)}")
+        if len(lines) == 1:
+            lines.append("No classes listed for this programme yet.")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
+def answer(db, student, message_text: str = "") -> tuple[str, str, str] | None:
+    """Return (reply, intent, routing) for a timetable question, or None."""
+    keys = _candidate_keys(db, student)
+    if not keys:
+        return None
+
+    rows = _latest_versions(_load_rows(db))
+    matched: list = []
+    for key in keys:
+        matched = _match(rows, key)
+        if matched:
+            break
+    if not matched:
+        label = _clean(getattr(student, "programme", None)) or keys[0]
+        return _NO_TIMETABLE.format(programme=label), "timetable", "timetable"
+
+    days = _target_days(message_text)
+    if days:
+        narrowed = [slot for slot in matched if _field(slot, "day") in days]
+        if not narrowed:
+            label = _clean(getattr(student, "programme", None)) or key
+            return (
+                f"You have no classes on {', '.join(sorted(days))} for {label}.",
+                "timetable",
+                "timetable",
+            )
+        matched = narrowed
+
+    return _format(matched), "timetable", "timetable"

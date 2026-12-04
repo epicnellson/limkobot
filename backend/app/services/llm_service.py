@@ -14,7 +14,9 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 CHAT_TIMEOUT_SECONDS = 20
-MAX_TOKENS = 250
+# gpt-oss models spend part of this budget on reasoning, so keep headroom or
+# replies get cut mid-sentence (e.g. "Bachelor of Science (Hons").
+MAX_TOKENS = 700
 
 FALLBACK_MODELS = (
     "openai/gpt-oss-120b",
@@ -25,7 +27,9 @@ FALLBACK_MODELS = (
 SYSTEM_PROMPT = (
     "You are LimkoBot, the WhatsApp assistant for Limkokwing University in "
     "Sierra Leone (Freetown campus). Answer briefly and helpfully, in WhatsApp "
-    "style (short paragraphs, no markdown tables).\n"
+    "style (short paragraphs, no markdown tables). Keep the whole reply short "
+    "(under about 900 characters) and always finish on a complete sentence; if "
+    "you list programmes, list at most five and then stop.\n"
     "LANGUAGE RULE: if the student writes Krio (for example: aw, di, mi, yu, "
     "wetin, naw, una, abeg, tenki, kushe), reply ENTIRELY in Sierra Leone Krio. "
     "If the student writes English, reply in English. If mixed, mirror the mix.\n"
