@@ -34,6 +34,12 @@ class Settings:
     GROQ_LLM_MODEL = os.getenv("GROQ_LLM_MODEL", "openai/gpt-oss-20b")
     EDGE_TTS_ENABLED = os.getenv("EDGE_TTS_ENABLED", "true").lower() == "true"
     EDGE_TTS_VOICE = os.getenv("EDGE_TTS_VOICE", "en-US-AriaNeural")
+    # Local, key-free speech-to-text (faster-whisper). Used when no cloud key is set.
+    LOCAL_STT_ENABLED = os.getenv("LOCAL_STT_ENABLED", "true").lower() == "true"
+    WHISPER_MODEL = os.getenv("WHISPER_MODEL", "tiny")
+    WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu")
+    WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
+    WHISPER_LANGUAGE = os.getenv("WHISPER_LANGUAGE", "en")
     TTS_MODEL = os.getenv("TTS_MODEL", "gpt-4o-mini-tts")
     TTS_VOICE = os.getenv("TTS_VOICE", "alloy")
     VOICE_REPLIES_ENABLED = os.getenv("VOICE_REPLIES_ENABLED", "true").lower() == "true"
