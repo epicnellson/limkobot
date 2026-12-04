@@ -66,6 +66,24 @@ def test_enrich_detects_timetable_from_hint():
     assert "Programme(s): BSc IT" in enriched
 
 
+def test_enrich_uses_uploaded_list_hint_for_single_programme():
+    body = (
+        "DATE: MODULE CODE: TITLE OF EXAMINATION:\n"
+        "CLASS: BABJ 1101F/ Semester 1\n"
+        "Bachelor of Arts (Hons) in Broadcasting And Journalism"
+    )
+    enriched, detected, applied = class_lists.enrich(
+        body, hint="BABJ-SEM-1 UPDATED LIST BABJ-SEM-1 UPDATED LIST.pdf"
+    )
+
+    assert applied is True
+    assert detected.semesters == (1,)
+    assert detected.programmes == (
+        "Bachelor of Arts (Hons) in Broadcasting And Journalism",
+    )
+    assert enriched.startswith("[Auto-detected metadata]")
+
+
 def test_enrich_leaves_ordinary_document_unchanged():
     body = "Tuition fees are due in September. Semester 3 results follow."
     enriched, _, applied = class_lists.enrich(body, hint="Fee Schedule")
