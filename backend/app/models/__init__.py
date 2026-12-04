@@ -5,8 +5,10 @@ from app.models.conversation_log import ConversationLog
 from app.models.document import Document
 from app.models.feedback import Feedback
 from app.models.message import Message
+from app.models.programme_alias import ProgrammeAlias
 from app.models.sentiment_flag import SentimentFlag
 from app.models.student import Student
+from app.models.timetable_slot import TimetableSlot
 from app.models.user import User
 
 __all__ = [
@@ -17,7 +19,9 @@ __all__ = [
     "Document",
     "Feedback",
     "Message",
+    "ProgrammeAlias",
     "SentimentFlag",
     "Student",
+    "TimetableSlot",
     "User",
 ]

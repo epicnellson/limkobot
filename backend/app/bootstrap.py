@@ -19,7 +19,7 @@ from app.services.auth_service import hash_password
 
 logger = logging.getLogger(__name__)
 
-RAG_MIGRATION_PATH = Path(__file__).resolve().parent.parent / "migrations" / "001_rag.sql"
+MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 
 
 def ensure_admin(db: Session) -> User | None:
@@ -53,29 +53,35 @@ def ensure_admin(db: Session) -> User | None:
     return user
 
 
-def ensure_rag_schema() -> None:
-    """Apply the optional, additive RAG migration without failing startup.
+def ensure_schema_migrations() -> None:
+    """Apply every additive SQL migration in filename order without failing startup.
 
     Only Postgres is supported. Every error is logged so a missing extension or
-    insufficient privilege degrades to "keyword retrieval unavailable" instead
-    of stopping the webhook.
+    insufficient privilege degrades to "feature unavailable" instead of stopping
+    the webhook.
     """
     if engine is None:
         return
     if engine.dialect.name != "postgresql":
-        logger.info("Skipping RAG migration for %s backend", engine.dialect.name)
+        logger.info("Skipping SQL migrations for %s backend", engine.dialect.name)
         return
-    if not RAG_MIGRATION_PATH.exists():
-        logger.warning("RAG migration file missing: %s", RAG_MIGRATION_PATH)
+    if not MIGRATIONS_DIR.exists():
+        logger.warning("Migrations directory missing: %s", MIGRATIONS_DIR)
         return
 
-    try:
-        statement = RAG_MIGRATION_PATH.read_text(encoding="utf-8")
-        with engine.begin() as connection:
-            connection.exec_driver_sql(statement)
-        logger.info("RAG schema is ready")
-    except Exception as exc:  # noqa: BLE001 - optional feature must not block startup
-        logger.error("RAG schema migration failed: %s", exc)
+    for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        try:
+            statement = path.read_text(encoding="utf-8")
+            with engine.begin() as connection:
+                connection.exec_driver_sql(statement)
+            logger.info("Applied migration %s", path.name)
+        except Exception as exc:  # noqa: BLE001 - optional feature must not block startup
+            logger.error("Migration %s failed: %s", path.name, exc)
+
+
+def ensure_rag_schema() -> None:
+    """Backwards-compatible alias used by older docs."""
+    ensure_schema_migrations()
 
 
 def init_database() -> None:
@@ -85,8 +91,16 @@ def init_database() -> None:
 
     try:
         Base.metadata.create_all(bind=engine)
-        ensure_rag_schema()
+        ensure_schema_migrations()
         with SessionLocal() as db:
             ensure_admin(db)
+            from app.services.programme_aliases import ensure_aliases
+
+            try:
+                if ensure_aliases(db):
+                    db.commit()
+            except SQLAlchemyError as exc:
+                db.rollback()
+                logger.warning("Programme alias harvest failed: %s", exc)
     except SQLAlchemyError as exc:
         logger.error("Database bootstrap failed: %s", exc)
