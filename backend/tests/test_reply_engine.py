@@ -1,7 +1,9 @@
 from app.services import reply_engine
 
 
-def test_menu_digit_returns_menu_routing():
+def test_menu_digit_returns_menu_routing(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+
     reply, intent, routing = reply_engine.select_reply("1")
 
     assert routing == "menu"
@@ -9,7 +11,33 @@ def test_menu_digit_returns_menu_routing():
     assert "Fees (2026)" in reply
 
 
-def test_rule_keyword_returns_rule_routing():
+def test_menu_fees_prefers_knowledge_base(monkeypatch):
+    monkeypatch.setattr(
+        reply_engine, "rag_try_answer", lambda _query: "Tuition is NLE 5,760 per semester."
+    )
+
+    reply, intent, routing = reply_engine.select_reply("1")
+
+    assert routing == "menu"
+    assert intent == "fees"
+    assert "5,760" in reply
+
+
+def test_fee_question_prefers_knowledge_base(monkeypatch):
+    monkeypatch.setattr(
+        reply_engine, "rag_try_answer", lambda _query: "Fees: NLE 5,760 per semester."
+    )
+
+    reply, intent, routing = reply_engine.select_reply("How much are the fees?")
+
+    assert routing == "rule"
+    assert intent == "fees"
+    assert "5,760" in reply
+
+
+def test_rule_keyword_returns_rule_routing(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+
     reply, intent, routing = reply_engine.select_reply("What programmes do you offer?")
 
     assert routing == "rule"
@@ -82,7 +110,9 @@ def test_krio_question_prefers_llm_over_fee_rule(monkeypatch):
     assert routing == "llm"
 
 
-def test_english_fee_question_stays_rule():
+def test_english_fee_question_stays_rule(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+
     _, intent, routing = reply_engine.select_reply("How much are the fees?")
 
     assert intent == "fees"
@@ -107,6 +137,8 @@ def test_english_greeting_gets_english_welcome():
 
     assert intent == "greeting"
     assert reply.startswith("Welcome to Limkokwing University")
+
+
 def test_ad_prefill_counts_as_greeting():
     reply, intent, routing = reply_engine.select_reply(
         "Hello! I am interested in learning more about Limkokwing University"

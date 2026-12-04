@@ -173,6 +173,22 @@ MENU = {
 }
 
 
+# Informational intents answer from the uploaded knowledge base first and only
+# fall back to the canned text when retrieval has no confident hit. Conversational
+# intents (greeting, thanks, bye, support) stay deterministic.
+RAG_FIRST_INTENTS = frozenset(
+    {"fees", "admissions", "programmes", "exam_schedule", "registration", "documents"}
+)
+
+# A menu number is not a real question, so ask RAG a proper query for that topic.
+MENU_RAG_QUERIES = {
+    "fees": "tuition fees structure per programme",
+    "exam_schedule": "exam schedule and timetable",
+    "registration": "registration through the student portal",
+    "programmes": "programmes and courses offered",
+}
+
+
 KRIO_MARKERS = {
     "aw",
     "di",
@@ -234,7 +250,12 @@ def select_reply(message_text: str) -> tuple[str, str | None, str]:
 
     menu_option = _menu_option(text)
     if menu_option:
-        return menu_option["reply"], menu_option["intent"], "menu"
+        intent = menu_option["intent"]
+        reply = menu_option["reply"]
+        rag_query = MENU_RAG_QUERIES.get(intent)
+        if rag_query:
+            reply = rag_try_answer(rag_query) or reply
+        return reply, intent, "menu"
 
     if text in MENU_TRIGGERS:
         return WELCOME_TEXT, "menu", "menu"
@@ -248,6 +269,8 @@ def select_reply(message_text: str) -> tuple[str, str | None, str]:
         if any(_matches(text, keyword) for keyword in rule["keywords"]):
             if name == "greeting" and _is_krio(text):
                 return KRIO_WELCOME_TEXT, name, "rule"
+            if name in RAG_FIRST_INTENTS:
+                return rag_try_answer(message_text) or rule["reply"], name, "rule"
             return rule["reply"], name, "rule"
 
     rag_reply = rag_try_answer(message_text)
