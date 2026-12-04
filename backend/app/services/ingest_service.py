@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import text
 
 from app.models import Chunk, Document
-from app.services import embeddings
+from app.services import class_lists, embeddings
 from app.services.chunking import chunk_text, extract_pdf_text
 
 logger = logging.getLogger(__name__)
@@ -121,6 +121,10 @@ def ingest_pdf_bytes(
     text_content = extract_pdf_text(data)
     if not text_content:
         raise ValueError("No readable text found in this PDF")
+
+    text_content, _, applied = class_lists.enrich(text_content, hint=clean_title)
+    if applied and not clean_category:
+        clean_category = "Academics"
 
     document = Document(
         title=clean_title,

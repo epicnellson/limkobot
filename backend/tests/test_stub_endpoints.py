@@ -223,6 +223,7 @@ def test_admin_knowledge_base_upload():
     assert payload["category"] == "fees"
     assert payload["embedded"] is False
     assert payload["doc_id"]
+    assert payload["detected"] is None
 
     assert len(db.added) == 1
     saved = db.added[0]
@@ -230,6 +231,30 @@ def test_admin_knowledge_base_upload():
     assert saved.content == "Tuition fees for 2026"
     assert saved.category == "fees"
     assert saved.chunked is False
+
+
+def test_admin_knowledge_base_upload_detects_class_list():
+    db = _use_upload_db()
+    body = (
+        b"SEMESTER 3 CLASS LIST\n"
+        b"PROGRAMME: BSc Software Engineering\n"
+        b"1. John Doe 12345\n"
+    )
+    response = client.post(
+        "/admin/knowledge-base",
+        data={"title": "Semester 3 Class List"},
+        files={"file": ("sem3.txt", body, "text/plain")},
+    )
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["category"] == "Academics"
+    assert payload["detected"]["semesters"] == [3]
+    assert "BSc Software Engineering" in payload["detected"]["programmes"]
+
+    saved = db.added[0]
+    assert saved.category == "Academics"
+    assert saved.content.startswith("[Auto-detected metadata]")
 
 
 def test_admin_knowledge_base_too_large():

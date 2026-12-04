@@ -21,7 +21,7 @@ from app.models import (
 )
 from app.schemas.auth import UserOut
 from app.schemas.sentiment import SentimentFlagOut
-from app.services import ingest_service, voice_service
+from app.services import class_lists, ingest_service, voice_service
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 logger = logging.getLogger(__name__)
@@ -184,6 +184,12 @@ async def upload_knowledge_base(
 
     source_type, text = _extract_text(file.filename or "", content)
 
+    text, detected, applied = class_lists.enrich(
+        text, hint=f"{clean_title} {file.filename or ''}"
+    )
+    if applied and not clean_category:
+        clean_category = "Academics"
+
     document = Document(
         title=clean_title,
         source_type=source_type,
@@ -209,6 +215,7 @@ async def upload_knowledge_base(
         "category": document.category,
         "embedded": document.chunked,
         "chunks": chunks,
+        "detected": detected.as_dict() if applied else None,
         "updated_at": (
             document.updated_at.isoformat() if document.updated_at else None
         ),

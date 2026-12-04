@@ -100,6 +100,25 @@ def test_ingest_pdf_bytes_creates_chunked_document(monkeypatch):
     assert db.added
 
 
+def test_ingest_pdf_bytes_enriches_class_list_metadata(monkeypatch):
+    text = (
+        "SEMESTER 3 CLASS LIST\n"
+        "PROGRAMME: BSc Software Engineering\n"
+        "1. John Doe 12345\n"
+    )
+    monkeypatch.setattr(ingest_service, "extract_pdf_text", lambda data: text)
+    db = _FakeDB()
+
+    document = ingest_service.ingest_pdf_bytes(
+        db, b"%PDF-1.4 fake", title="Semester 3 Class List"
+    )
+
+    assert document.category == "Academics"
+    assert document.content.startswith("[Auto-detected metadata]")
+    assert "Semester(s): 3" in document.content
+    assert "BSc Software Engineering" in document.content
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [

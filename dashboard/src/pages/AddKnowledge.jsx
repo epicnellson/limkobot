@@ -51,6 +51,22 @@ function fileTitle(file) {
     return file.name.replace(/\.[^.]+$/, "")
 }
 
+function fileKey(file) {
+    return `${file.name}:${file.size}:${file.lastModified}`
+}
+
+function detectedSummary(detected) {
+    if (!detected) return ""
+    const parts = []
+    if (detected.semesters?.length) {
+        parts.push(`Semester ${detected.semesters.join(", ")}`)
+    }
+    if (detected.programmes?.length) {
+        parts.push(detected.programmes.join(" · "))
+    }
+    return parts.join(" · ")
+}
+
 export default function AddKnowledge() {
     const user = getUser()
     const isAdmin = user?.role === "admin"
@@ -59,10 +75,11 @@ export default function AddKnowledge() {
     const [mode, setMode] = useState("file")
     const [title, setTitle] = useState("")
     const [category, setCategory] = useState("")
-    const [file, setFile] = useState(null)
+    const [files, setFiles] = useState([])
     const [content, setContent] = useState("")
     const [isDragging, setIsDragging] = useState(false)
     const [isSubmitting, setIsSubmitting] = useState(false)
+    const [uploadProgress, setUploadProgress] = useState("")
     const [status, setStatus] = useState(null)
     const [added, setAdded] = useState([])
     const fileInputRef = useRef(null)
@@ -104,36 +121,56 @@ export default function AddKnowledge() {
         if (fileInputRef.current) fileInputRef.current.value = ""
     }
 
-    function chooseFile(candidate) {
-        if (!candidate) return false
+    function chooseFiles(selection) {
+        const incoming = Array.from(selection || [])
+        if (!incoming.length) return
 
-        const extension = candidate.name
-            .slice(candidate.name.lastIndexOf("."))
-            .toLowerCase()
-        if (!ACCEPTED_EXTENSIONS.includes(extension)) {
-            setStatus({
-                type: "error",
-                message: "Unsupported file type. Use PDF, TXT, MD or HTML.",
-            })
-            return false
-        }
-        if (candidate.size > MAX_FILE_BYTES) {
-            setStatus({
-                type: "error",
-                message: "File is too large. The limit is 10 MB.",
-            })
-            return false
+        const accepted = []
+        let errorMessage = ""
+        for (const candidate of incoming) {
+            const extension = candidate.name
+                .slice(candidate.name.lastIndexOf("."))
+                .toLowerCase()
+            if (!ACCEPTED_EXTENSIONS.includes(extension)) {
+                errorMessage = "Unsupported file type. Use PDF, TXT, MD or HTML."
+                continue
+            }
+            if (candidate.size > MAX_FILE_BYTES) {
+                errorMessage = "One or more files are too large. The limit is 10 MB each."
+                continue
+            }
+            accepted.push(candidate)
         }
 
-        setFile(candidate)
-        setStatus(null)
-        setTitle((current) => current || fileTitle(candidate))
-        return true
+        if (!accepted.length) {
+            setStatus({ type: "error", message: errorMessage })
+            return
+        }
+
+        setFiles((current) => {
+            const known = new Set(current.map(fileKey))
+            const merged = [...current]
+            for (const candidate of accepted) {
+                if (!known.has(fileKey(candidate))) {
+                    known.add(fileKey(candidate))
+                    merged.push(candidate)
+                }
+            }
+            return merged
+        })
+        if (accepted.length === 1 && files.length === 0) {
+            setTitle((current) => current || fileTitle(accepted[0]))
+        }
+        setStatus(errorMessage ? { type: "error", message: errorMessage } : null)
     }
 
-    function clearFile() {
-        setFile(null)
-        resetFileInput()
+    function removeFile(index) {
+        const next = files.filter((_, position) => position !== index)
+        setFiles(next)
+        if (next.length === 0) {
+            setTitle("")
+            resetFileInput()
+        }
     }
 
     function switchMode(nextMode) {
@@ -147,51 +184,115 @@ export default function AddKnowledge() {
         if (isSubmitting) return
 
         const trimmedTitle = title.trim()
-        if (!trimmedTitle) {
+        const isFileMode = mode === "file"
+        const needsTitle = !isFileMode || files.length <= 1
+        if (needsTitle && !trimmedTitle) {
             setStatus({ type: "error", message: "Add a title before saving." })
             return
         }
 
-        if (mode === "file") {
-            if (!file) {
-                setStatus({ type: "error", message: "Choose a file to upload." })
+        if (isFileMode) {
+            if (!files.length) {
+                setStatus({
+                    type: "error",
+                    message: "Choose one or more files to upload.",
+                })
                 return
             }
 
-            const formData = new FormData()
-            formData.append("file", file)
-            formData.append("title", trimmedTitle)
-            if (category.trim()) formData.append("category", category.trim())
+            const targets = files.map((selected) => ({
+                file: selected,
+                title:
+                    files.length === 1 ? trimmedTitle : fileTitle(selected),
+            }))
+            const queuedCategory = category.trim()
 
             try {
                 setIsSubmitting(true)
                 setStatus(null)
-                const result = await api("/admin/knowledge-base", {
-                    method: "POST",
-                    formData,
-                })
-                const saved = {
-                    id: result?.doc_id || `${Date.now()}`,
-                    title: result?.title || trimmedTitle,
-                    category: result?.category || category.trim(),
-                    source: "file",
-                    fileName: file.name,
-                    addedAt:
-                        result?.updated_at ||
-                        result?.created_at ||
-                        new Date().toISOString(),
+                const uploaded = []
+                const failures = []
+
+                for (let index = 0; index < targets.length; index += 1) {
+                    const { file: selected, title: targetTitle } =
+                        targets[index]
+                    setUploadProgress(
+                        `Uploading ${index + 1}/${targets.length}…`
+                    )
+
+                    const formData = new FormData()
+                    formData.append("file", selected)
+                    formData.append("title", targetTitle)
+                    if (queuedCategory) {
+                        formData.append("category", queuedCategory)
+                    }
+
+                    try {
+                        const result = await api("/admin/knowledge-base", {
+                            method: "POST",
+                            formData,
+                        })
+                        uploaded.push({
+                            key: fileKey(selected),
+                            saved: {
+                                id: result?.doc_id || `${Date.now()}-${index}`,
+                                title: result?.title || targetTitle,
+                                category: result?.category || queuedCategory,
+                                source: "file",
+                                fileName: selected.name,
+                                detected: result?.detected || null,
+                                addedAt:
+                                    result?.updated_at ||
+                                    result?.created_at ||
+                                    new Date().toISOString(),
+                            },
+                        })
+                    } catch (error) {
+                        failures.push(`${selected.name}: ${error.message}`)
+                    }
                 }
-                setAdded((current) => [saved, ...current])
-                setStatus({
-                    type: "success",
-                    message: `“${saved.title}” was added to the knowledge base.`,
-                })
-                setFile(null)
-                setTitle("")
-                resetFileInput()
-            } catch (error) {
-                setStatus({ type: "error", message: error.message })
+
+                if (uploaded.length) {
+                    setAdded((current) => [
+                        ...uploaded.map((item) => item.saved),
+                        ...current,
+                    ])
+                    const done = new Set(uploaded.map((item) => item.key))
+                    setFiles((current) =>
+                        current.filter(
+                            (selected) => !done.has(fileKey(selected))
+                        )
+                    )
+                }
+
+                if (!failures.length) {
+                    setStatus({
+                        type: "success",
+                        message: `Added ${uploaded.length} file${
+                            uploaded.length === 1 ? "" : "s"
+                        } to the knowledge base.`,
+                    })
+                    setTitle("")
+                    resetFileInput()
+                } else if (!uploaded.length) {
+                    setStatus({
+                        type: "error",
+                        message: `Could not upload ${failures.length} file${
+                            failures.length === 1 ? "" : "s"
+                        }. ${failures[0]}`,
+                    })
+                } else {
+                    setStatus({
+                        type: "error",
+                        message: `Added ${uploaded.length} of ${
+                            targets.length
+                        } files; ${failures.length} still selected. ${
+                            failures[0]
+                        }`,
+                    })
+                }
             } finally {
+                setUploadProgress("")
                 setIsSubmitting(false)
             }
             return
@@ -264,7 +365,7 @@ export default function AddKnowledge() {
                     <div className="flex flex-col gap-3 border-b px-(--surface-padding) py-3 sm:flex-row sm:items-center sm:justify-between">
                         <div>
                             <h2 className="text-sm font-semibold">
-                                {mode === "file" ? "Upload a file" : "Paste information"}
+                                {mode === "file" ? "Upload files" : "Paste information"}
                             </h2>
                             <p className="mt-0.5 text-xs text-muted-foreground">
                                 {mode === "file"
@@ -320,85 +421,90 @@ export default function AddKnowledge() {
 
                         {mode === "file" ? (
                             <div className="space-y-2">
-                                <Label htmlFor="knowledge-file">Document</Label>
+                                <Label htmlFor="knowledge-file">Documents</Label>
                                 <input
                                     ref={fileInputRef}
                                     id="knowledge-file"
                                     type="file"
                                     accept={ACCEPTED_TYPES}
+                                    multiple
                                     aria-describedby="knowledge-file-hint"
                                     className="peer sr-only"
                                     onChange={(event) => {
-                                        chooseFile(event.target.files?.[0])
+                                        chooseFiles(event.target.files)
                                         event.target.value = ""
                                     }}
                                 />
-                                {file ? (
-                                    <div className="flex items-center gap-3 rounded-nested border border-border p-3">
-                                        <FileText
-                                            className="size-4 shrink-0 text-muted-foreground"
-                                            aria-hidden="true"
-                                        />
-                                        <div className="min-w-0 flex-1">
-                                            <p className="truncate text-sm font-medium">
-                                                {file.name}
-                                            </p>
-                                            <p className="text-xs text-muted-foreground tabular-nums">
-                                                {formatBytes(file.size)}
-                                            </p>
-                                        </div>
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="xs"
-                                            onClick={() => fileInputRef.current?.click()}
-                                        >
-                                            Replace
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon-xs"
-                                            aria-label="Remove file"
-                                            onClick={clearFile}
-                                        >
-                                            <X />
-                                        </Button>
-                                    </div>
-                                ) : (
-                                    <label
-                                        htmlFor="knowledge-file"
-                                        onDragOver={(event) => {
-                                            event.preventDefault()
-                                            setIsDragging(true)
-                                        }}
-                                        onDragLeave={() => setIsDragging(false)}
-                                        onDrop={(event) => {
-                                            event.preventDefault()
-                                            setIsDragging(false)
-                                            chooseFile(event.dataTransfer.files?.[0])
-                                        }}
-                                        className={cn(
-                                            "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-nested border border-dashed px-4 py-8 text-center transition-colors peer-focus-visible:border-ring peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50",
-                                            isDragging
-                                                ? "border-ring bg-accent/60"
-                                                : "border-border hover:bg-muted/50"
-                                        )}
-                                    >
-                                        <Upload
-                                            className="size-5 text-muted-foreground"
-                                            aria-hidden="true"
-                                        />
-                                        <span className="text-sm font-medium">
-                                            Choose a file or drag it here
-                                        </span>
-                                    </label>
-                                )}
+                                <label
+                                    htmlFor="knowledge-file"
+                                    onDragOver={(event) => {
+                                        event.preventDefault()
+                                        setIsDragging(true)
+                                    }}
+                                    onDragLeave={() => setIsDragging(false)}
+                                    onDrop={(event) => {
+                                        event.preventDefault()
+                                        setIsDragging(false)
+                                        chooseFiles(event.dataTransfer.files)
+                                    }}
+                                    className={cn(
+                                        "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-nested border border-dashed px-4 py-6 text-center transition-colors peer-focus-visible:border-ring peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50",
+                                        isDragging
+                                            ? "border-ring bg-accent/60"
+                                            : "border-border hover:bg-muted/50"
+                                    )}
+                                >
+                                    <Upload
+                                        className="size-5 text-muted-foreground"
+                                        aria-hidden="true"
+                                    />
+                                    <span className="text-sm font-medium">
+                                        Choose files or drag them here
+                                    </span>
+                                    <span className="text-xs text-muted-foreground">
+                                        Select several at once — each file is added separately.
+                                    </span>
+                                </label>
+                                {files.length ? (
+                                    <ul className="divide-y rounded-nested border border-border">
+                                        {files.map((selected, index) => (
+                                            <li
+                                                key={fileKey(selected)}
+                                                className="flex items-center gap-3 px-3 py-2"
+                                            >
+                                                <FileText
+                                                    className="size-4 shrink-0 text-muted-foreground"
+                                                    aria-hidden="true"
+                                                />
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="truncate text-sm font-medium">
+                                                        {selected.name}
+                                                    </p>
+                                                    <p className="text-xs text-muted-foreground tabular-nums">
+                                                        {formatBytes(selected.size)}
+                                                    </p>
+                                                </div>
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="icon-xs"
+                                                    aria-label={`Remove ${selected.name}`}
+                                                    onClick={() => removeFile(index)}
+                                                    disabled={isSubmitting}
+                                                >
+                                                    <X />
+                                                </Button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : null}
                                 <p
                                     id="knowledge-file-hint"
                                     className="text-xs text-muted-foreground"
                                 >
-                                    PDF, TXT, MD or HTML · 10 MB maximum
+                                    {files.length > 1
+                                        ? `${files.length} files selected — filenames are used as titles.`
+                                        : "PDF, TXT, MD or HTML · 10 MB maximum per file."}
                                 </p>
                             </div>
                         ) : null}
@@ -412,9 +518,15 @@ export default function AddKnowledge() {
                                     onChange={(event) => setTitle(event.target.value)}
                                     placeholder="e.g. 2026 fee schedule"
                                     maxLength={255}
-                                    aria-required="true"
+                                    aria-required={mode === "text" || files.length <= 1}
                                     disabled={isSubmitting}
                                 />
+                                {mode === "file" && files.length > 1 ? (
+                                    <p className="text-xs text-muted-foreground">
+                                        Optional for multiple files — filenames are used
+                                        as titles.
+                                    </p>
+                                ) : null}
                             </div>
                             <div className="space-y-2">
                                 <Label htmlFor="knowledge-category">
@@ -463,12 +575,18 @@ export default function AddKnowledge() {
                                 {isSubmitting ? (
                                     <>
                                         <Spinner />
-                                        {mode === "file" ? "Uploading…" : "Saving…"}
+                                        {mode === "file"
+                                            ? uploadProgress || "Uploading…"
+                                            : "Saving…"}
                                     </>
                                 ) : (
                                     <>
                                         {mode === "file" ? <Upload /> : <AlignLeft />}
-                                        {mode === "file" ? "Upload document" : "Save information"}
+                                        {mode === "file"
+                                            ? files.length > 1
+                                                ? `Upload ${files.length} files`
+                                                : "Upload document"
+                                            : "Save information"}
                                     </>
                                 )}
                             </Button>
@@ -522,6 +640,11 @@ export default function AddKnowledge() {
                                                 {formatTime(item.addedAt)}
                                             </span>
                                         </p>
+                                        {item.detected ? (
+                                            <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                                                {detectedSummary(item.detected)}
+                                            </p>
+                                        ) : null}
                                     </div>
                                 </li>
                             ))}
