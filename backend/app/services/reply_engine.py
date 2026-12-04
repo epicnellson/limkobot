@@ -188,6 +188,80 @@ MENU_RAG_QUERIES = {
     "programmes": "programmes and courses offered",
 }
 
+# Short follow-ups such as "yes" continue the previous topic instead of
+# re-showing the main menu. Only these topic intents are worth continuing.
+CONTINUE_RAG_QUERIES = {
+    **MENU_RAG_QUERIES,
+    "admissions": "admission requirements and how to apply",
+    "documents": "how to request documents, transcripts and prospectus",
+}
+
+_AFFIRMATIVE_CORE = frozenset(
+    {
+        "yes",
+        "yeah",
+        "yep",
+        "y",
+        "ok",
+        "okay",
+        "sure",
+        "please",
+        "continue",
+        "go",
+        "send",
+        "alright",
+        "fine",
+    }
+)
+_AFFIRMATIVE_FILLER = _AFFIRMATIVE_CORE | {
+    "ahead",
+    "it",
+    "that",
+    "thats",
+    "and",
+    "the",
+    "details",
+    "me",
+    "for",
+    "more",
+    "info",
+    "now",
+}
+
+_NEGATIVE_CORE = frozenset({"no", "nope", "nah", "n", "cancel", "stop", "not"})
+_NEGATIVE_FILLER = _NEGATIVE_CORE | {"thanks", "thank", "you", "now", "please", "the", "info"}
+
+
+def _reply_words(text: str) -> list[str]:
+    return re.findall(r"[a-z]+", text.lower().replace("'", ""))
+
+
+def _is_affirmative(text: str) -> bool:
+    words = _reply_words(text)
+    if not words or len(words) > 6:
+        return False
+    return bool(set(words) & _AFFIRMATIVE_CORE) and set(words) <= _AFFIRMATIVE_FILLER
+
+
+def _is_negative_reply(text: str) -> bool:
+    words = _reply_words(text)
+    if not words or len(words) > 6:
+        return False
+    return bool(set(words) & _NEGATIVE_CORE) and set(words) <= _NEGATIVE_FILLER
+
+
+def _continue_intent(intent: str) -> tuple[str, str | None, str]:
+    """Answer the previous topic again, preferring the knowledge base."""
+    query = CONTINUE_RAG_QUERIES.get(intent)
+    if query:
+        reply = rag_try_answer(query)
+        if reply:
+            return reply, intent, "followup"
+    rule = RULE_INTENTS.get(intent)
+    if rule:
+        return rule["reply"], intent, "followup"
+    return FALLBACK_TEXT, None, "followup"
+
 
 KRIO_MARKERS = {
     "aw",
@@ -240,11 +314,15 @@ def _menu_option(text: str) -> dict | None:
     return None
 
 
-def select_reply(message_text: str) -> tuple[str, str | None, str]:
+def select_reply(
+    message_text: str, last_intent: str | None = None
+) -> tuple[str, str | None, str]:
     """Return (reply, intent_type, routing) for a message.
 
-    Order: menu/dot-number -> Krio LLM -> keyword rules -> RAG -> general LLM ->
-    static fallback. RAG is used only above ``RAG_MIN_SCORE``.
+    Order: menu/dot-number -> follow-up continuation -> Krio LLM -> keyword
+    rules -> RAG -> general LLM -> static fallback. ``last_intent`` lets a short
+    "yes"/"no" continue the previous topic instead of re-showing the menu. RAG
+    is used only above ``RAG_MIN_SCORE``.
     """
     text = message_text.lower().strip()
 
@@ -259,6 +337,16 @@ def select_reply(message_text: str) -> tuple[str, str | None, str]:
 
     if text in MENU_TRIGGERS:
         return WELCOME_TEXT, "menu", "menu"
+
+    if last_intent:
+        if _is_affirmative(text):
+            return _continue_intent(last_intent)
+        if _is_negative_reply(text):
+            return (
+                "Okay, no problem. Reply MENU whenever you need anything else.",
+                None,
+                "followup",
+            )
 
     if _looks_krio(text):
         generated = llm_answer(message_text)

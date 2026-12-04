@@ -8,7 +8,7 @@ student still receives a reply.
 
 import logging
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
@@ -29,13 +29,53 @@ logger = logging.getLogger(__name__)
 _known_numbers: set[str] = set()
 _known_lock = threading.Lock()
 
+# Topic memory for the no-database fallback path. The database path reads the
+# last bot intent from the messages table instead.
+_last_intents: dict[str, str] = {}
+_last_intents_lock = threading.Lock()
+CONTEXT_TTL_MINUTES = 30
+
 
 def database_available() -> bool:
     return SessionLocal is not None
 
 
+def _cached_intent(phone_number: str) -> str | None:
+    with _last_intents_lock:
+        return _last_intents.get(phone_number)
+
+
+def _track_intent(phone_number: str, intent: str | None, routing: str) -> None:
+    if intent in reply_engine.RAG_FIRST_INTENTS:
+        with _last_intents_lock:
+            _last_intents[phone_number] = intent
+    elif routing == "followup":
+        with _last_intents_lock:
+            _last_intents.pop(phone_number, None)
+
+
+def _last_intent(db: Session, phone_number: str) -> str | None:
+    """Most recent topic intent for a phone number, within the context window."""
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=CONTEXT_TTL_MINUTES)
+    row = (
+        db.query(Message.intent)
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .join(User, Conversation.user_id == User.id)
+        .filter(
+            User.phone == phone_number,
+            Message.sender == "bot",
+            Message.intent.in_(tuple(reply_engine.RAG_FIRST_INTENTS)),
+            Message.created_at >= cutoff,
+        )
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .first()
+    )
+    return row[0] if row is not None else None
+
+
 def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, str]:
     """Answer without waiting on database writes so the student is served fast."""
+    last_intent = _cached_intent(phone_number)
     if database_available():
         with _known_lock:
             known = phone_number in _known_numbers
@@ -48,6 +88,8 @@ def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, 
                     .first()
                     is not None
                 )
+                if exists:
+                    last_intent = _last_intent(db, phone_number)
             except Exception:  # noqa: BLE001 - still answer the student
                 logger.exception("Student lookup failed for %s; replying anyway", phone_number)
                 exists = True
@@ -59,7 +101,9 @@ def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, 
             else:
                 return reply_engine.WELCOME_TEXT, "welcome", "welcome"
 
-    return reply_engine.select_reply(message_text)
+    reply = reply_engine.select_reply(message_text, last_intent)
+    _track_intent(phone_number, reply[1], reply[2])
+    return reply
 
 
 def record_exchange(
@@ -112,14 +156,18 @@ def answer_message(phone_number: str, message_text: str, input_type: str = "text
         db.close()
 
 
-def _answer_in_db(db: Session, phone_number: str, message_text: str, input_type: str = "text") -> dict:
+def _answer_in_db(
+    db: Session, phone_number: str, message_text: str, input_type: str = "text"
+) -> dict:
     student, student_created = _get_or_create_student(db, phone_number)
 
     if student_created:
         reply, intent_type, routing = reply_engine.WELCOME_TEXT, "welcome", "welcome"
     else:
-        reply, intent_type, routing = reply_engine.select_reply(message_text)
+        last_intent = _last_intent(db, phone_number)
+        reply, intent_type, routing = reply_engine.select_reply(message_text, last_intent)
 
+    _track_intent(phone_number, intent_type, routing)
     return _persist_exchange(
         db, phone_number, message_text, reply, intent_type, routing, input_type
     )
@@ -227,4 +275,3 @@ def _active_conversation(db: Session, user: User) -> Conversation:
     db.add(conversation)
     db.flush()
     return conversation
-
