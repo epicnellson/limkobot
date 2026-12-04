@@ -147,3 +147,44 @@ def test_ad_prefill_counts_as_greeting():
     assert intent == "greeting"
     assert routing == "rule"
     assert "1. Fees" in reply
+
+
+def test_affirmative_continues_last_topic(monkeypatch):
+    monkeypatch.setattr(
+        reply_engine, "rag_try_answer", lambda _query: "Fees: NLE 5,760 per semester."
+    )
+
+    reply, intent, routing = reply_engine.select_reply("yes", last_intent="fees")
+
+    assert routing == "followup"
+    assert intent == "fees"
+    assert "5,760" in reply
+
+
+def test_affirmative_falls_back_to_canned_topic_reply(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+
+    reply, intent, routing = reply_engine.select_reply("ok please", last_intent="programmes")
+
+    assert routing == "followup"
+    assert intent == "programmes"
+    assert "diplomas" in reply
+
+
+def test_negative_acknowledges_last_topic():
+    reply, intent, routing = reply_engine.select_reply("no thanks", last_intent="fees")
+
+    assert routing == "followup"
+    assert intent is None
+    assert "no problem" in reply.lower()
+
+
+def test_affirmative_with_extra_question_is_not_continuation(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+
+    reply, intent, routing = reply_engine.select_reply(
+        "yes how much are the fees?", last_intent="programmes"
+    )
+
+    assert routing == "rule"
+    assert intent == "fees"

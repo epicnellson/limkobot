@@ -1,6 +1,6 @@
 import pytest
 
-from app.services import chat_store, stub_data
+from app.services import chat_store, reply_engine, stub_data
 
 
 @pytest.fixture(autouse=True)
@@ -42,3 +42,29 @@ def test_record_exchange_without_database_is_noop(monkeypatch):
     monkeypatch.setattr(chat_store, "SessionLocal", None)
 
     assert chat_store.record_exchange("155501234567", "Hi", "Hello", "greeting", "rule") is False
+
+
+def test_stub_tracks_topic_and_continues_on_yes(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+    stub_data.reset()
+
+    first = stub_data.ask("155501234567", "How much are the fees?")
+    assert first["bot_message"]["intent_type"] == "fees"
+
+    second = stub_data.ask("155501234567", "yes")
+
+    assert second["routing"] == "followup"
+    assert second["bot_message"]["intent_type"] == "fees"
+    assert "Fees depend" in second["bot_message"]["message_text"]
+
+
+def test_quick_reply_without_database_continues_topic(monkeypatch):
+    monkeypatch.setattr(chat_store, "SessionLocal", None)
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+
+    chat_store.quick_reply("155501234567", "How much are the fees?")
+    reply, intent, routing = chat_store.quick_reply("155501234567", "yes")
+
+    assert routing == "followup"
+    assert intent == "fees"
+    assert "Fees depend" in reply

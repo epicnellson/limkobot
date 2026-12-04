@@ -18,6 +18,7 @@ _conversation_logs = {}
 _document_requests = {}
 _sentiment_flags = {}
 _otps = {}
+_last_intents = {}
 
 OTP_TTL_SECONDS = 5 * 60
 
@@ -53,6 +54,7 @@ def reset() -> None:
         _document_requests.clear()
         _sentiment_flags.clear()
         _otps.clear()
+        _last_intents.clear()
 
 
 def get_or_create_student(phone_number: str) -> dict:
@@ -172,7 +174,16 @@ def ask(phone_number: str, message_text: str) -> dict:
     student = get_or_create_student(phone_number)
 
     user_message = _log_message(student["student_id"], message_text)
-    bot_reply, intent_type, routing = reply_engine.select_reply(message_text)
+    with _lock:
+        last_intent = _last_intents.get(phone_number)
+    bot_reply, intent_type, routing = reply_engine.select_reply(message_text, last_intent)
+
+    if intent_type in reply_engine.RAG_FIRST_INTENTS:
+        with _lock:
+            _last_intents[phone_number] = intent_type
+    elif routing == "followup":
+        with _lock:
+            _last_intents.pop(phone_number, None)
 
     if reply_engine.is_negative(message_text):
         flag = add_flag(user_message, reply_engine.FLAG_SEVERITY)
