@@ -36,6 +36,30 @@ KRIO_WELCOME_TEXT = (
 
 BOUNDARY_WORDS = ("hi", "hey", "aro", "arɔ")
 
+FEES_TEXT = (
+    "Fees (2026): application form NLE 250; result verification NLE 50. "
+    "Degree tuition NLE 11,520 per semester (NLE 23,040 per year); diploma "
+    "tuition NLE 9,600 per semester (NLE 19,200 per year). Reply with your "
+    "programme for the exact schedule."
+)
+
+PROGRAMMES_TEXT = (
+    "We offer 24 programmes. Undergraduate and certificate: BA (Hons) "
+    "Broadcasting and Journalism; BA (Hons) Professional Communication; "
+    "BA (Hons) Interior Architecture; BA (Hons) Tourism Management; "
+    "Bachelor of Business (Hons) in Accounting and Finance, Business "
+    "Administration, Entrepreneurship and International Business; Bachelor of "
+    "Communication (Hons) in Digital Media; Bachelor of Design (Hons) in "
+    "Professional Design (Visual Communication); BSc (Hons) Business "
+    "Information Technology, Information and Communication Technology, "
+    "Information Technology and Software Engineering with Multimedia; "
+    "Certificate in Information Technology. Diploma programmes: Architectural "
+    "Technology; Business Administration; Digital Photography; Graphic Design "
+    "Technology; Information Technology; Interior Design; International "
+    "Business; Multimedia, Advertising and Broadcasting; Sound and Music "
+    "Technology. Reply with a programme for its fee and entry requirements."
+)
+
 RULE_INTENTS = {
     "greeting": {
         "keywords": (
@@ -67,24 +91,18 @@ RULE_INTENTS = {
             "kɔst",
             "how much",
         ),
-        "reply": (
-            "Fees depend on your programme and campus. Reply with a programme name "
-            "for the current fee schedule, or DOCUMENTS for the full fee table."
-        ),
+        "reply": FEES_TEXT,
     },
     "admissions": {
         "keywords": ("admission", "apply", "enrol", "enroll", "application", "entry"),
         "reply": (
-            "To apply, visit the admissions page on limkokwing.net or reply ADMISSIONS "
+            "To apply, visit https://luct-sl.vercel.app/apply or reply ADMISSIONS "
             "and I will send the entry requirements."
         ),
     },
     "programmes": {
         "keywords": ("programme", "program", "course", "degree", "diploma", "faculty", "study"),
-        "reply": (
-            "We offer diplomas, degrees and postgraduate programmes. Tell me the faculty "
-            "you are interested in and I will list the options."
-        ),
+        "reply": PROGRAMMES_TEXT,
     },
     "exam_schedule": {
         "keywords": ("exam", "timetable", "test schedule"),
@@ -136,11 +154,7 @@ _MENU_DIGIT = re.compile(r"^([0-5])[.)\]:]$")
 MENU = {
     "1": {
         "intent": "fees",
-        "reply": (
-            "Fees (2026): application fee USD 100; tuition varies by programme and campus. "
-            "Reply with your programme for the exact schedule, "
-            "or DOCUMENTS to request the fee table."
-        ),
+        "reply": FEES_TEXT,
     },
     "2": {
         "intent": "exam_schedule",
@@ -158,10 +172,7 @@ MENU = {
     },
     "4": {
         "intent": "programmes",
-        "reply": (
-            "Programmes: diplomas, degrees and postgraduate courses across computing, design, "
-            "business, communication and architecture. Reply with a faculty for the full list."
-        ),
+        "reply": PROGRAMMES_TEXT,
     },
     "5": {
         "intent": "help",
@@ -182,10 +193,10 @@ RAG_FIRST_INTENTS = frozenset(
 
 # A menu number is not a real question, so ask RAG a proper query for that topic.
 MENU_RAG_QUERIES = {
-    "fees": "tuition fees structure per programme",
+    "fees": "application form fee and tuition fees per programme",
     "exam_schedule": "exam schedule and timetable",
     "registration": "registration through the student portal",
-    "programmes": "programmes and courses offered",
+    "programmes": "full list of programmes and courses offered",
 }
 
 # Short follow-ups such as "yes" continue the previous topic instead of
@@ -319,7 +330,7 @@ def select_reply(
 ) -> tuple[str, str | None, str]:
     """Return (reply, intent_type, routing) for a message.
 
-    Order: menu/dot-number -> follow-up continuation -> Krio LLM -> keyword
+    Order: menu/dot-number -> follow-up continuation -> Krio RAG/LLM -> keyword
     rules -> RAG -> general LLM -> static fallback. ``last_intent`` lets a short
     "yes"/"no" continue the previous topic instead of re-showing the menu. RAG
     is used only above ``RAG_MIN_SCORE``.
@@ -349,6 +360,9 @@ def select_reply(
             )
 
     if _looks_krio(text):
+        rag_reply = rag_try_answer(message_text)
+        if rag_reply:
+            return rag_reply, None, "rag"
         generated = llm_answer(message_text)
         if generated:
             return generated, None, "llm"
