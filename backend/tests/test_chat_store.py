@@ -55,7 +55,7 @@ def test_stub_tracks_topic_and_continues_on_yes(monkeypatch):
 
     assert second["routing"] == "followup"
     assert second["bot_message"]["intent_type"] == "fees"
-    assert "NLE 250" in second["bot_message"]["message_text"]
+    assert "still learning" in second["bot_message"]["message_text"]
 
 
 def test_quick_reply_without_database_continues_topic(monkeypatch):
@@ -67,4 +67,4 @@ def test_quick_reply_without_database_continues_topic(monkeypatch):
 
     assert routing == "followup"
     assert intent == "fees"
-    assert "NLE 250" in reply
+    assert "still learning" in reply

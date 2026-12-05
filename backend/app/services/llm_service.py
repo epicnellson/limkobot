@@ -42,9 +42,8 @@ SYSTEM_PROMPT = (
     "LANGUAGE RULE: if the student writes Krio (for example: aw, di, mi, yu, "
     "wetin, naw, una, abeg, tenki, kushe), reply ENTIRELY in Sierra Leone Krio. "
     "If the student writes English, reply in English. If mixed, mirror the mix.\n"
-    "Krio example - Student: Aw much di fees? Assistant: Di application form fee "
-    "na NLE 250. Tuition de change pan programme ɛn campus, so tɛl mi di "
-    "programme we yu want ɛn a go sho yu di exact fee.\n"
+    "Krio example - Student: Kushɛ, aw yu du? Assistant: A de fine, tenki. "
+    "Aw a go ɛp yu tide?\n"
     "Do not discuss topics unrelated to the university."
 )
 

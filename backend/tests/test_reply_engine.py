@@ -8,7 +8,7 @@ def test_menu_digit_returns_menu_routing(monkeypatch):
 
     assert routing == "menu"
     assert intent == "fees"
-    assert "Fees (2026)" in reply
+    assert "still learning" in reply
 
 
 def test_menu_fees_prefers_knowledge_base(monkeypatch):
@@ -42,32 +42,32 @@ def test_rule_keyword_returns_rule_routing(monkeypatch):
 
     assert routing == "rule"
     assert intent == "programmes"
-    assert "Information Technology" in reply
-    assert "Diploma programmes" in reply
+    assert "still learning" in reply
 
 
-def test_menu_fees_canned_reply_uses_correct_application_fee(monkeypatch):
+def test_menu_fees_without_kb_hit_has_no_hardcoded_fee(monkeypatch):
     monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
 
     reply, intent, routing = reply_engine.select_reply("1")
 
     assert routing == "menu"
     assert intent == "fees"
-    assert "NLE 250" in reply
+    assert "still learning" in reply
+    assert "NLE" not in reply
     assert "USD 100" not in reply
-    assert "11,520" in reply
-    assert "9,600" in reply
 
 
-def test_programmes_canned_reply_lists_all_levels(monkeypatch):
-    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+def test_programmes_answer_comes_from_knowledge_base(monkeypatch):
+    monkeypatch.setattr(
+        reply_engine,
+        "rag_try_answer",
+        lambda _query: "Programmes include Diploma in Information Technology.",
+    )
 
-    reply, _, _ = reply_engine.select_reply("What programmes do you offer?")
+    reply, intent, _ = reply_engine.select_reply("What programmes do you offer?")
 
-    assert "Certificate in Information Technology" in reply
-    assert "Business Administration" in reply
-    assert "Software Engineering with Multimedia" in reply
-    assert "Diploma programmes" in reply
+    assert intent == "programmes"
+    assert "Diploma in Information Technology" in reply
 
 
 def test_krio_question_prefers_knowledge_base(monkeypatch):
@@ -199,14 +199,14 @@ def test_affirmative_continues_last_topic(monkeypatch):
     assert "5,760" in reply
 
 
-def test_affirmative_falls_back_to_canned_topic_reply(monkeypatch):
+def test_affirmative_followup_without_kb_hit_has_no_hardcoded_topic(monkeypatch):
     monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
 
     reply, intent, routing = reply_engine.select_reply("ok please", last_intent="programmes")
 
     assert routing == "followup"
     assert intent == "programmes"
-    assert "Information Technology" in reply
+    assert "still learning" in reply
 
 
 def test_negative_acknowledges_last_topic():

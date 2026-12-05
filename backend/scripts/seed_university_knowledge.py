@@ -27,6 +27,64 @@ WEBSITE = "https://luct-sl.vercel.app"
 
 DOCUMENTS: list[dict] = [
     {
+        "title": "Public Notice: 2026/2027 Admission Applications",
+        "category": "Admissions",
+        "source_type": "manual",
+        "source_url": "https://www.limkokwing.edu.sl",
+        "content": """
+PUBLIC NOTICE
+The Limkokwing University of Creative Technology hereby informs prospective
+candidates and the general public that application forms for admission into the
+Faculty of Creative Technology for the 2026/2027 academic year are now
+available at a fee of NLE 250.
+
+Applicants who wish to apply are advised to visit our website,
+www.limkokwing.edu.sl for entry requirements into all the Degree and Diploma
+programmes of Limkokwing University, or our campus at 51 Regent Road, Freetown.
+
+The deadline for submitting applications is October 31, 2026.
+
+Be the best. Be a proud Limkokwing Graduate with innovative Degree and Diploma
+programmes.
+
+Available Courses:
+
+1. Department of Information Communication and Technology
+   I. BSc (Hons) in Business Information Technology
+   II. BSc (Hons) in Information Technology
+   III. BSc (Hons) in Software Engineering with Multimedia
+   IV. BSc (Hons) in Information and Communication Technology
+   V. Diploma in Information Technology
+   VI. Certificate in Information Technology
+
+2. Department of Business Management and Globalization
+   I. BSc (Hons) in Accounting
+   II. BSc (Hons) in Banking and Finance
+   III. B Bus (Hons) in International Business
+   IV. B Bus (Hons) in Business Administration
+   V. B Bus (Hons) in Entrepreneurship
+   VI. BA (Hons) in Tourism Management
+   VII. Diploma in International Business
+   VIII. Diploma in Banking and Finance
+
+3. Department of Architecture and Design Innovation
+   I. BA (Hons) in Interior Architecture
+   II. Diploma in Architecture Technology
+   III. Diploma in Graphic Design Technology
+   IV. Diploma in Sound and Music Technology
+   V. Diploma in Digital Photography
+
+4. Department of Communications, Media and Broadcasting
+   I. B Comm. (Hons) in Digital Media
+   II. BA (Hons) in Broadcasting and Journalism
+   III. BA (Hons) in Professional Communication
+   IV. Diploma in Multimedia, Advertising & Broadcasting
+
+For further enquiries, contact the Marketing and Registry Department or call on:
++23279301395 / +23299200919
+""".strip(),
+    },
+    {
         "title": "Activate Your Student Portal",
         "category": "Student Portal",
         "source_type": "manual",
