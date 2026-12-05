@@ -23,7 +23,7 @@ from app.services import embeddings
 logger = logging.getLogger(__name__)
 
 MAX_QUERY_CHARS = 400
-MAX_SNIPPET_CHARS = 600
+MAX_SNIPPET_CHARS = 800
 STATEMENT_TIMEOUT_MS = 2000
 CANDIDATE_LIMIT = 60
 VECTOR_CANDIDATE_LIMIT = 200
