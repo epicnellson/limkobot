@@ -4,20 +4,27 @@ Run against a seeded database (does not run in unit-test CI):
 
     backend\\venv\\Scripts\\python.exe backend\\scripts\\eval_knowledge.py
     backend\\venv\\Scripts\\python.exe backend\\scripts\\eval_knowledge.py --fail-on-miss
+
+For each question the evaluator first asks the deterministic structured lookup
+(the same path the bot uses for fee/programme questions) and then the hybrid
+retrieval, so the reported score reflects the real answer pipeline.
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from sqlalchemy import text  # noqa: E402
+
 from app.database import SessionLocal  # noqa: E402
-from app.services import retrieval  # noqa: E402
+from app.services import retrieval, structured_info  # noqa: E402
 
 GOLDEN_QUESTIONS: list[tuple[str, list[str]]] = [
     ("How much is the application form?", ["NLE 250"]),
@@ -33,6 +40,20 @@ GOLDEN_QUESTIONS: list[tuple[str, list[str]]] = [
 ]
 
 
+def _warm_up(db, attempts: int = 4, delay: float = 3.0) -> None:
+    """The Supabase pooler occasionally times out; retry a cheap probe first."""
+    last: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            db.execute(text("SELECT 1"))
+            return
+        except Exception as exc:  # noqa: BLE001 - report the last failure
+            last = exc
+            if attempt < attempts - 1:
+                time.sleep(delay * (attempt + 1))
+    raise RuntimeError(f"database unreachable after {attempts} attempts: {last}")
+
+
 def evaluate(top_k: int) -> int:
     if SessionLocal is None:
         print("Database is not configured (set DATABASE_URL).")
@@ -42,18 +63,25 @@ def evaluate(top_k: int) -> int:
     db = SessionLocal()
     misses = 0
     try:
+        _warm_up(db)
         for question, tokens in GOLDEN_QUESTIONS:
             chunks = retrieval.search(db, question, top_k=top_k)
-            joined = "\n".join(chunk.content for chunk in chunks)
+            structured = structured_info.answer(db, question)
+            joined = "\n".join(
+                [structured or ""] + [chunk.content for chunk in chunks]
+            )
             top = chunks[0].title if chunks else "<no match>"
+            source = "structured+rag" if structured and chunks else (
+                "structured" if structured else "rag"
+            )
             missing = [token for token in tokens if token not in joined]
             if missing:
                 misses += 1
                 print(f"FAIL  {question}")
-                print(f"      top: {top}")
+                print(f"      source: {source}  top: {top}")
                 print(f"      missing: {', '.join(missing)}")
             else:
-                print(f"PASS  {question}  (top: {top})")
+                print(f"PASS  {question}  ({source}; top: {top})")
     finally:
         db.close()
 
