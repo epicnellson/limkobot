@@ -31,6 +31,8 @@ const CATEGORY_SUGGESTIONS = [
     "Fees",
     "Programmes",
     "Academics",
+    "Student Portal",
+    "University",
     "Policies",
 ]
 

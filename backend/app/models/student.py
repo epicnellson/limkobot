@@ -20,6 +20,10 @@ class Student(Base):
     phone_number: Mapped[str] = mapped_column(
         String(20), unique=True, nullable=False
     )
+    id_number: Mapped[str | None] = mapped_column(String(50), index=True)
+    onboarding_state: Mapped[str | None] = mapped_column(
+        String(20), server_default=text("'new'")
+    )
     programme: Mapped[str | None] = mapped_column(String(100))
     otp_verified: Mapped[bool | None] = mapped_column(
         Boolean, server_default=text("false")

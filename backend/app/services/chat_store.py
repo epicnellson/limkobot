@@ -22,7 +22,13 @@ from app.models import (
     Student,
     User,
 )
-from app.services import reply_engine, stub_data
+from app.services import (
+    class_lookup,
+    onboarding,
+    reply_engine,
+    stub_data,
+    timetable_lookup,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +79,17 @@ def _last_intent(db: Session, phone_number: str) -> str | None:
     return row[0] if row is not None else None
 
 
+def _personal_reply(db: Session, student, message_text: str):
+    """Timetable first, then class/semester lists; None when neither applies."""
+    if timetable_lookup.is_timetable_question(message_text):
+        reply = timetable_lookup.answer(db, student, message_text)
+        if reply is not None:
+            return reply
+    if class_lookup.is_class_question(message_text):
+        return class_lookup.answer(db, student)
+    return None
+
+
 def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, str]:
     """Answer without waiting on database writes so the student is served fast."""
     last_intent = _cached_intent(phone_number)
@@ -101,9 +118,39 @@ def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, 
             else:
                 return reply_engine.WELCOME_TEXT, "welcome", "welcome"
 
+        db_result = _database_quick_reply(phone_number, message_text)
+        if db_result is not None:
+            reply, last_intent = db_result
+            if reply is not None:
+                _track_intent(phone_number, reply[1], reply[2])
+                return reply
+
     reply = reply_engine.select_reply(message_text, last_intent)
     _track_intent(phone_number, reply[1], reply[2])
     return reply
+
+
+def _database_quick_reply(
+    phone_number: str, message_text: str
+) -> tuple[tuple[str, str | None, str] | None, str | None] | None:
+    """Return (personal_reply_or_None, last_intent) or None when the DB fails."""
+    db = SessionLocal()
+    try:
+        student, _ = _get_or_create_student(db, phone_number)
+        reply = onboarding.step(student, message_text)
+        if reply is None:
+            reply = _personal_reply(db, student, message_text)
+        last_intent = None if reply is not None else _last_intent(db, phone_number)
+        db.commit()
+        with _known_lock:
+            _known_numbers.add(phone_number)
+        return reply, last_intent
+    except Exception:  # noqa: BLE001 - still answer from the rule engine
+        db.rollback()
+        logger.exception("Database quick reply failed for %s; using rules", phone_number)
+        return None
+    finally:
+        db.close()
 
 
 def record_exchange(
@@ -165,7 +212,13 @@ def _answer_in_db(
         reply, intent_type, routing = reply_engine.WELCOME_TEXT, "welcome", "welcome"
     else:
         last_intent = _last_intent(db, phone_number)
-        reply, intent_type, routing = reply_engine.select_reply(message_text, last_intent)
+        reply = onboarding.step(student, message_text)
+        if reply is None:
+            reply = _personal_reply(db, student, message_text)
+        if reply is None:
+            reply, intent_type, routing = reply_engine.select_reply(message_text, last_intent)
+        else:
+            reply, intent_type, routing = reply
 
     _track_intent(phone_number, intent_type, routing)
     return _persist_exchange(

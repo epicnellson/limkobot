@@ -1,0 +1,168 @@
+"""Answer personal class, semester and programme questions from uploaded lists.
+
+Looks the student's saved ID number up in the text of ``Academics`` documents
+(class lists and exam attendance lists) and reports the class header nearest to
+the matching row. Pure text matching: it never parses PDFs at request time.
+"""
+
+from __future__ import annotations
+
+import re
+
+from app.models import Document
+from app.services import class_lists, onboarding
+
+_CLASS_QUESTION_RE = re.compile(
+    r"(?i)\b(?:"
+    r"what class am i|which class am i|what class do i|which class do i|"
+    r"what(?:'s| is) my class|my class|am i in (?:which|what) class|"
+    r"what semester am i|which semester am i|what(?:'s| is) my semester|"
+    r"my semester|what programme am i|which programme am i|"
+    r"what program am i|which program am i|what(?:'s| is) my (?:programme|program)|"
+    r"my (?:programme|program)|my (?:class )?timetable|"
+    r"my exam (?:schedule|timetable)|when (?:is|are) my exams?"
+    r")\b"
+)
+_CLASS_LINE_RE = re.compile(r"(?im)^\s*CLASS:\s*(.+)$")
+_SEMESTER_RE = re.compile(r"(?i)(?:semester|sem)[\s-]*(\d{1,2})")
+_HEADER_SEMESTER_RE = re.compile(r"(?im)^Semester\(s\):\s*(\d+)\s*$")
+_HEADER_PROGRAMME_RE = re.compile(r"(?im)^Programme\(s\):\s*(.+)$")
+
+_NOT_FOUND = (
+    "I could not find student ID {student_id} in the class lists I have right "
+    "now. Please check the number, or ask a staff member to update the list."
+)
+
+
+def is_class_question(message_text: str) -> bool:
+    return _CLASS_QUESTION_RE.search(message_text or "") is not None
+
+
+def _semester(class_name: str) -> str | None:
+    match = _SEMESTER_RE.search(class_name or "")
+    return match.group(1) if match else None
+
+
+def _header_semester(content: str) -> str | None:
+    match = _HEADER_SEMESTER_RE.search(content or "")
+    return match.group(1) if match else None
+
+
+def _header_programme(content: str) -> str | None:
+    match = _HEADER_PROGRAMME_RE.search(content or "")
+    if match is None:
+        return None
+    value = match.group(1).strip()
+    return None if ";" in value else (value or None)
+
+
+def _programme_after_class(before: str, class_line: re.Match[str] | None) -> str | None:
+    if class_line is None:
+        return None
+    tail = before[class_line.end():].splitlines()[:4]
+    found = class_lists.detect_programmes("\n".join(tail))
+    return found[0] if found else None
+
+
+def _row_name(content: str, student_id: str) -> str | None:
+    pattern = re.compile(
+        rf"(?<!\d){re.escape(student_id)}(?!\d)\s+([A-Za-z][A-Za-z .'\-]*?)\s*(?:Male|Female)\b",
+        re.IGNORECASE,
+    )
+    match = pattern.search(content)
+    return " ".join(match.group(1).split()) if match else None
+
+
+def _extract(content: str, student_id: str) -> dict | None:
+    match = re.search(rf"(?<!\d){re.escape(student_id)}(?!\d)", content or "")
+    if match is None:
+        return None
+
+    before = content[: match.start()]
+    class_lines = list(_CLASS_LINE_RE.finditer(before))
+    class_line = class_lines[-1] if class_lines else None
+
+    class_name = ""
+    if class_line is not None:
+        value = re.split(r"\bNO\.?\s*OF\b", class_line.group(1), maxsplit=1)[0]
+        class_name = " ".join(value.split()).strip(" -:|")
+
+    semester = _semester(class_name) or _header_semester(content)
+    programme = _programme_after_class(before, class_line) or _header_programme(content)
+
+    return {
+        "class_name": class_name,
+        "programme": programme,
+        "semester": semester,
+        "name": _row_name(content, student_id),
+    }
+
+
+def answer(db, student) -> tuple[str, str, str] | None:
+    """Return (reply, intent, routing) for a class question, or None if not one."""
+    student_id = (getattr(student, "id_number", None) or "").strip()
+    if not student_id:
+        student.onboarding_state = onboarding.ID_ONLY
+        return onboarding.NEED_ID, "class_lookup", "class"
+
+    docs = (
+        db.query(Document)
+        .filter(
+            Document.category == "Academics",
+            Document.content.like(f"%{student_id}%"),
+        )
+        .limit(8)
+        .all()
+    )
+
+    found: list[dict] = []
+    seen: set[str] = set()
+    for doc in docs:
+        info = _extract(doc.content or "", student_id)
+        if info is None:
+            continue
+        key = (info["class_name"] or doc.title).strip().lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        info["title"] = doc.title
+        found.append(info)
+        if len(found) >= 3:
+            break
+
+    if not found:
+        return _NOT_FOUND.format(student_id=student_id), "class_lookup", "class"
+
+    programme = next((item["programme"] for item in found if item["programme"]), None)
+    if programme and not (getattr(student, "programme", None) or "").strip():
+        student.programme = programme[:100]
+
+    if len(found) == 1:
+        info = found[0]
+        lines = [
+            (
+                f"You are in {info['class_name']}."
+                if info["class_name"]
+                else f"I found your student ID {student_id} in {info['title']}."
+            )
+        ]
+        if info["programme"]:
+            lines.append(f"Programme: {info['programme']}")
+        if info["semester"]:
+            lines.append(f"Semester: {info['semester']}")
+        lines.append(f"Source: {info['title']}")
+        lines.append("If this is not you, reply with the correct student ID.")
+        return "\n".join(lines), "class_lookup", "class"
+
+    lines = [f"I found your student ID {student_id} in these class lists:"]
+    for info in found:
+        label = info["class_name"] or info["title"]
+        detail = []
+        if info["programme"]:
+            detail.append(info["programme"])
+        if info["semester"]:
+            detail.append(f"Semester {info['semester']}")
+        suffix = f" ({', '.join(detail)})" if detail else ""
+        lines.append(f"- {label}{suffix}")
+    lines.append("If one of these is not you, reply with the correct student ID.")
+    return "\n".join(lines), "class_lookup", "class"
