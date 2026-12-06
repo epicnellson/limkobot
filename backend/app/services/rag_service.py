@@ -18,7 +18,7 @@ import threading
 
 from app.config import settings
 from app.database import SessionLocal
-from app.services import retrieval
+from app.services import retrieval, structured_info
 from app.services.llm_service import answer as llm_answer
 
 logger = logging.getLogger(__name__)
@@ -104,6 +104,13 @@ def _run_pipeline(
         owned_session = True
 
     try:
+        structured = structured_info.answer(db, query)
+        if structured:
+            logger.info(
+                "Structured answer query=%r conversation=%s", query, conversation_id
+            )
+            return structured
+
         chunks = retrieval.search(
             db,
             query,

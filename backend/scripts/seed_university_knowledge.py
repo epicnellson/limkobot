@@ -381,7 +381,7 @@ Student support: connect with student services and share campus feedback.
         "source_url": f"{WEBSITE}/contact",
         "content": """
 Contact Limkokwing University of Creative Technology Sierra Leone
-Office of the Registrar, Freetown Campus, Sierra Leone.
+Office of the Registrar, 51 Regent Road, Freetown Campus, Sierra Leone.
 
 Admissions and marketing
 Phone: +23279301395 or +23299200919 (Marketing and Registry Department)

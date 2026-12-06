@@ -36,6 +36,7 @@ SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
     ("programme", "programmes", "program", "programs", "course", "courses", "degree"),
     ("admission", "admissions", "apply", "application", "entry"),
     ("deadline", "deadlines", "date", "dates", "schedule", "timetable"),
+    ("location", "located", "address", "campus", "venue", "directions"),
 )
 
 _REVERSE_SYNONYMS: dict[str, tuple[str, ...]] = {}

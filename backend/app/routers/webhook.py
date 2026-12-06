@@ -1,4 +1,7 @@
-﻿import logging
+﻿import hashlib
+import hmac
+import json
+import logging
 import os
 import threading
 import time
@@ -155,10 +158,33 @@ def _expected_phone_number_id() -> str:
     return os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
 
 
+def _signature_is_valid(raw_body: bytes, signature_header: str | None) -> bool:
+    """Verify Meta's ``X-Hub-Signature-256`` HMAC when an app secret is set.
+
+    When ``WHATSAPP_APP_SECRET`` is not configured (local development or tests)
+    the check is skipped so the webhook still works. In production the secret
+    must be set, which makes forged POSTs fail with 403.
+    """
+    secret = os.getenv("WHATSAPP_APP_SECRET", "").strip()
+    if not secret:
+        return True
+    if not signature_header or not signature_header.startswith("sha256="):
+        return False
+    expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    received = signature_header.split("=", 1)[1].strip()
+    return hmac.compare_digest(expected, received)
+
+
 @router.post("/webhook/whatsapp")
 async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks) -> Response:
+    raw_body = await request.body()
+
+    if not _signature_is_valid(raw_body, request.headers.get("X-Hub-Signature-256")):
+        logger.warning("Rejected WhatsApp webhook with invalid signature")
+        return Response(status_code=403)
+
     try:
-        payload = await request.json()
+        payload = json.loads(raw_body) if raw_body else {}
     except Exception:
         payload = {}
 
