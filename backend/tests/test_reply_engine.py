@@ -42,7 +42,44 @@ def test_rule_keyword_returns_rule_routing(monkeypatch):
 
     assert routing == "rule"
     assert intent == "programmes"
-    assert "diplomas" in reply
+    assert "Information Technology" in reply
+    assert "Diploma programmes" in reply
+
+
+def test_menu_fees_canned_reply_uses_correct_application_fee(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+
+    reply, intent, routing = reply_engine.select_reply("1")
+
+    assert routing == "menu"
+    assert intent == "fees"
+    assert "NLE 250" in reply
+    assert "USD 100" not in reply
+    assert "11,520" in reply
+    assert "9,600" in reply
+
+
+def test_programmes_canned_reply_lists_all_levels(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+
+    reply, _, _ = reply_engine.select_reply("What programmes do you offer?")
+
+    assert "Certificate in Information Technology" in reply
+    assert "Business Administration" in reply
+    assert "Software Engineering with Multimedia" in reply
+    assert "Diploma programmes" in reply
+
+
+def test_krio_question_prefers_knowledge_base(monkeypatch):
+    monkeypatch.setattr(
+        reply_engine, "rag_try_answer", lambda _query: "Di application fee na NLE 250."
+    )
+
+    reply, intent, routing = reply_engine.select_reply("Aw much di fees naw?")
+
+    assert routing == "rag"
+    assert intent is None
+    assert "NLE 250" in reply
 
 
 def test_unknown_message_falls_back_to_rag():
@@ -100,7 +137,8 @@ def test_krio_thanks_matches_rule():
     assert intent == "thanks"
 
 
-def test_krio_question_prefers_llm_over_fee_rule(monkeypatch):
+def test_krio_question_falls_back_to_llm_when_rag_empty(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
     monkeypatch.setattr(reply_engine, "llm_answer", lambda _text: "Krio fee answer")
 
     reply, intent, routing = reply_engine.select_reply("Aw much di fees naw?")
@@ -168,7 +206,7 @@ def test_affirmative_falls_back_to_canned_topic_reply(monkeypatch):
 
     assert routing == "followup"
     assert intent == "programmes"
-    assert "diplomas" in reply
+    assert "Information Technology" in reply
 
 
 def test_negative_acknowledges_last_topic():

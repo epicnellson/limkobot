@@ -94,6 +94,30 @@ def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, 
     """Answer without waiting on database writes so the student is served fast."""
     last_intent = _cached_intent(phone_number)
     if database_available():
+        with _known_lock:
+            known = phone_number in _known_numbers
+        if not known:
+            db = SessionLocal()
+            try:
+                exists = (
+                    db.query(Student.student_id)
+                    .filter(Student.phone_number == phone_number)
+                    .first()
+                    is not None
+                )
+                if exists:
+                    last_intent = _last_intent(db, phone_number)
+            except Exception:  # noqa: BLE001 - still answer the student
+                logger.exception("Student lookup failed for %s; replying anyway", phone_number)
+                exists = True
+            finally:
+                db.close()
+            if exists:
+                with _known_lock:
+                    _known_numbers.add(phone_number)
+            else:
+                return reply_engine.WELCOME_TEXT, "welcome", "welcome"
+
         db_result = _database_quick_reply(phone_number, message_text)
         if db_result is not None:
             reply, last_intent = db_result
@@ -182,16 +206,19 @@ def answer_message(phone_number: str, message_text: str, input_type: str = "text
 def _answer_in_db(
     db: Session, phone_number: str, message_text: str, input_type: str = "text"
 ) -> dict:
-    student, _ = _get_or_create_student(db, phone_number)
+    student, student_created = _get_or_create_student(db, phone_number)
 
-    last_intent = _last_intent(db, phone_number)
-    reply = onboarding.step(student, message_text)
-    if reply is None:
-        reply = _personal_reply(db, student, message_text)
-    if reply is None:
-        reply, intent_type, routing = reply_engine.select_reply(message_text, last_intent)
+    if student_created:
+        reply, intent_type, routing = reply_engine.WELCOME_TEXT, "welcome", "welcome"
     else:
-        reply, intent_type, routing = reply
+        last_intent = _last_intent(db, phone_number)
+        reply = onboarding.step(student, message_text)
+        if reply is None:
+            reply = _personal_reply(db, student, message_text)
+        if reply is None:
+            reply, intent_type, routing = reply_engine.select_reply(message_text, last_intent)
+        else:
+            reply, intent_type, routing = reply
 
     _track_intent(phone_number, intent_type, routing)
     return _persist_exchange(

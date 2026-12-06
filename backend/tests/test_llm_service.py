@@ -51,11 +51,21 @@ def test_answer_falls_back_when_model_is_missing(monkeypatch):
     )
     ok = _FakeResponse(
         200,
-        {"choices": [{"message": {"content": " Di fees na USD 100."}}]},
+        {"choices": [{"message": {"content": " Di application fee na NLE 250."}}]},
     )
     fake = _FakeClient([missing, ok])
     monkeypatch.setattr(llm_service.httpx, "Client", lambda timeout: fake)
 
-    assert llm_service.answer("Aw much di fees?") == "Di fees na USD 100."
+    assert llm_service.answer("Aw much di fees?") == "Di application fee na NLE 250."
     assert fake.payloads[0]["model"] == "llama-3.3-70b-versatile"
     assert fake.payloads[1]["model"] == "openai/gpt-oss-120b"
+
+
+def test_system_prompt_is_grounded_and_has_no_wrong_fee():
+    prompt = llm_service.SYSTEM_PROMPT
+
+    assert "USD 100" not in prompt
+    assert "NLE 250" in prompt
+    assert "ONLY the facts in the Context" in prompt
+    assert "Never add, rename or guess a programme" in prompt
+    assert "list at most five" not in prompt

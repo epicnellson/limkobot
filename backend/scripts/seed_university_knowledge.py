@@ -101,7 +101,7 @@ Track an application: https://luct-sl.vercel.app/apply/track
 
 Steps
 1. Choose your programme. Explore the programme directory and confirm entry requirements, intake availability and the deadline with the Registrar.
-2. Arrange your access code. Follow the payment instructions on the application page. Pay the Le250 application form fee at Commerce and Mortgage Bank (11 Charlotte Street) or the in-house Limkokwing University of Creative Technology branch, 10:00am to 3:00pm Monday to Friday, using the account details below. Take your deposit slip to the Finance Office; they verify it and give you an access code (also emailed to you).
+2. Arrange your access code. Follow the payment instructions on the application page. Pay the NLE 250 application form fee at Commerce and Mortgage Bank (11 Charlotte Street) or the in-house Limkokwing University of Creative Technology branch, 10:00am to 3:00pm Monday to Friday, using the account details below. Take your deposit slip to the Finance Office; they verify it and give you an access code (also emailed to you).
 3. Open the application form. Enter your access code and the matching email address, then select Continue.
 4. Complete your details. Fill in your personal and qualification details, choose your programme, and upload the requested documents and passport photograph.
 5. Review and submit. Check your information carefully before submitting. Keep the application reference number for future enquiries.
@@ -137,6 +137,9 @@ Common questions
         "content": """
 Limkokwing University of Creative Technology Sierra Leone Campus
 Tuition fees 2024/2025 (Degree and Diploma)
+
+Application form fee: NLE 250, available on campus. Pay at the Finance Office, Commerce and Mortgage Bank (11 Charlotte Street), or the in-house Limkokwing branch, 10:00am to 3:00pm Monday to Friday.
+Verification of results: NLE 50.
 
 Degree Tuition Fees
 - Per semester: NLE 11,520, paid in two installments of NLE 5,760.
@@ -193,6 +196,7 @@ Undergraduate and certificate programmes: NLE 11,520 per semester, NLE 23,040 pe
 
 Diploma programmes: NLE 9,600 per semester, NLE 19,200 per year
 - Diploma in Architectural Technology
+- Diploma in Business Administration
 - Diploma in Digital Photography
 - Diploma in Graphic Design Technology
 - Diploma in Information Technology
@@ -202,7 +206,7 @@ Diploma programmes: NLE 9,600 per semester, NLE 19,200 per year
 - Diploma in Sound and Music Technology
 
 Application payments
-The application page contains payment instructions. Follow those instructions and have your deposit slip verified by Finance to receive an application access code.
+The application form fee is NLE 250 and verification of results is NLE 50. Pay at the Finance Office, Commerce and Mortgage Bank (11 Charlotte Street), or the in-house Limkokwing branch, 10:00am to 3:00pm Monday to Friday. Have your deposit slip verified by Finance to receive an application access code.
 
 Scholarships and financial support
 Ask the university whether scholarships, sponsorships or payment arrangements are available for your programme and intake. Confirm eligibility, deadlines and required documents directly; funding is not guaranteed.

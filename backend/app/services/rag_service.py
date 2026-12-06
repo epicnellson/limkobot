@@ -29,8 +29,11 @@ FALLBACK_TEXT = (
     "5. Support, or type MENU. A staff member will follow up on anything else."
 )
 
-MAX_CONTEXT_CHARS = 2400
-MAX_SOURCE_CHARS = 600
+MAX_CONTEXT_CHARS = 3200
+MAX_SOURCE_CHARS = 800
+# Retrieve enough chunks to surface whole programme/fee lists even when the
+# deployment's RAG_TOP_K env var is set lower.
+MIN_TOP_K = 6
 
 
 def _compact(text: str) -> str:
@@ -104,7 +107,7 @@ def _run_pipeline(
         chunks = retrieval.search(
             db,
             query,
-            top_k=int(settings.RAG_TOP_K),
+            top_k=max(int(settings.RAG_TOP_K), MIN_TOP_K),
             min_score=float(settings.RAG_MIN_SCORE),
         )
         if not chunks:
