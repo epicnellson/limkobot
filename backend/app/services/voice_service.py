@@ -1,8 +1,9 @@
 """Speech-to-text and text-to-speech with zero-cost fallbacks.
 
 Transcription uses Groq's free Whisper endpoint when ``GROQ_API_KEY`` is set,
-then OpenAI as a secondary provider. Speech synthesis prefers the free Edge TTS
-service (no API key) and falls back to OpenAI TTS.
+then OpenAI as a secondary provider, then a local ``faster-whisper`` model when
+installed (no API key). Speech synthesis prefers the free Edge TTS service (no
+API key) and falls back to OpenAI TTS.
 
 Every helper degrades to None when no provider is usable or a request fails, so
 the WhatsApp flow can still answer with text.
@@ -10,6 +11,9 @@ the WhatsApp flow can still answer with text.
 
 import asyncio
 import logging
+import os
+import tempfile
+import threading
 
 import httpx
 
@@ -22,10 +26,22 @@ SPEECH_TIMEOUT_SECONDS = 60
 MAX_TTS_CHARS = 700
 
 _last_errors: dict[str, str] = {}
+_whisper_model = None
+_whisper_lock = threading.Lock()
 
 
 def _record_error(kind: str, message: str) -> None:
     _last_errors[kind] = message[:400]
+
+
+def _local_stt_available() -> bool:
+    if not settings.LOCAL_STT_ENABLED:
+        return False
+    try:
+        import faster_whisper  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
 
 def _stt_providers() -> list[str]:
@@ -34,6 +50,8 @@ def _stt_providers() -> list[str]:
         providers.append("groq")
     if settings.OPENAI_API_KEY:
         providers.append("openai")
+    if _local_stt_available():
+        providers.append("local")
     return providers
 
 
@@ -54,6 +72,11 @@ def diagnostics() -> dict:
         "tts_providers": _tts_providers(),
         "stt_model": settings.STT_MODEL,
         "groq_stt_model": settings.GROQ_STT_MODEL,
+        "local_stt_enabled": settings.LOCAL_STT_ENABLED,
+        "local_stt_available": _local_stt_available(),
+        "whisper_model": settings.WHISPER_MODEL,
+        "whisper_device": settings.WHISPER_DEVICE,
+        "whisper_compute_type": settings.WHISPER_COMPUTE_TYPE,
         "tts_model": settings.TTS_MODEL,
         "tts_voice": settings.TTS_VOICE,
         "edge_tts_voice": settings.EDGE_TTS_VOICE,
@@ -106,6 +129,49 @@ def _transcribe_with(
         return None
 
 
+def _get_whisper_model():
+    global _whisper_model
+    if _whisper_model is not None:
+        return _whisper_model
+    with _whisper_lock:
+        if _whisper_model is None:
+            from faster_whisper import WhisperModel
+
+            _whisper_model = WhisperModel(
+                settings.WHISPER_MODEL,
+                device=settings.WHISPER_DEVICE,
+                compute_type=settings.WHISPER_COMPUTE_TYPE,
+            )
+    return _whisper_model
+
+
+def _transcribe_local(audio_bytes: bytes, filename: str) -> str | None:
+    suffix = os.path.splitext(filename)[1] or ".ogg"
+    path = None
+    try:
+        model = _get_whisper_model()
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as handle:
+            handle.write(audio_bytes)
+            path = handle.name
+        segments, _info = model.transcribe(
+            path,
+            language=settings.WHISPER_LANGUAGE or None,
+            vad_filter=True,
+        )
+        text = " ".join(segment.text.strip() for segment in segments).strip()
+        return text or None
+    except Exception as exc:  # noqa: BLE001 - voice is best-effort
+        logger.exception("Local Whisper transcription failed")
+        _record_error("transcribe:local", f"{type(exc).__name__}: {exc}")
+        return None
+    finally:
+        if path:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
 def transcribe(
     audio_bytes: bytes,
     filename: str = "voice.ogg",
@@ -125,7 +191,7 @@ def transcribe(
                 filename,
                 content_type,
             )
-        else:
+        elif provider == "openai":
             text = _transcribe_with(
                 "openai",
                 settings.OPENAI_BASE_URL,
@@ -135,11 +201,16 @@ def transcribe(
                 filename,
                 content_type,
             )
+        else:
+            text = _transcribe_local(audio_bytes, filename)
         if text:
             return text
 
     if not _stt_providers():
-        _record_error("transcribe", "No STT provider configured (set GROQ_API_KEY)")
+        _record_error(
+            "transcribe",
+            "No STT provider configured (set GROQ_API_KEY or install faster-whisper)",
+        )
     return None
 
 

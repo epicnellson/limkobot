@@ -1,0 +1,2745 @@
+[
+  {
+    "index": 0,
+    "file": "WhatsApp Image 2026-12-04 at 2.25.51 AM.jpeg",
+    "programme": "CRP1101",
+    "semester": "3 Months",
+    "slots": [
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "CRIIIOI - ICT M' Sheku Dinneh Kamara",
+        "room": "Lab t",
+        "lecturer": "",
+        "raw": "Lab t | CRIIIOI - ICT | M' Sheku Dinneh Kamara"
+      },
+      {
+        "day": "Thursday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "CREIIOI - English",
+        "room": "CIsR5",
+        "lecturer": "Mr. Arnold Kargbo",
+        "raw": "CREIIOI - | CIsR5 | English | Mr. Arnold Kargbo"
+      },
+      {
+        "day": "Thursday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "CRMIIOI Mathematics",
+        "room": "CIsR5",
+        "lecturer": "Mr. J.T Sesay",
+        "raw": "CIsR5 | CRMIIOI | Mathematics | Mr. J.T Sesay"
+      },
+      {
+        "day": "Friday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "CRCIIOI - Critical Thinking",
+        "room": "CIsR5",
+        "lecturer": "Mt Kamara",
+        "raw": "CRCIIOI - Critical | CIsR5 | Thinking | Mt Kamara"
+      }
+    ]
+  },
+  {
+    "index": 1,
+    "file": "WhatsApp Image 2026-12-04 at 2.25.53 AM.jpeg",
+    "programme": "BSEM CRP1101",
+    "semester": "3 Months",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Code Thinking - CODEIIOI",
+        "room": "Lab t",
+        "lecturer": "Mr Cornelius M Grant",
+        "raw": "Lab t | Code Thinking - | CODEIIOI | Mr Cornelius M Grant"
+      },
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "CRIIIOI - ICT",
+        "room": "Lab t",
+        "lecturer": "Mr Santigie Foday Ksmara",
+        "raw": "Lab t | CRIIIOI - ICT | Mr Santigie Foday Ksmara"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "CRMIIOI Mathematics",
+        "room": "CIsR2",
+        "lecturer": "Mr. Ishmaa M. Sidiyankay",
+        "raw": "CIsR2 | CRMIIOI | Mathematics | Mr. Ishmaa M. Sidiyankay"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "CREIIOI — English",
+        "room": "CIsR3",
+        "lecturer": "Mr. Arnold Kargbo",
+        "raw": "CREIIOI | CIsR3 | — English | Mr. Arnold Kargbo"
+      }
+    ]
+  },
+  {
+    "index": 2,
+    "file": "WhatsApp Image 2026-12-04 at 2.25.54 AM.jpeg",
+    "programme": "BSEM CRP1102",
+    "semester": "3 Months",
+    "slots": [
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "CRMIIOI Mathematics",
+        "room": "CIsR2",
+        "lecturer": "Mr. Ishmaa M. Sidyankay",
+        "raw": "CIsR2 | CRMIIOI | Mathematics | Mr. Ishmaa M. Sidyankay"
+      },
+      {
+        "day": "Tuesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Code Thinking - CODEIIOI",
+        "room": "",
+        "lecturer": "Mr. Cornelius M Grant",
+        "raw": "Code Thinking - | CODEIIOI | Mr. Cornelius M Grant"
+      },
+      {
+        "day": "Friday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "CRIIIOI - ICT",
+        "room": "Lab t",
+        "lecturer": "Mn Sheku Cinneh Kamara",
+        "raw": "Lab t | CRIIIOI - ICT | Mn Sheku Cinneh Kamara"
+      },
+      {
+        "day": "Friday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "CREIIOI - English",
+        "room": "CIsR3",
+        "lecturer": "Mr. Arnold Kargbo",
+        "raw": "CREIIOI - | CIsR3 | English | Mr. Arnold Kargbo"
+      }
+    ]
+  },
+  {
+    "index": 3,
+    "file": "WhatsApp Image 2026-12-04 at 2.25.55 AM.jpeg",
+    "programme": "CRP1102",
+    "semester": "3 Months",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "CREIIOI - English",
+        "room": "CIsR3",
+        "lecturer": "Mr Arnold Katabo",
+        "raw": "CREIIOI - | CIsR3 | English | Mr Arnold Katabo"
+      },
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "CRIIIOI - ICT",
+        "room": "Lab t",
+        "lecturer": "Mr. Santigie Foday Kamara",
+        "raw": "Lab t | CRIIIOI - ICT | Mr. Santigie Foday Kamara"
+      },
+      {
+        "day": "Tuesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "CRCIIOI - Critical Thinking",
+        "room": "CIsR5",
+        "lecturer": "Mt Kamara",
+        "raw": "CRCIIOI - Critical | CIsR5 | Thinking | Mt Kamara"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "CRMIIOI Mathematics",
+        "room": "CIsR7",
+        "lecturer": "Mr. J.T. Sesay",
+        "raw": "CIsR7 | CRMIIOI | Mathematics | Mr. J.T. Sesay"
+      }
+    ]
+  },
+  {
+    "index": 4,
+    "file": "WhatsApp Image 2026-12-04 at 2.26.21 AM.jpeg",
+    "programme": "CRP1103",
+    "semester": "3 Months",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "CRMIIOI Mathematics J T, Sesay",
+        "room": "CIsR7",
+        "lecturer": "",
+        "raw": "CIsR7 | CRMIIOI | Mathematics | J T, Sesay"
+      },
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "CRIIIOI - ICT HIN P.ct:zai",
+        "room": "",
+        "lecturer": "Mr Sheik I-Imar Kanu",
+        "raw": "CRIIIOI - ICT | HIN P.ct:zai | Mr Sheik I-Imar Kanu"
+      },
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "CREIIOI — English",
+        "room": "CIsR3",
+        "lecturer": "Mr Atre KxgSo",
+        "raw": "CREIIOI | CIsR3 | — English | Mr Atre KxgSo"
+      },
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "CRCIIOI - Critical Cisqe Thinking",
+        "room": "",
+        "lecturer": "Mt Kamara",
+        "raw": "CRCIIOI - Critical | Cisqe | Thinking | Mt Kamara"
+      }
+    ]
+  },
+  {
+    "index": 5,
+    "file": "WhatsApp Image 2026-12-04 at 2.34.06 AM.jpeg",
+    "programme": "BBIT1101F",
+    "semester": "1",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Introduction to Communication & Study Skills",
+        "room": "asR6",
+        "lecturer": "",
+        "raw": "Introduction to | Communication & | Study Skills | asR6"
+      },
+      {
+        "day": "Tuesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Introduction to Computer Skills coMt1Q1 iman Dainkeh",
+        "room": "Lab 2",
+        "lecturer": "",
+        "raw": "Introduction to | Computer Skills | coMt1Q1 | Lab 2 | iman Dainkeh"
+      },
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Creative & Innovation Studies CBETIQI Li r brahim Barrie",
+        "room": "Reading ecton",
+        "lecturer": "",
+        "raw": "Creative & | Innovation Studies | CBETIQI | Li | Reading ecton | r brahim Barrie"
+      },
+      {
+        "day": "Thursday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "French Language 1 LI",
+        "room": "Reading Section",
+        "lecturer": "Mr. Sumah",
+        "raw": "French Language 1 | LI | Reading Section | Mr. Sumah"
+      },
+      {
+        "day": "Friday",
+        "time": "11:30-14:30",
+        "course_code": "SCM1013",
+        "course_name": "Civic Education",
+        "room": "CIsR3",
+        "lecturer": "Mr.",
+        "raw": "Civic Education | SCM1013 | CIsR3 | Mr."
+      },
+      {
+        "day": "Friday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Principles of Programming Logic & Desigp r, James Kanga",
+        "room": "Lab 2",
+        "lecturer": "",
+        "raw": "Principles of | Programming Logic | & Desigp | Lab 2 | r, James Kanga"
+      }
+    ]
+  },
+  {
+    "index": 6,
+    "file": "WhatsApp Image 2026-12-04 at 2.34.08 AM.jpeg",
+    "programme": "BICT1101F",
+    "semester": "1",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Creative & Innovation Studies CBETIOI",
+        "room": "Reading ecton",
+        "lecturer": "Mr. Osman Bah",
+        "raw": "Creative & | Innovation Studies | CBETIOI | Mr. Osman Bah | Reading ecton"
+      },
+      {
+        "day": "Monday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Principles of Programming Logic & Design r. Amadu Kamara",
+        "room": "Lab 5",
+        "lecturer": "",
+        "raw": "Principles of | Programming Logic | & Design | Lab 5 | r. Amadu Kamara"
+      },
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "French Language 1 Library Readinq Section W. Fomah",
+        "room": "",
+        "lecturer": "",
+        "raw": "French Language 1 | Library Readinq Section | W. Fomah"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Introduction to Communication & study Skills",
+        "room": "CIsR3",
+        "lecturer": "Mr. Turay",
+        "raw": "Introduction to | Communication & | study Skills | CIsR3 | Mr. Turay"
+      },
+      {
+        "day": "Thursday",
+        "time": "11:30-14:30",
+        "course_code": "DIT1194",
+        "course_name": "Introduction to Computer Skills",
+        "room": "Lab 4",
+        "lecturer": "Mr. charred L. Kamara",
+        "raw": "Introduction to | Computer Skills | DIT1194 | Mr. charred L. Kamara | Lab 4"
+      },
+      {
+        "day": "Friday",
+        "time": "11:30-14:30",
+        "course_code": "SCM1013",
+        "course_name": "Civic Education",
+        "room": "CIsR3",
+        "lecturer": "Mr.",
+        "raw": "Civic Education | SCM1013 | CIsR3 | Mr."
+      }
+    ]
+  },
+  {
+    "index": 7,
+    "file": "WhatsApp Image 2026-12-04 at 2.34.48 AM.jpeg",
+    "programme": "BSEM1101F",
+    "semester": "1",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "French Language 1 W. Fomah",
+        "room": "Library Reading Sectbn",
+        "lecturer": "",
+        "raw": "French Language 1 | Library Reading Sectbn | W. Fomah"
+      },
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Introduction to Communication & Study Skills",
+        "room": "asR9",
+        "lecturer": "Mr. Turay",
+        "raw": "Introduction to | Communication & | Study Skills | asR9 | Mr. Turay"
+      },
+      {
+        "day": "Tuesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Introduction to Computer Skills DITIIQ4",
+        "room": "Lab S",
+        "lecturer": "Mn hamed L. Kamara",
+        "raw": "Introduction to | Computer Skills | DITIIQ4 | Mn hamed L. Kamara | Lab S"
+      },
+      {
+        "day": "Thursday",
+        "time": "14:30-17:30",
+        "course_code": "SCM1013",
+        "course_name": "Civic Education",
+        "room": "Amptheatet 1 (AMPTH 1)",
+        "lecturer": "Mr. serry",
+        "raw": "Civic Education | SCM1013 | Amptheatet 1 (AMPTH 1) | Mr. serry"
+      },
+      {
+        "day": "Friday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Principles of Programming Logic & Design Elijah FuUah",
+        "room": "Lab 3",
+        "lecturer": "",
+        "raw": "Principles of | Programming Logic | & Design | Lab 3 | Elijah FuUah"
+      },
+      {
+        "day": "Friday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Creative & Innovation Studies CBFTIQI r,) M Koroma",
+        "room": "Library Reading",
+        "lecturer": "",
+        "raw": "Creative & | Innovation Studies | CBFTIQI | Library Reading | r,) M Koroma"
+      }
+    ]
+  },
+  {
+    "index": 8,
+    "file": "WhatsApp Image 2026-12-04 at 2.34.52 AM.jpeg",
+    "programme": "BSEM1102F",
+    "semester": "1",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Introduction to Computer Skills DITIIPE KA)koh",
+        "room": "Lab I",
+        "lecturer": "",
+        "raw": "Introduction to | Computer Skills | DITIIPE | KA)koh | Lab I"
+      },
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Introduction to Communication & Study Skills",
+        "room": "CIsR9",
+        "lecturer": "Mr. Turay",
+        "raw": "Introduction to | Communication & | Study Skills | CIsR9 | Mr. Turay"
+      },
+      {
+        "day": "Wednesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Principles of Programming Logic & Desjgn daiman Dankeh",
+        "room": "Lab 5",
+        "lecturer": "",
+        "raw": "Principles of | Programming Logic | & Desjgn | Lab 5 | daiman Dankeh"
+      },
+      {
+        "day": "Thursday",
+        "time": "14:30-17:30",
+        "course_code": "SCM1013",
+        "course_name": "Civic Education",
+        "room": "Amptheatet 1 (AMPTH 1)",
+        "lecturer": "Mr. serry",
+        "raw": "Civic Education | SCM1013 | Amptheatet 1 (AMPTH 1) | Mr. serry"
+      },
+      {
+        "day": "Friday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Creative & Innovation Studies CBFTIQI rl M Koroma",
+        "room": "Library Reading",
+        "lecturer": "",
+        "raw": "Creative & | Innovation Studies | CBFTIQI | Library Reading | rl M Koroma"
+      },
+      {
+        "day": "Friday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "French Language 1",
+        "room": "Library Reading Section",
+        "lecturer": "Mr. Kamano",
+        "raw": "French Language 1 | Library Reading Section | Mr. Kamano"
+      }
+    ]
+  },
+  {
+    "index": 9,
+    "file": "WhatsApp Image 2026-12-04 at 2.34.55 AM.jpeg",
+    "programme": "BSEM1103F",
+    "semester": "1",
+    "slots": [
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "DIT1104",
+        "course_name": "Introduction to Computer Skills",
+        "room": "Lab t",
+        "lecturer": "Mr. S aiman Kalokoh",
+        "raw": "Introduction to | Computer Skills | DIT1104 | Lab t | Mr. S aiman Kalokoh"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Principles of Programming Logic & Design iman Dainkeh",
+        "room": "Lab 2",
+        "lecturer": "",
+        "raw": "Principles of | Programming Logic | & Design | Lab 2 | iman Dainkeh"
+      },
+      {
+        "day": "Friday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Introduction to Communication & study Skills Full Ttmo",
+        "room": "CIsR8",
+        "lecturer": "",
+        "raw": "Introduction to | Communication & | study Skills | CIsR8 | Full Ttmo"
+      },
+      {
+        "day": "Friday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Creative & Innovation Studies CBFTIQI r,) M Koroma",
+        "room": "Library Reading",
+        "lecturer": "",
+        "raw": "Creative & | Innovation Studies | CBFTIQI | Library Reading | r,) M Koroma"
+      },
+      {
+        "day": "Friday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "French Language 1",
+        "room": "Library Reading Section",
+        "lecturer": "Mr. Kamano",
+        "raw": "French Language 1 | Library Reading Section | Mr. Kamano"
+      }
+    ]
+  },
+  {
+    "index": 10,
+    "file": "WhatsApp Image 2026-12-04 at 2.43.51 AM.jpeg",
+    "programme": "BIT1101F",
+    "semester": "1",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "11:30-14:30",
+        "course_code": "SCM1013",
+        "course_name": "Civic Education",
+        "room": "asR9",
+        "lecturer": "Mr. Jerry Koroma",
+        "raw": "Civic Education | SCM1013 | asR9 | Mr. Jerry Koroma"
+      },
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Introduction to Communication & Study Skills Full Time",
+        "room": "",
+        "lecturer": "",
+        "raw": "Introduction to | Communication & | Study Skills | Full Time"
+      },
+      {
+        "day": "Monday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Introduction to Computer Skills COMPIPI Ar. Abdul ulaiman Dainkeh",
+        "room": "Lab 5",
+        "lecturer": "",
+        "raw": "Introduction to | Computer Skills | COMPIPI | Ar. Abdul ulaiman Dainkeh | Lab 5"
+      },
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Creative & Innovation Studies Lilyary Read' brahim Barrie",
+        "room": "",
+        "lecturer": "",
+        "raw": "Creative & | Innovation Studies | Lilyary Read' | brahim Barrie"
+      },
+      {
+        "day": "Tuesday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Principles Of Programming Logic & Desigo r. Elijah Fullah",
+        "room": "Lab 3",
+        "lecturer": "",
+        "raw": "Principles Of | Programming Logic | & Desigo | Lab 3 | r. Elijah Fullah"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "French Language 1",
+        "room": "Library Reading Section",
+        "lecturer": "Mr. Kamano",
+        "raw": "French Language 1 | Library Reading Section | Mr. Kamano"
+      }
+    ]
+  },
+  {
+    "index": 11,
+    "file": "WhatsApp Image 2026-12-04 at 2.43.55 AM.jpeg",
+    "programme": "BIT1102F",
+    "semester": "1",
+    "slots": [
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Creative & Innovation Studies CBETIQI Lilyary Reading brahim Barrie",
+        "room": "",
+        "lecturer": "",
+        "raw": "Creative & | Innovation Studies | CBETIQI | Lilyary Reading | brahim Barrie"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "SCM1013",
+        "course_name": "Civic Education",
+        "room": "ArngAheater I(AMPTH 1)",
+        "lecturer": "Mr. Jerry Koroena",
+        "raw": "Civic Education | SCM1013 | ArngAheater I(AMPTH 1) | Mr. Jerry Koroena"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "French Language 1",
+        "room": "Library Reading Section",
+        "lecturer": "Mr. Kamano",
+        "raw": "French Language 1 | Library Reading Section | Mr. Kamano"
+      },
+      {
+        "day": "Thursday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Principles of Programming Logic & Design r ichard Aruna",
+        "room": "Lab 3",
+        "lecturer": "",
+        "raw": "Principles of | Programming Logic | & Design | Lab 3 | r ichard Aruna"
+      },
+      {
+        "day": "Thursday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Introduction to Communication & study Skills",
+        "room": "CIsR8",
+        "lecturer": "Mr. Turay",
+        "raw": "Introduction to | Communication & | study Skills | CIsR8 | Mr. Turay"
+      },
+      {
+        "day": "Friday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Introduction to Computer Skills COMPIPI In Abdul ulaman Oainkoh",
+        "room": "Lab 5",
+        "lecturer": "",
+        "raw": "Introduction to | Computer Skills | COMPIPI | Lab 5 | In Abdul ulaman Oainkoh"
+      }
+    ]
+  },
+  {
+    "index": 12,
+    "file": "WhatsApp Image 2026-12-04 at 2.43.57 AM.jpeg",
+    "programme": "BIT1103F",
+    "semester": "1",
+    "slots": [
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Creative & Innovation Studies Lilyary Read' brahim Barrie",
+        "room": "",
+        "lecturer": "",
+        "raw": "Creative & | Innovation Studies | Lilyary Read' | brahim Barrie"
+      },
+      {
+        "day": "Tuesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Introduction to Communication & Study Skills",
+        "room": "CisR7",
+        "lecturer": "Mr. Turay",
+        "raw": "Introduction to | Communication & | Study Skills | CisR7 | Mr. Turay"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "SCM1013",
+        "course_name": "Civic Education",
+        "room": "Arnptheater '(AMPTH 1)",
+        "lecturer": "Mr. Jerry Koroma",
+        "raw": "Civic Education | SCM1013 | Arnptheater '(AMPTH 1) | Mr. Jerry Koroma"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "French Language 1",
+        "room": "Library Reading Section",
+        "lecturer": "Mr.",
+        "raw": "French Language 1 | Library Reading Section | Mr."
+      },
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Principles of Programming Logic & Design r- ichard Aruna",
+        "room": "Lab 3",
+        "lecturer": "",
+        "raw": "Principles of | Programming Logic | & Design | Lab 3 | r- ichard Aruna"
+      },
+      {
+        "day": "Thursday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Introduction to Computer Skills COMPIOI AbdU Sdaiman Dainkeh",
+        "room": "Lab 2",
+        "lecturer": "",
+        "raw": "Introduction to | Computer Skills | COMPIOI | Lab 2 | AbdU Sdaiman Dainkeh"
+      }
+    ]
+  },
+  {
+    "index": 13,
+    "file": "WhatsApp Image 2026-12-04 at 2.44.00 AM.jpeg",
+    "programme": "DIT1101F",
+    "semester": "1",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "DIT1104",
+        "course_name": "Introduction to Computer Skills",
+        "room": "Lab 1",
+        "lecturer": "Me, Su arnan Kalokoh",
+        "raw": "Introduction to | Computer Skills | DIT1104 | Me, Su arnan Kalokoh | Lab 1"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Civic Education DITIIOI",
+        "room": "Amptheater 2(AMPTH 2)",
+        "lecturer": "Mr. serry",
+        "raw": "Civic Education | DITIIOI | Amptheater 2(AMPTH 2) | Mr. serry"
+      },
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Creative & Innovation Studies CBETIQI Li r brahim Barrie",
+        "room": "Reading ecton",
+        "lecturer": "",
+        "raw": "Creative & | Innovation Studies | CBETIQI | Li | Reading ecton | r brahim Barrie"
+      },
+      {
+        "day": "Thursday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Introduction to Communication & study r. Arnold Kargbo",
+        "room": "CIsR2",
+        "lecturer": "",
+        "raw": "Introduction to | Communication & | study | CIsR2 | r. Arnold Kargbo"
+      },
+      {
+        "day": "Thursday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "French Language 1 LI",
+        "room": "Reading Section",
+        "lecturer": "Mr. Sumah",
+        "raw": "French Language 1 | LI | Reading Section | Mr. Sumah"
+      },
+      {
+        "day": "Friday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Principles of Programming Logic & Design t, chard Aruna",
+        "room": "Lab 3",
+        "lecturer": "",
+        "raw": "Principles of | Programming Logic | & Design | Lab 3 | t, chard Aruna"
+      }
+    ]
+  },
+  {
+    "index": 14,
+    "file": "WhatsApp Image 2026-12-04 at 8.19.58 AM.jpeg",
+    "programme": "DIT1102F",
+    "semester": "1",
+    "slots": [
+      {
+        "day": "Wednesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Introduction to Communication & Study Skills",
+        "room": "CisR4",
+        "lecturer": "Mr. Turay",
+        "raw": "Introduction to | Communication & | Study Skills | Mr. Turay | CisR4"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "DIT1194",
+        "course_name": "Introduction to Computer Skills",
+        "room": "Lab 4",
+        "lecturer": "Mr. ohamed L. Kamara",
+        "raw": "Introduction to | Computer Skills | DIT1194 | Lab 4 | Mr. ohamed L. Kamara"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Civic Education DITIIOI",
+        "room": "Amptheater 2(AMPTH 2)",
+        "lecturer": "Mr. serry",
+        "raw": "Civic Education | DITIIOI | Amptheater 2(AMPTH 2) | Mr. serry"
+      },
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Creative & Innovation Studies CBETIQI Li r brahim Barrie",
+        "room": "Reading ecton",
+        "lecturer": "",
+        "raw": "Creative & | Innovation Studies | CBETIQI | Li | Reading ecton | r brahim Barrie"
+      },
+      {
+        "day": "Thursday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "French Language 1 Li",
+        "room": "Reading Section",
+        "lecturer": "Mr. Sumah",
+        "raw": "French Language 1 | Li | Reading Section | Mr. Sumah"
+      },
+      {
+        "day": "Friday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Principles of Programming Logic & Design r, ichatd Aruna",
+        "room": "Lab 2",
+        "lecturer": "",
+        "raw": "Principles of | Programming Logic | & Design | Lab 2 | r, ichatd Aruna"
+      }
+    ]
+  },
+  {
+    "index": 15,
+    "file": "WhatsApp Image 2026-12-04 at 8.20.24 AM.jpeg",
+    "programme": "DIT1103F",
+    "semester": "1",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Creative & Innovation Studies CBETIOI Library Read*tg",
+        "room": "",
+        "lecturer": "Mr. Osman Bah",
+        "raw": "Creative & | Innovation Studies | CBETIOI | Mr. Osman Bah | Library Read*tg"
+      },
+      {
+        "day": "Monday",
+        "time": "17:30-20:30",
+        "course_code": "SCM1013",
+        "course_name": "Civic Education",
+        "room": "asR7",
+        "lecturer": "Mr. serry",
+        "raw": "Civic Education | SCM1013 | asR7 | Mr. serry"
+      },
+      {
+        "day": "Tuesday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Introduction to Computer Skills DITIw1Q4 ed L. Kamara",
+        "room": "Lab 5",
+        "lecturer": "",
+        "raw": "Introduction to | Computer Skills | DITIw1Q4 | Lab 5 | ed L. Kamara"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Principles of Programming Logic & Design r. ichard Aruna",
+        "room": "Lab 2",
+        "lecturer": "",
+        "raw": "Principles of | Programming Logic | & Design | Lab 2 | r. ichard Aruna"
+      },
+      {
+        "day": "Thursday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "French Language 1",
+        "room": "Library Reading Section",
+        "lecturer": "Mn Sumah",
+        "raw": "French Language 1 | Library Reading Section | Mn Sumah"
+      },
+      {
+        "day": "Friday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Introduction to Communication & study Skills",
+        "room": "CISR4",
+        "lecturer": "Mn Turay",
+        "raw": "Introduction to | Communication & | study Skills | CISR4 | Mn Turay"
+      }
+    ]
+  },
+  {
+    "index": 16,
+    "file": "WhatsApp Image 2026-12-04 at 9.26.58 AM.jpeg",
+    "programme": "CIT1101",
+    "semester": "1",
+    "slots": [
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "CERI Introduction to Computer Application manna Kabba",
+        "room": "",
+        "lecturer": "",
+        "raw": "CERI | Introduction to | Computer | Application | manna Kabba"
+      },
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "CHNL 101",
+        "course_name": "Chinese Language 1",
+        "room": "CIsR5",
+        "lecturer": "Mr. Margai",
+        "raw": "Chinese Language | 1 CHNL 101 | CIsR5 | Mr. Margai"
+      },
+      {
+        "day": "Wednesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "CERI Mathematics 1 Math101",
+        "room": "",
+        "lecturer": "Mr. Bangdie",
+        "raw": "CERI | Mathematics 1 | Math101 | Mr. Bangdie"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "ENGL 101",
+        "course_name": "English language I",
+        "room": "Arnptheater 2(AMPTH 2)",
+        "lecturer": "Mr- Arnold Kargbo",
+        "raw": "English language I | ENGL 101 | Arnptheater 2(AMPTH 2) | Mr- Arnold Kargbo"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Intormauon Communication Technology I sumanna Kabba",
+        "room": "CIsR9",
+        "lecturer": "",
+        "raw": "Intormauon | Communication | Technology I | CIsR9 | sumanna Kabba"
+      }
+    ]
+  },
+  {
+    "index": 17,
+    "file": "WhatsApp Image 2026-12-04 at 9.28.00 AM.jpeg",
+    "programme": "CIT1102",
+    "semester": "1",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Introduction to Computer Application xmanna Kabba",
+        "room": "CIsR1",
+        "lecturer": "",
+        "raw": "CIsR1 | Introduction to | Computer | Application | xmanna Kabba"
+      },
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "ENGL 101",
+        "course_name": "English language I",
+        "room": "Amptheater 2(AMPTH 2)",
+        "lecturer": "Mr. Arnold Kargbo",
+        "raw": "English language I | ENGL 101 | Mr. Arnold Kargbo | Amptheater 2(AMPTH 2)"
+      },
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Mathematics 1 Math101",
+        "room": "CisR5",
+        "lecturer": "Mr. Bangdie",
+        "raw": "CisR5 | Mathematics 1 | Math101 | Mr. Bangdie"
+      },
+      {
+        "day": "Tuesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Intormatlon Communication Technology I r sumanna Kabba",
+        "room": "CIsR9",
+        "lecturer": "",
+        "raw": "Intormatlon | Communication | Technology I | CIsR9 | r sumanna Kabba"
+      },
+      {
+        "day": "Thursday",
+        "time": "11:30-14:30",
+        "course_code": "CHNL 101",
+        "course_name": "Chinese Language 1 ai",
+        "room": "CIsR6",
+        "lecturer": "Mr.",
+        "raw": "Chinese Language | 1 CHNL 101 | ai | Mr. | CIsR6"
+      }
+    ]
+  },
+  {
+    "index": 18,
+    "file": "WhatsApp Image 2026-12-04 at 9.28.01 AM (1).jpeg",
+    "programme": "BBIT1101",
+    "semester": "3",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "8:30-11:30",
+        "course_code": "COMP217",
+        "course_name": "System Analysis & Design CERB",
+        "room": "",
+        "lecturer": "Mr. Richard Aruna",
+        "raw": "System Analysis & | Design COMP217 | CERB | Mr. Richard Aruna"
+      },
+      {
+        "day": "Tuesday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "UDJect oriented Programming Methods 1 usine Lavalie",
+        "room": "Lab 2",
+        "lecturer": "",
+        "raw": "UDJect oriented | Programming | Methods 1 | Lab 2 | usine Lavalie"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "DCOMP114",
+        "course_name": "Database Systems",
+        "room": "Lab 5",
+        "lecturer": "Mr. Sheék Umar Kanu",
+        "raw": "Database Systems | DCOMP114 | Lab 5 | Mr. Sheék Umar Kanu"
+      },
+      {
+        "day": "Wednesday",
+        "time": "17:30-20:30",
+        "course_code": "TECH307",
+        "course_name": "Mobile Commerce Systems",
+        "room": "Lab I",
+        "lecturer": "Mr. Augusbne Nqobje",
+        "raw": "Mobile Commerce | Systems TECH307 | Lab I | Mr. Augusbne Nqobje"
+      },
+      {
+        "day": "Thursday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "concepts ot Strategic Management",
+        "room": "CIsR7",
+        "lecturer": "Mn Conteh",
+        "raw": "CIsR7 | concepts ot | Strategic | Management | Mn Conteh"
+      },
+      {
+        "day": "Friday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Introduction to Information Systems L, Kamara",
+        "room": "CisR8",
+        "lecturer": "",
+        "raw": "CisR8 | Introduction to | Information | Systems | L, Kamara"
+      }
+    ]
+  },
+  {
+    "index": 19,
+    "file": "WhatsApp Image 2026-12-04 at 9.28.01 AM (2).jpeg",
+    "programme": "BICT1101",
+    "semester": "3",
+    "slots": [
+      {
+        "day": "Tuesday",
+        "time": "14:30-17:30",
+        "course_code": "TECH306",
+        "course_name": "Mobile System",
+        "room": "CisR3",
+        "lecturer": "Mr. Augustire Ngobe",
+        "raw": "CisR3 | Mobile System | TECH306 | Mr. Augustire Ngobe"
+      },
+      {
+        "day": "Wednesday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "UDJect unentea Programming Methods 1 usine Lavalie",
+        "room": "Lab 2",
+        "lecturer": "",
+        "raw": "UDJect unentea | Programming | Methods 1 | Lab 2 | usine Lavalie"
+      },
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "COMM291",
+        "course_name": "Communication in the New Economy r- Arnold Ka",
+        "room": "CisR5",
+        "lecturer": "",
+        "raw": "Communication in | the New Economy | COMM291 | CisR5 | r- Arnold Ka"
+      },
+      {
+        "day": "Thursday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Data Structures & Algorithm Analysis DCOMP42Qw iss a Kabon",
+        "room": "",
+        "lecturer": "",
+        "raw": "Data Structures & | Algorithm Analysis | DCOMP42Qw | iss a Kabon"
+      },
+      {
+        "day": "Saturday",
+        "time": "8:30-11:30",
+        "course_code": "DCOMP937",
+        "course_name": "Database Design & Management 2 usine Janoh",
+        "room": "Lab 3",
+        "lecturer": "",
+        "raw": "Database Design & | Management 2 | DCOMP937 | Lab 3 | usine Janoh"
+      }
+    ]
+  },
+  {
+    "index": 20,
+    "file": "WhatsApp Image 2026-12-04 at 9.28.01 AM.jpeg",
+    "programme": "CIT1103",
+    "semester": "1",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "CERI Introduction to Computer Application manna Kabba",
+        "room": "",
+        "lecturer": "",
+        "raw": "CERI | Introduction to | Computer | Application | manna Kabba"
+      },
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Mathematics 1 Math101",
+        "room": "CisR5",
+        "lecturer": "Mr. Bangdie",
+        "raw": "CisR5 | Mathematics 1 | Math101 | Mr. Bangdie"
+      },
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "CHNL 101",
+        "course_name": "Chinese Language 1",
+        "room": "CIsR5",
+        "lecturer": "Mr. Margai",
+        "raw": "Chinese Language | 1 CHNL 101 | CIsR5 | Mr. Margai"
+      },
+      {
+        "day": "Tuesday",
+        "time": "14:30-17:30",
+        "course_code": "ENGL 101",
+        "course_name": "English language I",
+        "room": "Amptheater 2(AMPTH 2)",
+        "lecturer": "Mr. Arnold Kargbo",
+        "raw": "English language I | ENGL 101 | Amptheater 2(AMPTH 2) | Mr. Arnold Kargbo"
+      },
+      {
+        "day": "Friday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Intormauon Communication Technology I r sumanna Kabba",
+        "room": "CIsR9",
+        "lecturer": "",
+        "raw": "Intormauon | Communication | Technology I | CIsR9 | r sumanna Kabba"
+      }
+    ]
+  },
+  {
+    "index": 21,
+    "file": "WhatsApp Image 2026-12-04 at 9.28.03 AM.jpeg",
+    "programme": "BIT1101",
+    "semester": "3",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "11:30-14:30",
+        "course_code": "COMM291",
+        "course_name": "Communication in the New Economy r. Arndd Kargbo",
+        "room": "asR8",
+        "lecturer": "",
+        "raw": "Communication in | the New Economy | COMM291 | asR8 | r. Arndd Kargbo"
+      },
+      {
+        "day": "Monday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Object oriented Programming Methods 1 us Coker M",
+        "room": "Lab 4",
+        "lecturer": "",
+        "raw": "Object oriented | Programming | Methods 1 | Lab 4 | us Coker | M"
+      },
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "MULT39",
+        "course_name": "Multimedia Technology ? r. ansana Kabba",
+        "room": "Lab 5",
+        "lecturer": "",
+        "raw": "Lab 5 | Multimedia | Technology | MULT39? | r. ansana Kabba"
+      },
+      {
+        "day": "Friday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Fundamentals of Computer Systems DTECHIO?",
+        "room": "HIN Practical La",
+        "lecturer": "Mr Cornel us M Grant",
+        "raw": "Fundamentals of | Computer Systems | DTECHIO? | HIN Practical La | Mr Cornel us M Grant"
+      },
+      {
+        "day": "Friday",
+        "time": "17:30-20:30",
+        "course_code": "DCOMP204",
+        "course_name": "Web Design 1",
+        "room": "Lab 4",
+        "lecturer": "Mn Amadu Kamara",
+        "raw": "Lab 4 | Web Design 1 | DCOMP204 | Mn Amadu Kamara"
+      },
+      {
+        "day": "Saturday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Database Systems 14",
+        "room": "Lab 5",
+        "lecturer": "Mt. Ahmed Jen Conteh",
+        "raw": "Database Systems | 14 | Lab 5 | Mt. Ahmed Jen Conteh"
+      }
+    ]
+  },
+  {
+    "index": 22,
+    "file": "WhatsApp Image 2026-12-04 at 9.28.42 AM.jpeg",
+    "programme": "BIT1102",
+    "semester": "3",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "DCOMP204",
+        "course_name": "Web Design 1",
+        "room": "Lab 3",
+        "lecturer": "Mr. Amadu Kamara",
+        "raw": "Lab 3 | Web Design 1 | DCOMP204 | Mr. Amadu Kamara"
+      },
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "COMM291",
+        "course_name": "Communication in the New Economy r. Arnold Kargbo",
+        "room": "CIsR7",
+        "lecturer": "",
+        "raw": "Communication in | the New Economy | COMM291 | CIsR7 | r. Arnold Kargbo"
+      },
+      {
+        "day": "Wednesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Fundamentals of Computer Systems DTECHIO?",
+        "room": "H.N Practical La",
+        "lecturer": "Mr. Cornel us M Grant",
+        "raw": "Fundamentals of | Computer Systems | DTECHIO? | H.N Practical La | Mr. Cornel us M Grant"
+      },
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "MULT39",
+        "course_name": "Multimedia Technology ? ansana Kabba",
+        "room": "Lab 5",
+        "lecturer": "",
+        "raw": "Lab 5 | Multimedia | Technology | MULT39? | ansana Kabba"
+      },
+      {
+        "day": "Friday",
+        "time": "17:30-20:30",
+        "course_code": "DCOMP114",
+        "course_name": "Database Systems",
+        "room": "Lab 5",
+        "lecturer": "Mr, Ahmed Jebl Conteh",
+        "raw": "Database Systems | DCOMP114 | Lab 5 | Mr, Ahmed Jebl Conteh"
+      },
+      {
+        "day": "Saturday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "UDJect unentea Programming Methods 1 usine Lavdie",
+        "room": "Lab 2",
+        "lecturer": "",
+        "raw": "UDJect unentea | Programming | Methods 1 | Lab 2 | usine Lavdie"
+      }
+    ]
+  },
+  {
+    "index": 23,
+    "file": "WhatsApp Image 2026-12-04 at 9.28.43 AM (1).jpeg",
+    "programme": "BSEM1102",
+    "semester": "3",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "8:30-11:30",
+        "course_code": "DTECH102",
+        "course_name": "Fundamentals of Computer Systems",
+        "room": "HIN Practical La",
+        "lecturer": "Mr. Cornelius M Grant",
+        "raw": "Fundamentals of | Computer Systems | DTECH102 | Mr. Cornelius M Grant | HIN Practical La"
+      },
+      {
+        "day": "Monday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Communication in the New Economy cpMM231 f. Ibrahim ooe Manson Ba",
+        "room": "CisR9",
+        "lecturer": "",
+        "raw": "Communication in | the New Economy | cpMM231 | CisR9 | f. Ibrahim ooe Manson Ba"
+      },
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "UDJect unentea Programming Methods 1 Elijah Funah",
+        "room": "Lab 2",
+        "lecturer": "",
+        "raw": "UDJect unentea | Programming | Methods 1 | Lab 2 | Elijah Funah"
+      },
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Introduction to Digital Imaging Studio a (STD 4)",
+        "room": "",
+        "lecturer": "Mr.lbrahim M Koroma",
+        "raw": "Introduction to | Digital Imaging | Studio a (STD 4) | Mr.lbrahim M Koroma"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "PROG20",
+        "course_name": "Software Engineering ?",
+        "room": "Lab 3",
+        "lecturer": "Mr. Santi9•e Oday Kamara",
+        "raw": "Lab 3 | Software | Engineering | PROG20? | Mr. Santi9•e Oday Kamara"
+      },
+      {
+        "day": "Thursday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Database Systems 14",
+        "room": "Lab 3",
+        "lecturer": "Mr. She&. Umar Kanu",
+        "raw": "Database Systems | 14 | Lab 3 | Mr. She&. Umar Kanu"
+      }
+    ]
+  },
+  {
+    "index": 24,
+    "file": "WhatsApp Image 2026-12-04 at 9.28.43 AM.jpeg",
+    "programme": "BSEM1101",
+    "semester": "3",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Database Systems 14",
+        "room": "Lab 5",
+        "lecturer": "Mn Sheqx umar Kanu",
+        "raw": "Database Systems | 14 | Lab 5 | Mn Sheqx umar Kanu"
+      },
+      {
+        "day": "Monday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Software Engineering pROG202",
+        "room": "Lab 1",
+        "lecturer": "Mr. antjgte Foday Kamara",
+        "raw": "Lab 1 | Software | Engineering | pROG202 | Mr. antjgte Foday Kamara"
+      },
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "DTECH102",
+        "course_name": "Fundamentals of Computer Systems HN Pracbcal La",
+        "room": "",
+        "lecturer": "Mr. Cornelius M Grant",
+        "raw": "Fundamentals of | Computer Systems | DTECH102 | HN Pracbcal La | Mr. Cornelius M Grant"
+      },
+      {
+        "day": "Tuesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "UDJect oriented Programming Methods 1 adu Kamara",
+        "room": "Lab 3",
+        "lecturer": "",
+        "raw": "UDJect oriented | Programming | Methods 1 | Lab 3 | adu Kamara"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Communication in the New Economy cQMM?å1 - I him e ns.on Bangura",
+        "room": "CIsR2",
+        "lecturer": "",
+        "raw": "Communication in | the New Economy | cQMM?å1 | CIsR2 | - I him e ns.on Bangura"
+      },
+      {
+        "day": "Friday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Introduction to Digital Imaging Mrlbrahim M Koroma",
+        "room": "Lab t",
+        "lecturer": "",
+        "raw": "Lab t | Introduction to | Digital Imaging | Mrlbrahim M Koroma"
+      }
+    ]
+  },
+  {
+    "index": 25,
+    "file": "WhatsApp Image 2026-12-04 at 9.28.44 AM.jpeg",
+    "programme": "BSEM1103",
+    "semester": "3",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "17:30-20:30",
+        "course_code": "PTECH102",
+        "course_name": "Fundamentals of Computer Systems",
+        "room": "FUN Practica Lab",
+        "lecturer": "Mr. Cornelius M Grant",
+        "raw": "Fundamentals of | Computer Systems | PTECH102 | Mr. Cornelius M Grant | FUN Practica Lab"
+      },
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Introduction to Digital Imaging MI-Ibrahim M Koroma",
+        "room": "Studio 3 (STD 3 )",
+        "lecturer": "",
+        "raw": "Introduction to | Digital Imaging | Studio 3 (STD 3 ) | MI-Ibrahim M Koroma"
+      },
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "UDJect oriented Programming Methods 1 Elijah Fullah",
+        "room": "Lab",
+        "lecturer": "",
+        "raw": "Lab | UDJect oriented | Programming | Methods 1 | Elijah Fullah"
+      },
+      {
+        "day": "Tuesday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Communication in the New Economy CtsR9 anson Ba",
+        "room": "",
+        "lecturer": "",
+        "raw": "Communication in | the New Economy | CtsR9 | anson Ba"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Software Engineering pROG20?",
+        "room": "Lab 3",
+        "lecturer": "Mr. Santigie Oday Kamara",
+        "raw": "Lab 3 | Software | Engineering | pROG20? | Mr. Santigie Oday Kamara"
+      },
+      {
+        "day": "Thursday",
+        "time": "17:30-20:30",
+        "course_code": "COMP 114",
+        "course_name": "Database Systems D",
+        "room": "Lab 5",
+        "lecturer": "Mr- Sheik Umar Kanu",
+        "raw": "Database Systems | D COMP 114 | Lab 5 | Mr- Sheik Umar Kanu"
+      }
+    ]
+  },
+  {
+    "index": 26,
+    "file": "WhatsApp Image 2026-12-04 at 9.28.51 AM.jpeg",
+    "programme": "BSEM1104",
+    "semester": "3",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "8:30-11:30",
+        "course_code": "DCOMP114",
+        "course_name": "Database Systems M', Sheik umar Kanu",
+        "room": "Lab 5",
+        "lecturer": "",
+        "raw": "Database Systems | DCOMP114 | Lab 5 | M', Sheik umar Kanu"
+      },
+      {
+        "day": "Tuesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Introduction to Digital Imaging",
+        "room": "",
+        "lecturer": "Mr.lbrartm M Koroma",
+        "raw": "Introduction to | Digital Imaging | Mr.lbrartm M Koroma"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "UDJect unentea Programming Methods 1 Elijah Fullah",
+        "room": "Lab 5",
+        "lecturer": "",
+        "raw": "UDJect unentea | Programming | Methods 1 | Lab 5 | Elijah Fullah"
+      },
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Software Engineering pROG202",
+        "room": "Lab 1",
+        "lecturer": "Mn Santigte Foday Kamara",
+        "raw": "Software | Engineering | pROG202 | Lab 1 | Mn Santigte Foday Kamara"
+      },
+      {
+        "day": "Thursday",
+        "time": "11:30-14:30",
+        "course_code": "DTECH102",
+        "course_name": "Fundamentals of Computer Systems HIN Practcal La",
+        "room": "",
+        "lecturer": "Mr. Cornelius M Grant",
+        "raw": "Fundamentals of | Computer Systems | DTECH102 | HIN Practcal La | Mr. Cornelius M Grant"
+      },
+      {
+        "day": "Friday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Communication in the New Economy c anson Bangura",
+        "room": "CisR9",
+        "lecturer": "",
+        "raw": "Communication in | the New Economy | CisR9 | c anson Bangura"
+      }
+    ]
+  },
+  {
+    "index": 27,
+    "file": "WhatsApp Image 2026-12-04 at 9.28.52 AM (1).jpeg",
+    "programme": "DIT1102",
+    "semester": "3",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "UDJect oriented Programming Methods 1 Elijah Fullah",
+        "room": "Lab 2",
+        "lecturer": "",
+        "raw": "UDJect oriented | Programming | Methods 1 | Lab 2 | Elijah Fullah"
+      },
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "VIDE103",
+        "course_name": "Introduction to Video Technology Ibrahim Sulaiman",
+        "room": "Studio 2",
+        "lecturer": "",
+        "raw": "Introduction to | Video Technology | VIDE103 | Ibrahim Sulaiman | Studio 2"
+      },
+      {
+        "day": "Friday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Fundamental of Computer System DIT",
+        "room": "CIsR3",
+        "lecturer": "Mr ahtd ustaøha Kamara",
+        "raw": "Fundamental of | Computer System | DIT | CIsR3 | Mr ahtd ustaøha Kamara"
+      },
+      {
+        "day": "Friday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Introduction to Cybersecurity Hf'N Practical Lao mod Lebbie",
+        "room": "",
+        "lecturer": "",
+        "raw": "Introduction to | Cybersecurity | Hf'N Practical Lao | mod Lebbie"
+      },
+      {
+        "day": "Saturday",
+        "time": "8:30-11:30",
+        "course_code": "DIT1203",
+        "course_name": "Principles of Web Design",
+        "room": "Lab 1",
+        "lecturer": "Mr. Amadu Kanwa",
+        "raw": "Principles of Web | Design DIT1203 | Lab 1 | Mr. Amadu Kanwa"
+      },
+      {
+        "day": "Saturday",
+        "time": "11:30-14:30",
+        "course_code": "DCOMP114",
+        "course_name": "Database Systems Ahmed Jell Conteh",
+        "room": "Lab 5",
+        "lecturer": "",
+        "raw": "Database Systems | DCOMP114 | Lab 5 | Ahmed Jell Conteh"
+      }
+    ]
+  },
+  {
+    "index": 28,
+    "file": "WhatsApp Image 2026-12-04 at 9.28.52 AM (2).jpeg",
+    "programme": "DIT1103",
+    "semester": "3",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Database Systems 14",
+        "room": "Lab 4",
+        "lecturer": "Me, Jehl Conteh",
+        "raw": "Database Systems | 14 | Lab 4 | Me, Jehl Conteh"
+      },
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "DIT1203",
+        "course_name": "Principles Of Web Design",
+        "room": "Lab",
+        "lecturer": "Mr. Amadu Kamera",
+        "raw": "Principles Of Web | Design DIT1203 | Lab | Mr. Amadu Kamera"
+      },
+      {
+        "day": "Tuesday",
+        "time": "17:30-20:30",
+        "course_code": "DIT2199",
+        "course_name": "Introduction to Cybersecurity r. ohamed",
+        "room": "HdN Practical Lab",
+        "lecturer": "",
+        "raw": "Introduction to | Cybersecurity | DIT2199 | HdN Practical Lab | r. ohamed"
+      },
+      {
+        "day": "Wednesday",
+        "time": "8:30-11:30",
+        "course_code": "VIDE103",
+        "course_name": "Introduction to Video Technology 'r. Ibrahim Sulaiman",
+        "room": "Studio 2",
+        "lecturer": "",
+        "raw": "Introduction to | Video Technology | VIDE103 | Studio 2 | 'r. Ibrahim Sulaiman"
+      },
+      {
+        "day": "Thursday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Object unentea Programming Methods 1 Elijah Fullah",
+        "room": "Lab 2",
+        "lecturer": "",
+        "raw": "Object unentea | Programming | Methods 1 | Lab 2 | Elijah Fullah"
+      },
+      {
+        "day": "Thursday",
+        "time": "14:30-17:30",
+        "course_code": "DIT 2105",
+        "course_name": "Fundamental of Computer System ustire Ngob*",
+        "room": "CIsR7",
+        "lecturer": "",
+        "raw": "Fundamental of | Computer System | DIT 2105 | CIsR7 | ustire Ngob*"
+      }
+    ]
+  },
+  {
+    "index": 29,
+    "file": "WhatsApp Image 2026-12-04 at 9.28.52 AM.jpeg",
+    "programme": "DIT1101",
+    "semester": "3",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "VIDE103",
+        "course_name": "Introduction to Video Technology r, lbcahim Suiaiman",
+        "room": "Studio 2",
+        "lecturer": "",
+        "raw": "Introduction to | Video Technology | VIDE103 | Studio 2 | r, lbcahim Suiaiman"
+      },
+      {
+        "day": "Monday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Database Systems",
+        "room": "",
+        "lecturer": "Mr. Mohamed L. Kamara",
+        "raw": "Database Systems | Mr. Mohamed L. Kamara"
+      },
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "DIT 05",
+        "course_name": "Fundamental of Computer System",
+        "room": "CisR3",
+        "lecturer": "Mr. ahid ustapha Kamara",
+        "raw": "Fundamental of | Computer System | DIT 05 | CisR3 | Mr. ahid ustapha Kamara"
+      },
+      {
+        "day": "Friday",
+        "time": "11:30-14:30",
+        "course_code": "DIT1203",
+        "course_name": "Principles of Web Design Mi Amadu Kamara",
+        "room": "Lab 3",
+        "lecturer": "",
+        "raw": "Principles of Web | Design DIT1203 | Lab 3 | Mi Amadu Kamara"
+      },
+      {
+        "day": "Friday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Introduction to Cybersecurity DIT219q r, harned Lebbo",
+        "room": "HIN Practica Lab",
+        "lecturer": "",
+        "raw": "Introduction to | Cybersecurity | DIT219q | HIN Practica Lab | r, harned Lebbo"
+      },
+      {
+        "day": "Saturday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Object unented Programming Methods 1 PROGXA usine Lavalie",
+        "room": "Lab 2",
+        "lecturer": "",
+        "raw": "Object unented | Programming | Methods 1 | PROGXA | Lab 2 | usine Lavalie"
+      }
+    ]
+  },
+  {
+    "index": 30,
+    "file": "WhatsApp Image 2026-12-04 at 9.28.53 AM (1).jpeg",
+    "programme": "BIT2101",
+    "semester": "5",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Data Structures & Algorithm Analysis DCOMP4?Qw a Katbn",
+        "room": "",
+        "lecturer": "",
+        "raw": "Data Structures & | Algorithm Analysis | DCOMP4?Qw | a Katbn"
+      },
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "IT Project Management COM?319 Salima onorma Bah",
+        "room": "Lab 2",
+        "lecturer": "",
+        "raw": "IT Project | Management | COM?319 | Lab 2 | Salima onorma Bah"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "DTECH206",
+        "course_name": "Human Computer Interaction",
+        "room": "Virtual Classro«n",
+        "lecturer": "Mr. Kenneth Kamobell",
+        "raw": "Human Computer | Interaction | DTECH206 | Virtual Classro«n | Mr. Kenneth Kamobell"
+      },
+      {
+        "day": "Thursday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Web Programming Techniques DPROG?CL_",
+        "room": "Lab 4",
+        "lecturer": "",
+        "raw": "Web Programming | Techniques | DPROG?CL_ | Lab 4"
+      },
+      {
+        "day": "Friday",
+        "time": "8:30-11:30",
+        "course_code": "DIT3203",
+        "course_name": "Event-Driven Programming",
+        "room": "Lab 1",
+        "lecturer": "Mn Amadus Coker",
+        "raw": "Lab 1 | Event-Driven | Programming | DIT3203 | Mn Amadus Coker"
+      },
+      {
+        "day": "Saturday",
+        "time": "8:30-11:30",
+        "course_code": "DCOMP216",
+        "course_name": "E-Commerce Systems",
+        "room": "CisR9",
+        "lecturer": "Mn Billon Gassama",
+        "raw": "E-Commerce | Systems | DCOMP216 | CisR9 | Mn Billon Gassama"
+      }
+    ]
+  },
+  {
+    "index": 31,
+    "file": "WhatsApp Image 2026-12-04 at 9.28.53 AM.jpeg",
+    "programme": "BBIT2101",
+    "semester": "5",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "8:30-11:30",
+        "course_code": "DPRQ9207",
+        "course_name": "Web Programming Techniques r, uwatosin B, Ayonrde",
+        "room": "Lab 3",
+        "lecturer": "",
+        "raw": "Web Programming | Techniques | DPRQ9207 | Lab 3 | r, uwatosin B, Ayonrde"
+      },
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Strategic Marketing Management DAMRTPLI M. Kamara",
+        "room": "",
+        "lecturer": "",
+        "raw": "Strategic Marketing | Management | DAMRTPLI | M. Kamara"
+      },
+      {
+        "day": "Tuesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Human Computer Interaction DTEPF?06 hid lustapha Kamara",
+        "room": "",
+        "lecturer": "",
+        "raw": "Human Computer | Interaction | DTEPF?06 | hid lustapha Kamara"
+      },
+      {
+        "day": "Wednesday",
+        "time": "17:30-20:30",
+        "course_code": "DMGMT409",
+        "course_name": "Human Resource Management r. Aplha Kamara",
+        "room": "CIsR9",
+        "lecturer": "",
+        "raw": "Human Resource | Management | DMGMT409 | CIsR9 | r. Aplha Kamara"
+      },
+      {
+        "day": "Thursday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Uata Communications & Networking HIN Pract a a Kamara",
+        "room": "",
+        "lecturer": "",
+        "raw": "Uata | Communications & | Networking | HIN Pract a | a Kamara"
+      },
+      {
+        "day": "Thursday",
+        "time": "17:30-20:30",
+        "course_code": "DIT3203",
+        "course_name": "Event-Driven Programming",
+        "room": "Lab 2",
+        "lecturer": "Mn Amadus Coker",
+        "raw": "Lab 2 | Event-Driven | Programming | DIT3203 | Mn Amadus Coker"
+      }
+    ]
+  },
+  {
+    "index": 32,
+    "file": "WhatsApp Image 2026-12-04 at 9.29.07 AM.jpeg",
+    "programme": "BIT2102",
+    "semester": "5",
+    "slots": [
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Human Computer Interaction DTECHRQ6 neth Kam",
+        "room": "Virtud Classroom",
+        "lecturer": "",
+        "raw": "Human Computer | Interaction | DTECHRQ6 | Virtud Classroom | neth Kam"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "COMP319",
+        "course_name": "IT Project Management a",
+        "room": "CIsR5",
+        "lecturer": "Mr. ames",
+        "raw": "IT Project | Management | COMP319 | CIsR5 | Mr. ames | a"
+      },
+      {
+        "day": "Wednesday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "E-Commerce Systems DCOMP?1f Ir. Bili Gassama",
+        "room": "CIsR2",
+        "lecturer": "",
+        "raw": "E-Commerce | Systems | DCOMP?1f | CIsR2 | Ir. Bili Gassama"
+      },
+      {
+        "day": "Friday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Web Programming Techniques",
+        "room": "",
+        "lecturer": "",
+        "raw": "Web Programming | Techniques"
+      },
+      {
+        "day": "Friday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Data Structures & Algorithm Analysis DCOMP4Qa_",
+        "room": "Lab 2",
+        "lecturer": "",
+        "raw": "Data Structures & | Algorithm Analysis | DCOMP4Qa_ | Lab 2"
+      },
+      {
+        "day": "Saturday",
+        "time": "11:30-14:30",
+        "course_code": "DIT3203",
+        "course_name": "Event-Driven Programming",
+        "room": "Lab 4",
+        "lecturer": "Mr. Amadus Coker",
+        "raw": "Lab 4 | Event-Driven | Programming | DIT3203 | Mr. Amadus Coker"
+      }
+    ]
+  },
+  {
+    "index": 33,
+    "file": "WhatsApp Image 2026-12-04 at 9.29.08 AM (1).jpeg",
+    "programme": "BSEM2101",
+    "semester": "5",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Web Programming Techniques DPROG2Q7",
+        "room": "Lab 4",
+        "lecturer": "Mr. ohamed Vandi",
+        "raw": "Web Programming | Techniques | DPROG2Q7 | Lab 4 | Mr. ohamed Vandi"
+      },
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "COMP217",
+        "course_name": "System Analysis & Design Mo Sheku Oinneh Kamara",
+        "room": "CIsR4",
+        "lecturer": "",
+        "raw": "System Analysis & | Design COMP217 | CIsR4 | Mo Sheku Oinneh Kamara"
+      },
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "DTECH206",
+        "course_name": "Human Computer Interaction",
+        "room": "Virtual Classro«n",
+        "lecturer": "Mr- Kenneth Kamtpbell",
+        "raw": "Human Computer | Interaction | DTECH206 | Virtual Classro«n | Mr- Kenneth Kamtpbell"
+      },
+      {
+        "day": "Tuesday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Data Structures & Algorithm Analysis",
+        "room": "",
+        "lecturer": "",
+        "raw": "Data Structures & | Algorithm Analysis"
+      },
+      {
+        "day": "Thursday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Computer Graphics 1 DGRAPIOI",
+        "room": "Studio 4 (STD 4)",
+        "lecturer": "Mr Ibrahim Barne",
+        "raw": "Computer Graphics | 1 DGRAPIOI | Studio 4 (STD 4) | Mr Ibrahim Barne"
+      },
+      {
+        "day": "Thursday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Uata Communications & Networking FJN Pract atb a Kamara u,",
+        "room": "",
+        "lecturer": "",
+        "raw": "Uata | Communications & | Networking | FJN Pract atb | a Kamara | u,"
+      }
+    ]
+  },
+  {
+    "index": 34,
+    "file": "WhatsApp Image 2026-12-04 at 9.29.08 AM.jpeg",
+    "programme": "BIT2103",
+    "semester": "5",
+    "slots": [
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Web Programming Techniques DPROG2Q7 ohamed Vandi",
+        "room": "Lab 3",
+        "lecturer": "",
+        "raw": "Web Programming | Techniques | DPROG2Q7 | Lab 3 | ohamed Vandi"
+      },
+      {
+        "day": "Wednesday",
+        "time": "17:30-20:30",
+        "course_code": "COMP319",
+        "course_name": "IT Project Management W. ames Kanga",
+        "room": "CIsR5",
+        "lecturer": "",
+        "raw": "IT Project | Management | COMP319 | CIsR5 | W. ames Kanga"
+      },
+      {
+        "day": "Thursday",
+        "time": "11:30-14:30",
+        "course_code": "DTECH206",
+        "course_name": "Human Computer Interaction",
+        "room": "Vtnual Classroom",
+        "lecturer": "Mn Kenneth Kamobell",
+        "raw": "Human Computer | Interaction | DTECH206 | Vtnual Classroom | Mn Kenneth Kamobell"
+      },
+      {
+        "day": "Thursday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "E-Commerce Systems DCOMP?1f r. Bill Gassama",
+        "room": "CIsR3",
+        "lecturer": "",
+        "raw": "E-Commerce | Systems | DCOMP?1f | CIsR3 | r. Bill Gassama"
+      },
+      {
+        "day": "Friday",
+        "time": "17:30-20:30",
+        "course_code": "DCOMP320",
+        "course_name": "Data Structures & Algorithm Analysis",
+        "room": "Lab 3",
+        "lecturer": "Mr Alusine Jalloh",
+        "raw": "Data Structures & | Algorithm Analysis | DCOMP320 | Lab 3 | Mr Alusine Jalloh"
+      },
+      {
+        "day": "Saturday",
+        "time": "8:30-11:30",
+        "course_code": "DIT3203",
+        "course_name": "Event-Driven Programming",
+        "room": "",
+        "lecturer": "Mr. Amadus Coker",
+        "raw": "Event-Driven | Programming | DIT3203 | Mr. Amadus Coker"
+      }
+    ]
+  },
+  {
+    "index": 35,
+    "file": "WhatsApp Image 2026-12-04 at 9.29.09 AM (1).jpeg",
+    "programme": "BSEM2103",
+    "semester": "5",
+    "slots": [
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Data Communications & Networking HIN Pract a Kamara",
+        "room": "",
+        "lecturer": "",
+        "raw": "Data | Communications & | Networking | HIN Pract | a Kamara"
+      },
+      {
+        "day": "Tuesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Human Computer Interaction DTECHRP6",
+        "room": "Virtud Classroom",
+        "lecturer": "Mr. ssan Mansaray",
+        "raw": "Human Computer | Interaction | DTECHRP6 | Virtud Classroom | Mr. ssan Mansaray"
+      },
+      {
+        "day": "Tuesday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Data Structures & Algorithm Analysis Alusine JaBoh",
+        "room": "Lab",
+        "lecturer": "",
+        "raw": "Data Structures & | Algorithm Analysis | Lab | Alusine JaBoh"
+      },
+      {
+        "day": "Thursday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Web Programming Techniques DPROG2Q7",
+        "room": "Lab 4",
+        "lecturer": "Mr. hamed Vandi",
+        "raw": "Web Programming | Techniques | DPROG2Q7 | Lab 4 | Mr. hamed Vandi"
+      },
+      {
+        "day": "Friday",
+        "time": "14:30-17:30",
+        "course_code": "COMP217",
+        "course_name": "System Analysis & Design",
+        "room": "CisR2",
+        "lecturer": "Me, Ahmed Jolll Conteh",
+        "raw": "System Analysis & | Design COMP217 | CisR2 | Me, Ahmed Jolll Conteh"
+      },
+      {
+        "day": "Saturday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Computer Graphics 1 DGRAPIOI",
+        "room": "Studio 3 3 )",
+        "lecturer": "Mr Ibrahim Barrie",
+        "raw": "Computer Graphics | 1 DGRAPIOI | Studio 3 3 ) | Mr Ibrahim Barrie"
+      }
+    ]
+  },
+  {
+    "index": 36,
+    "file": "WhatsApp Image 2026-12-04 at 9.29.09 AM.jpeg",
+    "programme": "BSEM2102",
+    "semester": "5",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "11:30-14:30",
+        "course_code": "DTECH206",
+        "course_name": "Human Computer Interaction",
+        "room": "Virtual",
+        "lecturer": "Mr. Hassan Mansaray",
+        "raw": "Human Computer | Interaction | DTECH206 | Virtual | Mr. Hassan Mansaray"
+      },
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Web Programming Techniques DPROG?C7 amed Vandi",
+        "room": "",
+        "lecturer": "",
+        "raw": "Web Programming | Techniques | DPROG?C7 | amed Vandi"
+      },
+      {
+        "day": "Thursday",
+        "time": "11:30-14:30",
+        "course_code": "COMP217",
+        "course_name": "System Analysis & Design",
+        "room": "CIsR4",
+        "lecturer": "Mr. Sheki-J Dirneh Kamara",
+        "raw": "System Analysis & | Design COMP217 | CIsR4 | Mr. Sheki-J Dirneh Kamara"
+      },
+      {
+        "day": "Friday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Computer Graphics 1 DGRAPIOI Stu}to 4 (STO 4)",
+        "room": "",
+        "lecturer": "Mt Ibrah•m Barne",
+        "raw": "Computer Graphics | 1 DGRAPIOI | Stu}to 4 (STO 4) | Mt Ibrah•m Barne"
+      },
+      {
+        "day": "Friday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Data Communications & Networking FON Pract ats Kamara",
+        "room": "",
+        "lecturer": "",
+        "raw": "Data | Communications & | Networking | FON Pract ats | Kamara"
+      },
+      {
+        "day": "Saturday",
+        "time": "11:30-14:30",
+        "course_code": "DCOMP42P",
+        "course_name": "Data Structures & Algorithm Analysis sss awa Kaljon",
+        "room": "Lab 1",
+        "lecturer": "",
+        "raw": "Data Structures & | Algorithm Analysis | DCOMP42P | Lab 1 | sss awa Kaljon"
+      }
+    ]
+  },
+  {
+    "index": 37,
+    "file": "WhatsApp Image 2026-12-04 at 9.29.13 AM (1).jpeg",
+    "programme": "DIT2102",
+    "semester": "5",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "DTT3201",
+        "course_name": "Online Payment Systems",
+        "room": "CisR3",
+        "lecturer": "Mr Augustine Ngobe",
+        "raw": "Online Payment | Systems DTT3201 | CisR3 | Mr Augustine Ngobe"
+      },
+      {
+        "day": "Wednesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "II Intellectual Property Rights and Ethics Kamara",
+        "room": "",
+        "lecturer": "",
+        "raw": "II Intellectual | Property Rights | and Ethics | Kamara"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Cloud Computing DIT3RO? CIsR1 r. assan Mansa",
+        "room": "and Virtualization",
+        "lecturer": "",
+        "raw": "Cloud Computing | and Virtualization | DIT3RO? | CIsR1 | r. assan Mansa"
+      },
+      {
+        "day": "Friday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Data Structures & Algorithm Analysis r, nsana Kabba",
+        "room": "Lab 4",
+        "lecturer": "",
+        "raw": "Data Structures & | Algorithm Analysis | Lab 4 | r, nsana Kabba"
+      },
+      {
+        "day": "Friday",
+        "time": "11:30-14:30",
+        "course_code": "DIT3404",
+        "course_name": "Data Science Fundamentals Stine Neobio",
+        "room": "CIsR4",
+        "lecturer": "",
+        "raw": "Data Science | Fundamentals | DIT3404 | CIsR4 | Stine Neobio"
+      },
+      {
+        "day": "Friday",
+        "time": "14:30-17:30",
+        "course_code": "DIT3203",
+        "course_name": "Event-Driven Programming",
+        "room": "Lab 1",
+        "lecturer": "Mr Arnadus Coker",
+        "raw": "Lab 1 | Event-Driven | Programming | DIT3203 | Mr Arnadus Coker"
+      }
+    ]
+  },
+  {
+    "index": 38,
+    "file": "WhatsApp Image 2026-12-04 at 9.29.13 AM.jpeg",
+    "programme": "DIT2101",
+    "semester": "5",
+    "slots": [
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Cloud Computing DIT3?02 CisR2 (r. Hassan Mansaray",
+        "room": "and Virtualization",
+        "lecturer": "",
+        "raw": "Cloud Computing | and Virtualization | DIT3?02 | CisR2 | (r. Hassan Mansaray"
+      },
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "DTT3201",
+        "course_name": "Online Payment Systems Stine Ngobie",
+        "room": "CIsR3",
+        "lecturer": "Mr.",
+        "raw": "Online Payment | Systems DTT3201 | CIsR3 | Mr. | Stine Ngobie"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "II Intellectual Property Rights and Ethics reneh Kamara",
+        "room": "",
+        "lecturer": "",
+        "raw": "II Intellectual | Property Rights | and Ethics | reneh Kamara"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Data Structures & Algorithm Analysis r. nsana Kabba",
+        "room": "Lab 4",
+        "lecturer": "",
+        "raw": "Data Structures & | Algorithm Analysis | Lab 4 | r. nsana Kabba"
+      },
+      {
+        "day": "Friday",
+        "time": "14:30-17:30",
+        "course_code": "DIT3404",
+        "course_name": "Data Science Fundamentals Augustjr•o Ngobe",
+        "room": "Lab 5",
+        "lecturer": "",
+        "raw": "Data Science | Fundamentals | DIT3404 | Lab 5 | Augustjr•o Ngobe"
+      },
+      {
+        "day": "Friday",
+        "time": "17:30-20:30",
+        "course_code": "DIT3203",
+        "course_name": "Event-Driven Programming",
+        "room": "Lab 1",
+        "lecturer": "Mr. Amadus Coker",
+        "raw": "Lab 1 | Event-Driven | Programming | DIT3203 | Mr. Amadus Coker"
+      }
+    ]
+  },
+  {
+    "index": 39,
+    "file": "WhatsApp Image 2026-12-04 at 9.29.15 AM.jpeg",
+    "programme": "BBIT3101",
+    "semester": "7",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "II Intellectual Property Rights and Ethics r.neh Kamara",
+        "room": "",
+        "lecturer": "",
+        "raw": "II Intellectual | Property Rights | and Ethics | r.neh Kamara"
+      },
+      {
+        "day": "Wednesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Etmcs & Professional Conduct CERIO Kamara",
+        "room": "",
+        "lecturer": "",
+        "raw": "Etmcs & | Professional | Conduct | CERIO | Kamara"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Networking Administration DCOMP@24",
+        "room": "HIN Pracbcal Lab",
+        "lecturer": "Mr. urie Bah",
+        "raw": "Networking | Administration | DCOMP@24 | HIN Pracbcal Lab | Mr. urie Bah"
+      },
+      {
+        "day": "Wednesday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Business Intelligence",
+        "room": "Lab 3",
+        "lecturer": "",
+        "raw": "Business | Intelligence | Lab 3"
+      },
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "DMGMT311",
+        "course_name": "Knowledge Management",
+        "room": "Virtud Classroom",
+        "lecturer": "",
+        "raw": "Knowledge | Management | DMGMT311 | Virtud Classroom"
+      },
+      {
+        "day": "Friday",
+        "time": "11:30-14:30",
+        "course_code": "DPROJ3011",
+        "course_name": "Research Project",
+        "room": "Virtual Classroom",
+        "lecturer": "Mr. Cornelius M Grant",
+        "raw": "Research Project | DPROJ3011 | Virtual Classroom | Mr. Cornelius M Grant"
+      }
+    ]
+  },
+  {
+    "index": 40,
+    "file": "WhatsApp Image 2026-12-04 at 9.29.16 AM.jpeg",
+    "programme": "BICT3101",
+    "semester": "7",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "computer Maintenance and Upgrade DTECH",
+        "room": "HI'N Pracbcal Lab",
+        "lecturer": "Mr Richard Aruna",
+        "raw": "computer | Maintenance and | Upgrade DTECH | HI'N Pracbcal Lab | Mr Richard Aruna"
+      },
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "MULT392",
+        "course_name": "Multimedia Technology r. Lansana Kabba",
+        "room": "CisR2",
+        "lecturer": "",
+        "raw": "CisR2 | Multimedia | Technology | MULT392 | r. Lansana Kabba"
+      },
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "DPROJ3011",
+        "course_name": "Research Project",
+        "room": "",
+        "lecturer": "Mr. S&iman Kdokoh",
+        "raw": "Research Project | DPROJ3011 | Mr. S&iman Kdokoh"
+      },
+      {
+        "day": "Wednesday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Network Design & Management DQOMfl9?4 man Kalokoh",
+        "room": "HIN Practical La",
+        "lecturer": "",
+        "raw": "Network Design & | Management | DQOMfl9?4 | HIN Practical La | man Kalokoh"
+      },
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "DMGMT311",
+        "course_name": "Knowledge Management",
+        "room": "Virtud Classroom",
+        "lecturer": "",
+        "raw": "Knowledge | Management | DMGMT311 | Virtud Classroom"
+      }
+    ]
+  },
+  {
+    "index": 41,
+    "file": "WhatsApp Image 2026-12-04 at 9.29.17 AM (1).jpeg",
+    "programme": "BSEM3102",
+    "semester": "7",
+    "slots": [
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Character Animation DMUkT223 r. Ademola Tapdden 3",
+        "room": "Lab",
+        "lecturer": "",
+        "raw": "Lab | Character | Animation | DMUkT223 | r. Ademola Tapdden 3"
+      },
+      {
+        "day": "Wednesday",
+        "time": "8:30-11:30",
+        "course_code": "DTECH 307",
+        "course_name": "Virtual Reality",
+        "room": "Lab 4",
+        "lecturer": "Mr. Ademola Ta",
+        "raw": "Lab 4 | Virtual Reality | DTECH 307 | Mr. Ademola Ta"
+      },
+      {
+        "day": "Wednesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Interactive Multimedia",
+        "room": "Studio 3 (STD 3 )",
+        "lecturer": "Mn Bangura",
+        "raw": "Interactive | Multimedia | Studio 3 (STD 3 ) | Mn Bangura"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Digital Production",
+        "room": "Lab 1",
+        "lecturer": "Mr. Ademola Tajudden 3",
+        "raw": "Digital Production | Lab 1 | Mr. Ademola Tajudden 3"
+      },
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "DPROJ3011",
+        "course_name": "Research Project",
+        "room": "",
+        "lecturer": "Mr Mohamed L. Karnza",
+        "raw": "Research Project | DPROJ3011 | Mr Mohamed L. Karnza"
+      },
+      {
+        "day": "Thursday",
+        "time": "17:30-20:30",
+        "course_code": "DCOMP343",
+        "course_name": "Software Testing & Reliability",
+        "room": "Lab 3",
+        "lecturer": "Mr. AJusine Jaboh",
+        "raw": "Software Testing & | Reliability | DCOMP343 | Lab 3 | Mr. AJusine Jaboh"
+      }
+    ]
+  },
+  {
+    "index": 42,
+    "file": "WhatsApp Image 2026-12-04 at 9.29.17 AM.jpeg",
+    "programme": "BSEM3101",
+    "semester": "7",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "8:30-11:30",
+        "course_code": "DTECH 307",
+        "course_name": "Mre Ademola Tajudden 3",
+        "room": "Virtual Reality",
+        "lecturer": "",
+        "raw": "Virtual Reality | DTECH 307 | Mre Ademola Tajudden 3"
+      },
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Digital Production",
+        "room": "Lab 4",
+        "lecturer": "Mr. Ademcaa Tajudden 3",
+        "raw": "Digital Production | Lab 4 | Mr. Ademcaa Tajudden 3"
+      },
+      {
+        "day": "Tuesday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Interactive Multimedia Studio a (STD 4)",
+        "room": "",
+        "lecturer": "Mr. Abubakar Bangsara",
+        "raw": "Interactive | Multimedia | Studio a (STD 4) | Mr. Abubakar Bangsara"
+      },
+      {
+        "day": "Tuesday",
+        "time": "11:30-14:30",
+        "course_code": "",
+        "course_name": "Character Animation DMIJkT?23 emota Ta en 3",
+        "room": "Lab",
+        "lecturer": "",
+        "raw": "Lab | Character | Animation | DMIJkT?23 | emota Ta | en 3"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "DPROJ3011",
+        "course_name": "Research Project",
+        "room": "Classroom Mr. Oluwatosin B. Ayonnde",
+        "lecturer": "",
+        "raw": "Research Project | DPROJ3011 | Classroom Mr. Oluwatosin B. Ayonnde"
+      },
+      {
+        "day": "Wednesday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "Software Testing & Reliability DCOMP$3 Ajusine Jaboh",
+        "room": "",
+        "lecturer": "",
+        "raw": "Software Testing & | Reliability | DCOMP$3 | Ajusine Jaboh"
+      }
+    ]
+  },
+  {
+    "index": 43,
+    "file": "WhatsApp Image 2026-12-04 at 9.29.18 AM.jpeg",
+    "programme": "Flutter Dev",
+    "semester": null,
+    "slots": [
+      {
+        "day": "Tuesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Flutter Dev",
+        "room": "CisR1",
+        "lecturer": "Mr. Nusne Jalloh",
+        "raw": "CisR1 | Flutter Dev | Mr. Nusne Jalloh"
+      }
+    ]
+  },
+  {
+    "index": 44,
+    "file": "WhatsApp Image 2026-12-04 at 9.29.21 AM (1).jpeg",
+    "programme": "BIT3101",
+    "semester": "7",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Distributed Systems DCOMP@17 W. rreth Kam",
+        "room": "CIsR7",
+        "lecturer": "",
+        "raw": "Distributed | Systems | DCOMP@17 | CIsR7 | W. rreth Kam"
+      },
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "DPROJ3011",
+        "course_name": "Research Project",
+        "room": "Virtual Cia•sgmtn W. 01 Avirde",
+        "lecturer": "",
+        "raw": "Research Project | DPROJ3011 | Virtual Cia•sgmtn W. 01 Avirde"
+      },
+      {
+        "day": "Tuesday",
+        "time": "14:30-17:30",
+        "course_code": "DTECH210",
+        "course_name": "Web Hosting W. Lansna Kabba",
+        "room": "",
+        "lecturer": "",
+        "raw": "Web Hosting | DTECH210 | W. Lansna Kabba"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Interactive Multimedia DMULT 221",
+        "room": "Studa 4 41",
+        "lecturer": "Mr- Cistron Bah",
+        "raw": "Interactive | Multimedia DMULT | 221 | Studa 4 41 | Mr- Cistron Bah"
+      },
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "btnlCS Professional Conduct",
+        "room": "",
+        "lecturer": "",
+        "raw": "btnlCS | Professional | Conduct"
+      },
+      {
+        "day": "Friday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Knowledge Management (DMGMTO*II) Koroma",
+        "room": "Vrtual",
+        "lecturer": "",
+        "raw": "Knowledge | Management | (DMGMTO*II) | Vrtual | Koroma"
+      },
+      {
+        "day": "Friday",
+        "time": "17:30-20:30",
+        "course_code": "",
+        "course_name": "security Implementation and Management •e Bah",
+        "room": "",
+        "lecturer": "",
+        "raw": "security | Implementation | and Management | •e Bah"
+      }
+    ]
+  },
+  {
+    "index": 45,
+    "file": "WhatsApp Image 2026-12-04 at 9.29.21 AM.jpeg",
+    "programme": "BICT2101",
+    "semester": "5",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "8:30-11:30",
+        "course_code": "JATH30",
+        "course_name": "Probability & Statistics @ StLdia 4 4',",
+        "room": "",
+        "lecturer": "Mr- zrned Vand",
+        "raw": "Probability & | Statistics | JATH30@ | StLdia 4 4', | Mr- zrned Vand"
+      },
+      {
+        "day": "Monday",
+        "time": "11:30-14:30",
+        "course_code": "COMP217",
+        "course_name": "System Analysis & Design ctA2 W. Ahmed Jeli Cmieh",
+        "room": "",
+        "lecturer": "",
+        "raw": "System Analysis & | Design COMP217 | ctA2 | W. Ahmed Jeli Cmieh"
+      },
+      {
+        "day": "Monday",
+        "time": "17:30-20:30",
+        "course_code": "MATH307",
+        "course_name": "Discrete Structures",
+        "room": "",
+        "lecturer": "Mr. ,tduane J.'dloh",
+        "raw": "Discrete Structures | MATH307 | Mr. ,tduane J.'dloh"
+      },
+      {
+        "day": "Wednesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Wireless Internet Application TECHL5",
+        "room": "",
+        "lecturer": "",
+        "raw": "Wireless Internet | Application | TECHL5"
+      },
+      {
+        "day": "Friday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Wireless Networks and Applications DCOMP2Q5 am",
+        "room": "",
+        "lecturer": "Mr. irn Wune Bah",
+        "raw": "Wireless Networks | and Applications | DCOMP2Q5 | am | Mr. irn Wune Bah"
+      },
+      {
+        "day": "Friday",
+        "time": "17:30-20:30",
+        "course_code": "MAT304",
+        "course_name": "Research Methodology r- Saibu Bundu",
+        "room": "",
+        "lecturer": "",
+        "raw": "Research | Methodology | MAT304 | r- Saibu Bundu"
+      }
+    ]
+  },
+  {
+    "index": 46,
+    "file": "WhatsApp Image 2026-12-04 at 9.29.23 AM.jpeg",
+    "programme": "BIT3102",
+    "semester": "7",
+    "slots": [
+      {
+        "day": "Monday",
+        "time": "11:30-14:30",
+        "course_code": "DPROJ3011",
+        "course_name": "Research Project",
+        "room": "",
+        "lecturer": "Mn Santiqie Karrara",
+        "raw": "Research Project | DPROJ3011 | Mn Santiqie Karrara"
+      },
+      {
+        "day": "Monday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Distributed Systems DCOMP?17 Kartvbdl",
+        "room": "",
+        "lecturer": "",
+        "raw": "Distributed | Systems | DCOMP?17 | Kartvbdl"
+      },
+      {
+        "day": "Tuesday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "Interactive Multimedia DMULT 221",
+        "room": "",
+        "lecturer": "",
+        "raw": "Interactive | Multimedia DMULT | 221"
+      },
+      {
+        "day": "Wednesday",
+        "time": "8:30-11:30",
+        "course_code": "DTECH210",
+        "course_name": "Web Hosting",
+        "room": "",
+        "lecturer": "Mr. L.arzar.a Katøa",
+        "raw": "Web Hosting | DTECH210 | Mr. L.arzar.a Katøa"
+      },
+      {
+        "day": "Thursday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "ttmcs & Professional Conduct Arrptheat",
+        "room": "",
+        "lecturer": "",
+        "raw": "ttmcs & | Professional | Conduct | Arrptheat"
+      },
+      {
+        "day": "Thursday",
+        "time": "14:30-17:30",
+        "course_code": "",
+        "course_name": "security Implementation and Management Vurie Bah",
+        "room": "CisR3",
+        "lecturer": "",
+        "raw": "security | Implementation | and Management | CisR3 | Vurie Bah"
+      },
+      {
+        "day": "Friday",
+        "time": "8:30-11:30",
+        "course_code": "",
+        "course_name": "Knowledge Management (DMGMTMI)",
+        "room": "Vrtual ss•urn",
+        "lecturer": "",
+        "raw": "Knowledge | Management | (DMGMTMI) | Vrtual ss•urn"
+      }
+    ]
+  }
+]

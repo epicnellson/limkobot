@@ -179,7 +179,12 @@ def test_process_message_sends_reply(monkeypatch):
         sent["to"] = to_number
         sent["text"] = text
 
+    def fake_quick_reply(phone_number, message_text):
+        return "Welcome to Limkokwing University!", None, "menu"
+
     monkeypatch.setattr(webhook.whatsapp_service, "send_message", fake_send)
+    monkeypatch.setattr(webhook.chat_store, "quick_reply", fake_quick_reply)
+    monkeypatch.setattr(webhook.chat_store, "record_exchange", lambda *a, **k: None)
     webhook.process_message("155501234567", "Hi")
 
     assert sent["to"] == "155501234567"
@@ -190,7 +195,12 @@ def test_process_message_survives_send_failure(monkeypatch):
     def failing_send(to_number, text):
         raise RuntimeError("graph api down")
 
+    def fake_quick_reply(phone_number, message_text):
+        return "Hello.", None, "menu"
+
     monkeypatch.setattr(webhook.whatsapp_service, "send_message", failing_send)
+    monkeypatch.setattr(webhook.chat_store, "quick_reply", fake_quick_reply)
+    monkeypatch.setattr(webhook.chat_store, "record_exchange", lambda *a, **k: None)
     webhook.process_message("155501234567", "Hi")
 
 

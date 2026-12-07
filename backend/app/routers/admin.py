@@ -201,6 +201,16 @@ async def upload_knowledge_base(
     db.commit()
     db.refresh(document)
 
+    if document.category == "Academics":
+        try:
+            from app.services.programme_aliases import ensure_document_aliases
+
+            if ensure_document_aliases(db, document):
+                db.commit()
+        except Exception:  # noqa: BLE001 - alias harvest must not break upload
+            db.rollback()
+            logger.exception("Alias harvest failed for document %s", document.id)
+
     chunks = 0
     try:
         chunks = ingest_service.rechunk_document(db, document)

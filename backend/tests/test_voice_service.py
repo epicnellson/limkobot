@@ -75,6 +75,7 @@ def test_synthesize_falls_back_to_openai(monkeypatch):
 def test_diagnostics_reports_provider_state(monkeypatch):
     monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
     monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    monkeypatch.setattr(settings, "LOCAL_STT_ENABLED", False)
 
     report = voice_service.diagnostics()
 
@@ -82,3 +83,14 @@ def test_diagnostics_reports_provider_state(monkeypatch):
     assert report["groq_key_configured"] is True
     assert report["stt_providers"] == ["groq"]
     assert "edge" in report["tts_providers"]
+
+
+def test_diagnostics_includes_local_stt_when_available(monkeypatch):
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "")
+    monkeypatch.setattr(voice_service, "_local_stt_available", lambda: True)
+
+    report = voice_service.diagnostics()
+
+    assert report["stt_providers"] == ["local"]
+    assert report["local_stt_available"] is True

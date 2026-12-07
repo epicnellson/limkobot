@@ -138,6 +138,16 @@ def ingest_pdf_bytes(
     db.commit()
     db.refresh(document)
 
+    if document.category == "Academics":
+        try:
+            from app.services.programme_aliases import ensure_document_aliases
+
+            if ensure_document_aliases(db, document):
+                db.commit()
+        except Exception:  # noqa: BLE001 - alias harvest must not break ingest
+            db.rollback()
+            logger.exception("Alias harvest failed for document %s", document.id)
+
     if rechunk:
         rechunk_document(db, document)
         db.refresh(document)
