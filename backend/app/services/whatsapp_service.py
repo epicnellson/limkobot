@@ -27,7 +27,7 @@ def download_media(media_id: str) -> tuple[bytes, str] | None:
 
     headers = {"Authorization": f"Bearer {access_token}"}
     try:
-        with httpx.Client(timeout=30) as client:
+        with httpx.Client(timeout=15) as client:
             meta = client.get(f"{GRAPH_API_BASE}/{API_VERSION}/{media_id}", headers=headers)
             meta.raise_for_status()
             info = meta.json()
@@ -64,7 +64,7 @@ def upload_media(
     url = f"{GRAPH_API_BASE}/{API_VERSION}/{phone_number_id}/media"
 
     try:
-        with httpx.Client(timeout=60) as client:
+        with httpx.Client(timeout=30) as client:
             response = client.post(url, headers=headers, data=data, files=files)
         response.raise_for_status()
         return response.json().get("id")
@@ -96,7 +96,7 @@ def send_message(to_number: str, text: str) -> dict | None:
         "text": {"body": text},
     }
 
-    with httpx.Client() as client:
+    with httpx.Client(timeout=10) as client:
         response = client.post(_messages_url(phone_number_id), headers=headers, json=body)
 
     response.raise_for_status()
@@ -122,7 +122,7 @@ def send_audio(to_number: str, media_id: str) -> dict | None:
     }
 
     try:
-        with httpx.Client() as client:
+        with httpx.Client(timeout=10) as client:
             response = client.post(_messages_url(phone_number_id), headers=headers, json=body)
         response.raise_for_status()
         return response.json()

@@ -21,8 +21,9 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-TRANSCRIBE_TIMEOUT_SECONDS = 60
-SPEECH_TIMEOUT_SECONDS = 60
+TRANSCRIBE_TIMEOUT_SECONDS = 20
+SPEECH_TIMEOUT_SECONDS = 20
+EDGE_TTS_TIMEOUT_SECONDS = 15
 MAX_TTS_CHARS = 700
 
 _last_errors: dict[str, str] = {}
@@ -230,7 +231,9 @@ def _synthesize_edge(text: str) -> bytes | None:
         return bytes(buffer)
 
     try:
-        audio = asyncio.run(_collect())
+        audio = asyncio.run(
+            asyncio.wait_for(_collect(), timeout=EDGE_TTS_TIMEOUT_SECONDS)
+        )
     except Exception as exc:  # noqa: BLE001 - voice is best-effort
         logger.exception("Edge TTS failed")
         _record_error("synthesize:edge", f"{type(exc).__name__}: {exc}")
