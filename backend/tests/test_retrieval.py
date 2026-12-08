@@ -20,6 +20,19 @@ def test_expand_query_keeps_unknown_terms():
     assert retrieval.expand_query("library") == "library"
 
 
+def test_title_or_query_drops_stopwords_and_keeps_topic_tokens():
+    expanded = retrieval.expand_query("Where is the campus located?")
+    query = retrieval.title_or_query(expanded)
+    assert "campus" in query.split(" | ")
+    assert "located" in query.split(" | ")
+    assert "where" not in query.split(" | ")
+    assert "the" not in query.split(" | ")
+
+
+def test_title_or_query_empty_for_stopwords_only():
+    assert retrieval.title_or_query("the and for is to") == ""
+
+
 def test_combine_score_is_bounded():
     assert retrieval.combine_score(10, 10) == 1.0
     assert retrieval.combine_score(0, 0) == 0.0

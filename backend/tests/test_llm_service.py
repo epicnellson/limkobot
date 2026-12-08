@@ -65,7 +65,7 @@ def test_system_prompt_is_grounded_and_has_no_wrong_fee():
     prompt = llm_service.SYSTEM_PROMPT
 
     assert "USD 100" not in prompt
-    assert "NLE 250" in prompt
+    assert "NLE 250" not in prompt
     assert "ONLY the facts in the Context" in prompt
     assert "Never add, rename or guess a programme" in prompt
     assert "list at most five" not in prompt

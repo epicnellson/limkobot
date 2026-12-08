@@ -36,12 +36,27 @@ SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
     ("programme", "programmes", "program", "programs", "course", "courses", "degree"),
     ("admission", "admissions", "apply", "application", "entry"),
     ("deadline", "deadlines", "date", "dates", "schedule", "timetable"),
+    ("location", "located", "address", "campus", "venue", "directions"),
 )
 
 _REVERSE_SYNONYMS: dict[str, tuple[str, ...]] = {}
 for _group in SYNONYM_GROUPS:
     for _term in _group:
         _REVERSE_SYNONYMS.setdefault(_term, _group)
+
+# Words that carry no topical signal for a document title. Used to build an
+# OR-style title query so a short question like "where is the campus located?"
+# can match the "Contact and Campus Enquiries" document even though no single
+# chunk repeats every word of the question.
+_TITLE_STOPWORDS = frozenset(
+    {
+        "the", "and", "for", "you", "your", "are", "how", "what", "when",
+        "where", "which", "who", "why", "does", "do", "did", "is", "it",
+        "to", "of", "in", "on", "at", "a", "an", "i", "my", "we", "our",
+        "can", "could", "would", "should", "please", "tell", "me", "about",
+        "much", "many", "there", "this", "that", "with", "from", "has",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -91,11 +106,38 @@ def expand_query(query: str) -> str:
     return f"{normalized} {' '.join(additions)}"
 
 
-def combine_score(ts_rank: float, trgm: float, word_trgm: float = 0.0) -> float:
+def title_or_query(expanded: str) -> str:
+    """Build a safe ``to_tsquery`` OR expression of topical tokens for titles."""
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for word in re.findall(r"[a-z0-9]+", (expanded or "").lower()):
+        if len(word) < 3 or word in _TITLE_STOPWORDS or word in seen:
+            continue
+        seen.add(word)
+        tokens.append(word)
+    return " | ".join(tokens)
+
+
+def combine_score(
+    ts_rank: float,
+    trgm: float,
+    word_trgm: float = 0.0,
+    title_trgm: float = 0.0,
+    title_word_trgm: float = 0.0,
+    title_hit: float = 0.0,
+    content_or_rank: float = 0.0,
+) -> float:
     """Normalize full-text and trigram signals into a 0..1 confidence score."""
     try:
-        fts = min(1.0, max(0.0, float(ts_rank or 0.0)) * 8.0)
-        fuzzy = max(float(trgm or 0.0), float(word_trgm or 0.0))
+        lexical = max(float(ts_rank or 0.0) * 8.0, float(content_or_rank or 0.0) * 2.0)
+        fts = min(1.0, max(0.0, lexical))
+        fuzzy = max(
+            float(trgm or 0.0),
+            float(word_trgm or 0.0),
+            0.85 * float(title_trgm or 0.0),
+            0.85 * float(title_word_trgm or 0.0),
+            0.6 * float(title_hit or 0.0),
+        )
     except (TypeError, ValueError):
         return 0.0
     return round(min(1.0, 0.45 * fts + 0.55 * fuzzy), 6)
@@ -165,6 +207,25 @@ def _keyword_search(
         document_clause = " AND c.document_id = :document_id"
         params["document_id"] = document_id
 
+    title_or = title_or_query(expanded)
+    if title_or:
+        params["title_or"] = title_or
+        title_select = (
+            ",\n               CASE WHEN to_tsvector('simple', d.title)"
+            " @@ to_tsquery('simple', :title_or) THEN 1 ELSE 0 END AS title_hit"
+            ",\n               ts_rank_cd(c.content_tsv,"
+            " to_tsquery('simple', :title_or)) AS content_or_rank"
+        )
+        title_where = (
+            "\n                OR to_tsvector('simple', d.title)"
+            " @@ to_tsquery('simple', :title_or)"
+        )
+        title_order = "title_hit DESC, content_or_rank DESC, "
+    else:
+        title_select = ",\n               0 AS title_hit,\n               0.0 AS content_or_rank"
+        title_where = ""
+        title_order = ""
+
     sql = text(
         """
         SELECT c.id AS chunk_id,
@@ -177,7 +238,15 @@ def _keyword_search(
                GREATEST(
                    word_similarity(:query, c.content),
                    word_similarity(:expanded, c.content)
-               ) AS word_trgm
+               ) AS word_trgm,
+               similarity(d.title, :query) AS title_trgm,
+               GREATEST(
+                   word_similarity(:query, d.title),
+                   word_similarity(:expanded, d.title)
+               ) AS title_word_trgm
+        """
+        + title_select
+        + """
         FROM chunks c
         JOIN documents d ON d.id = c.document_id
         WHERE (
@@ -185,11 +254,20 @@ def _keyword_search(
                 OR c.content % :query
                 OR word_similarity(:query, c.content) > 0.35
                 OR word_similarity(:expanded, c.content) > 0.35
+                OR word_similarity(:query, d.title) > 0.5
+                OR word_similarity(:expanded, d.title) > 0.5
+        """
+        + title_where
+        + """
               )
         """
         + document_clause
         + """
-        ORDER BY ts_rank DESC, trgm DESC
+        ORDER BY """
+        + title_order
+        + """GREATEST(ts_rank_cd(c.content_tsv, plainto_tsquery('simple', :query)),
+                          similarity(d.title, :query)) DESC,
+                 trgm DESC
         LIMIT :candidate_limit
         """
     )
@@ -204,6 +282,10 @@ def _keyword_search(
             _row_value(row, "ts_rank", 0.0),
             _row_value(row, "trgm", 0.0),
             _row_value(row, "word_trgm", 0.0),
+            _row_value(row, "title_trgm", 0.0),
+            _row_value(row, "title_word_trgm", 0.0),
+            _row_value(row, "title_hit", 0.0),
+            _row_value(row, "content_or_rank", 0.0),
         )
         if min_score is not None and score < min_score:
             continue

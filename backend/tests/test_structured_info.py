@@ -1,0 +1,64 @@
+"""Tests for deterministic fee/programme extraction from knowledge-base text."""
+
+from __future__ import annotations
+
+from app.services import structured_info
+
+FEE_TEXT = """
+Undergraduate and certificate programmes: NLE 11,520 per semester, NLE 23,040 per year
+- BA (Hons) Broadcasting and Journalism
+Diploma programmes: NLE 9,600 per semester, NLE 19,200 per year
+The application form fee is NLE 250 and verification of results is NLE 50.
+"""
+
+
+class _Doc:
+    def __init__(self, content: str):
+        self.content = content
+
+
+def test_fee_lines_picks_amounts_and_skips_names():
+    lines = structured_info._fee_lines(FEE_TEXT)
+    assert any("11,520" in line for line in lines)
+    assert any("9,600" in line for line in lines)
+    assert any("application form" in line.lower() for line in lines)
+    assert not any("Broadcasting" in line for line in lines)
+
+
+def test_programme_lines_picks_bullets_and_numbered():
+    text = "- Diploma in Information Technology\n1. BSc (Hons) Software Engineering\nplain line"
+    lines = structured_info._programme_lines(text)
+    assert "Diploma in Information Technology" in lines
+    assert "BSc (Hons) Software Engineering" in lines
+    assert "plain line" not in lines
+
+
+def test_bullets_dedupe_and_cap():
+    bullets = structured_info._bullets(["A", "a", "B", "C"], limit=2)
+    assert bullets == ["• A", "• B"]
+
+
+def test_answer_none_for_unrelated_query():
+    assert structured_info.answer(object(), "where is the campus located") is None
+
+
+def test_answer_fee_from_documents(monkeypatch):
+    monkeypatch.setattr(
+        structured_info, "_load_documents", lambda db, fragments: [_Doc(FEE_TEXT)]
+    )
+    reply = structured_info.answer(object(), "How much is tuition?")
+    assert reply is not None
+    assert "11,520" in reply
+    assert "23,040" in reply
+    assert "NLE 250" in reply
+
+
+def test_answer_programmes_from_documents(monkeypatch):
+    text = "- Diploma in Information Technology\n- BSc (Hons) Software Engineering"
+    monkeypatch.setattr(
+        structured_info, "_load_documents", lambda db, fragments: [_Doc(text)]
+    )
+    reply = structured_info.answer(object(), "What programmes do you offer?")
+    assert reply is not None
+    assert "Diploma in Information Technology" in reply
+    assert "BSc (Hons) Software Engineering" in reply

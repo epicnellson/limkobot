@@ -1,3 +1,7 @@
+import hashlib
+import hmac
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -379,3 +383,61 @@ def test_process_audio_skips_voice_reply_when_disabled(monkeypatch):
     webhook.process_audio_message("155501234567", "media-123")
 
     assert sent["audio"] is None
+
+
+def _sign(body: bytes, secret: str) -> str:
+    digest = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
+    return f"sha256={digest}"
+
+
+def test_webhook_rejects_missing_signature_when_secret_set(monkeypatch):
+    def fake_process_message(from_number, message_text):
+        raise AssertionError("process_message should not be called")
+
+    monkeypatch.setenv("WHATSAPP_APP_SECRET", "test-app-secret")
+    monkeypatch.setattr(webhook, "process_message", fake_process_message)
+    body = json.dumps(MESSAGE_PAYLOAD).encode()
+    with TestClient(app) as client:
+        response = client.post(
+            "/webhook/whatsapp", content=body, headers={"Content-Type": "application/json"}
+        )
+    assert response.status_code == 403
+
+
+def test_webhook_rejects_invalid_signature(monkeypatch):
+    monkeypatch.setenv("WHATSAPP_APP_SECRET", "test-app-secret")
+    monkeypatch.setattr(webhook, "process_message", lambda *a: None)
+    body = json.dumps(MESSAGE_PAYLOAD).encode()
+    with TestClient(app) as client:
+        response = client.post(
+            "/webhook/whatsapp",
+            content=body,
+            headers={
+                "Content-Type": "application/json",
+                "X-Hub-Signature-256": "sha256=deadbeef",
+            },
+        )
+    assert response.status_code == 403
+
+
+def test_webhook_accepts_valid_signature(monkeypatch):
+    captured = {}
+
+    def fake_process_message(from_number, message_text):
+        captured["text"] = message_text
+
+    monkeypatch.setenv("WHATSAPP_APP_SECRET", "test-app-secret")
+    monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "123456789012345")
+    monkeypatch.setattr(webhook, "process_message", fake_process_message)
+    body = json.dumps(MESSAGE_PAYLOAD).encode()
+    with TestClient(app) as client:
+        response = client.post(
+            "/webhook/whatsapp",
+            content=body,
+            headers={
+                "Content-Type": "application/json",
+                "X-Hub-Signature-256": _sign(body, "test-app-secret"),
+            },
+        )
+    assert response.status_code == 200
+    assert captured["text"] == "What programmes do you offer?"

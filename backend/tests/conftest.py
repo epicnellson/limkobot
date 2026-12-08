@@ -1,6 +1,14 @@
-import pytest
+import os
 
-from app.routers import auth
+# Keep the unit-test suite fully offline and deterministic. The app reads
+# DATABASE_URL when app.config is first imported, so this must happen before any
+# ``app.*`` import below. With no database the reply pipeline uses its in-memory
+# fallbacks instead of trying (and slowly timing out against) the live pooler.
+os.environ["DATABASE_URL"] = ""
+
+import pytest  # noqa: E402
+
+from app.routers import auth  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

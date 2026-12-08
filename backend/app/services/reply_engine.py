@@ -36,30 +36,9 @@ KRIO_WELCOME_TEXT = (
 
 BOUNDARY_WORDS = ("hi", "hey", "aro", "arɔ")
 
-FEES_TEXT = (
-    "Fees (2026): application form NLE 250; result verification NLE 50. "
-    "Degree tuition NLE 11,520 per semester (NLE 23,040 per year); diploma "
-    "tuition NLE 9,600 per semester (NLE 19,200 per year). Reply with your "
-    "programme for the exact schedule."
-)
-
-PROGRAMMES_TEXT = (
-    "We offer 24 programmes. Undergraduate and certificate: BA (Hons) "
-    "Broadcasting and Journalism; BA (Hons) Professional Communication; "
-    "BA (Hons) Interior Architecture; BA (Hons) Tourism Management; "
-    "Bachelor of Business (Hons) in Accounting and Finance, Business "
-    "Administration, Entrepreneurship and International Business; Bachelor of "
-    "Communication (Hons) in Digital Media; Bachelor of Design (Hons) in "
-    "Professional Design (Visual Communication); BSc (Hons) Business "
-    "Information Technology, Information and Communication Technology, "
-    "Information Technology and Software Engineering with Multimedia; "
-    "Certificate in Information Technology. Diploma programmes: Architectural "
-    "Technology; Business Administration; Digital Photography; Graphic Design "
-    "Technology; Information Technology; Interior Design; International "
-    "Business; Multimedia, Advertising and Broadcasting; Sound and Music "
-    "Technology. Reply with a programme for its fee and entry requirements."
-)
-
+# Only conversational intents keep a deterministic reply. Every factual topic
+# (fees, admissions, programmes, exams, registration, documents) is answered
+# from the uploaded knowledge base so the bot never states stale hard-coded data.
 RULE_INTENTS = {
     "greeting": {
         "keywords": (
@@ -91,39 +70,21 @@ RULE_INTENTS = {
             "kɔst",
             "how much",
         ),
-        "reply": FEES_TEXT,
     },
     "admissions": {
         "keywords": ("admission", "apply", "enrol", "enroll", "application", "entry"),
-        "reply": (
-            "To apply, visit https://luct-sl.vercel.app/apply or reply ADMISSIONS "
-            "and I will send the entry requirements."
-        ),
     },
     "programmes": {
         "keywords": ("programme", "program", "course", "degree", "diploma", "faculty", "study"),
-        "reply": PROGRAMMES_TEXT,
     },
     "exam_schedule": {
         "keywords": ("exam", "timetable", "test schedule"),
-        "reply": (
-            "Exam schedule: 2026 final exams run 8-19 June. Reply with your programme "
-            "and I will narrow down the paper timetable."
-        ),
     },
     "registration": {
         "keywords": ("register", "registration", "semester", "enrolment", "enrollment"),
-        "reply": (
-            "Registration is done online through the student portal before semester start. "
-            "Reply REGISTRATION for the step-by-step guide."
-        ),
     },
     "documents": {
         "keywords": ("document", "transcript", "prospectus", "certificate", "letter"),
-        "reply": (
-            "To request a document (transcript, admission letter, prospectus), reply with "
-            "the exact document name and your student or application number."
-        ),
     },
     "support": {
         "keywords": ("help", "support", "contact", "where are you", "location", "human"),
@@ -154,25 +115,15 @@ _MENU_DIGIT = re.compile(r"^([0-5])[.)\]:]$")
 MENU = {
     "1": {
         "intent": "fees",
-        "reply": FEES_TEXT,
     },
     "2": {
         "intent": "exam_schedule",
-        "reply": (
-            "Exam schedule: 2026 final exams run 8-19 June. "
-            "Check faculty notice boards or reply with your programme for the paper timetable."
-        ),
     },
     "3": {
         "intent": "registration",
-        "reply": (
-            "Registration: returning students register online through the student portal "
-            "before semester start. Reply REGISTRATION for a step-by-step guide."
-        ),
     },
     "4": {
         "intent": "programmes",
-        "reply": PROGRAMMES_TEXT,
     },
     "5": {
         "intent": "help",
@@ -184,9 +135,8 @@ MENU = {
 }
 
 
-# Informational intents answer from the uploaded knowledge base first and only
-# fall back to the canned text when retrieval has no confident hit. Conversational
-# intents (greeting, thanks, bye, support) stay deterministic.
+# Factual intents are answered only from the uploaded knowledge base; the bot
+# never falls back to a hard-coded figure or date.
 RAG_FIRST_INTENTS = frozenset(
     {"fees", "admissions", "programmes", "exam_schedule", "registration", "documents"}
 )
@@ -269,9 +219,9 @@ def _continue_intent(intent: str) -> tuple[str, str | None, str]:
         if reply:
             return reply, intent, "followup"
     rule = RULE_INTENTS.get(intent)
-    if rule:
+    if rule and rule.get("reply"):
         return rule["reply"], intent, "followup"
-    return FALLBACK_TEXT, None, "followup"
+    return FALLBACK_TEXT, intent, "followup"
 
 
 KRIO_MARKERS = {
@@ -340,10 +290,11 @@ def select_reply(
     menu_option = _menu_option(text)
     if menu_option:
         intent = menu_option["intent"]
-        reply = menu_option["reply"]
         rag_query = MENU_RAG_QUERIES.get(intent)
         if rag_query:
-            reply = rag_try_answer(rag_query) or reply
+            reply = rag_try_answer(rag_query) or FALLBACK_TEXT
+        else:
+            reply = menu_option.get("reply") or FALLBACK_TEXT
         return reply, intent, "menu"
 
     if text in MENU_TRIGGERS:
@@ -372,8 +323,8 @@ def select_reply(
             if name == "greeting" and _is_krio(text):
                 return KRIO_WELCOME_TEXT, name, "rule"
             if name in RAG_FIRST_INTENTS:
-                return rag_try_answer(message_text) or rule["reply"], name, "rule"
-            return rule["reply"], name, "rule"
+                return rag_try_answer(message_text) or FALLBACK_TEXT, name, "rule"
+            return rule.get("reply") or FALLBACK_TEXT, name, "rule"
 
     rag_reply = rag_try_answer(message_text)
     if rag_reply:
