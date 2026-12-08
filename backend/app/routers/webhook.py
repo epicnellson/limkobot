@@ -9,7 +9,13 @@ import time
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 from app.config import settings
-from app.services import chat_store, reply_engine, voice_service, whatsapp_service
+from app.services import (
+    chat_store,
+    reply_engine,
+    reply_format,
+    voice_service,
+    whatsapp_service,
+)
 
 router = APIRouter(tags=["webhook"])
 
@@ -62,6 +68,7 @@ def _is_duplicate(message_id: str) -> bool:
 
 def _answer_and_persist(from_number: str, message_text: str, input_type: str = "text") -> str:
     reply, intent_type, routing = chat_store.quick_reply(from_number, message_text)
+    reply = reply_format.format_reply(reply)
     whatsapp_service.send_message(from_number, reply)
     chat_store.record_exchange(
         from_number, message_text, reply, intent_type, routing, input_type=input_type
@@ -88,8 +95,10 @@ def process_audio_message(from_number: str, media_id: str) -> None:
     if not media_id:
         whatsapp_service.send_message(
             from_number,
-            "I couldn't open that voice note. Please try again or type your question. "
-            + reply_engine.MENU_HINT,
+            reply_format.format_reply(
+                "I couldn't open that voice note. Please try again or type your "
+                "question.\n\n" + reply_engine.MENU_HINT
+            ),
         )
         return
 
@@ -97,8 +106,10 @@ def process_audio_message(from_number: str, media_id: str) -> None:
     if media is None:
         whatsapp_service.send_message(
             from_number,
-            "I couldn't download that voice note. Please try again or type your question. "
-            + reply_engine.MENU_HINT,
+            reply_format.format_reply(
+                "I couldn't download that voice note. Please try again or type "
+                "your question.\n\n" + reply_engine.MENU_HINT
+            ),
         )
         return
 
@@ -109,8 +120,10 @@ def process_audio_message(from_number: str, media_id: str) -> None:
     if not transcript:
         whatsapp_service.send_message(
             from_number,
-            "I received your voice note but I can't listen to audio yet. "
-            "Please type your question. " + reply_engine.MENU_HINT,
+            reply_format.format_reply(
+                "I received your voice note but I can't listen to audio yet. "
+                "Please type your question.\n\n" + reply_engine.MENU_HINT
+            ),
         )
         return
 
@@ -138,7 +151,10 @@ def process_audio_message(from_number: str, media_id: str) -> None:
 
 def process_unsupported_message(from_number: str, message_type: str) -> None:
     prefix = _UNSUPPORTED_REPLIES.get(message_type, "I can't read that kind of message yet.")
-    whatsapp_service.send_message(from_number, f"{prefix} {reply_engine.MENU_HINT}")
+    whatsapp_service.send_message(
+        from_number,
+        reply_format.format_reply(f"{prefix}\n\n{reply_engine.MENU_HINT}"),
+    )
 
 
 @router.get("/webhook/whatsapp")

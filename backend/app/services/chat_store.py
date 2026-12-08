@@ -26,6 +26,7 @@ from app.services import (
     class_lookup,
     onboarding,
     reply_engine,
+    reply_format,
     stub_data,
     timetable_lookup,
 )
@@ -167,7 +168,15 @@ def record_exchange(
 
     db = SessionLocal()
     try:
-        _persist_exchange(db, phone_number, message_text, reply, intent_type, routing, input_type)
+        _persist_exchange(
+            db,
+            phone_number,
+            message_text,
+            reply_format.format_reply(reply),
+            intent_type,
+            routing,
+            input_type,
+        )
         db.commit()
         with _known_lock:
             _known_numbers.add(phone_number)
@@ -183,6 +192,7 @@ def record_exchange(
 def answer_message(phone_number: str, message_text: str, input_type: str = "text") -> dict:
     if not database_available():
         result = stub_data.ask(phone_number, message_text)
+        result["reply"] = reply_format.format_reply(result.get("reply"))
         result["persisted"] = False
         return result
 
@@ -197,6 +207,7 @@ def answer_message(phone_number: str, message_text: str, input_type: str = "text
         db.rollback()
         logger.exception("Database reply failed for %s; using in-memory store", phone_number)
         result = stub_data.ask(phone_number, message_text)
+        result["reply"] = reply_format.format_reply(result.get("reply"))
         result["persisted"] = False
         return result
     finally:
@@ -222,7 +233,13 @@ def _answer_in_db(
 
     _track_intent(phone_number, intent_type, routing)
     return _persist_exchange(
-        db, phone_number, message_text, reply, intent_type, routing, input_type
+        db,
+        phone_number,
+        message_text,
+        reply_format.format_reply(reply),
+        intent_type,
+        routing,
+        input_type,
     )
 
 

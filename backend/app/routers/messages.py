@@ -8,6 +8,7 @@ from app.dependencies import get_current_user
 from app.models import Conversation, Feedback, Message, User
 from app.schemas.message import BotReply, FeedbackCreate, MessageCreate
 from app.services.rag_service import answer
+from app.services.reply_format import format_reply
 
 router = APIRouter(prefix="/messages", tags=["messages"])
 
@@ -34,7 +35,7 @@ def send_message(
     )
     db.add(user_message)
 
-    reply_text = answer(payload.body, str(conversation.id))
+    reply_text = format_reply(answer(payload.body, str(conversation.id)))
     bot_message = Message(
         conversation_id=conversation.id,
         sender="bot",
