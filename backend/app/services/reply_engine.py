@@ -9,19 +9,15 @@ import re
 
 from app.services.llm_service import answer as llm_answer
 from app.services.rag_service import FALLBACK_TEXT, try_answer as rag_try_answer
+from app.services.reply_format import menu_block
 
 WELCOME_TEXT = (
     "Welcome to Limkokwing University! How can I help you today?\n\n"
-    "Reply a number:\n"
-    "1. Fees\n"
-    "2. Exam schedule\n"
-    "3. Registration\n"
-    "4. Programmes\n"
-    "5. Talk to support\n\n"
-    "Or type your question and I will do my best to help."
+    + menu_block()
+    + "\n\nOr type your question and I will do my best to help."
 )
 
-MENU_HINT = "Reply 1. Fees, 2. Exam schedule, 3. Registration, 4. Programmes, 5. Support."
+MENU_HINT = menu_block()
 
 KRIO_WELCOME_TEXT = (
     "Kushɛ! Wɛlkɔm na Limkokwing University. Aw a go ɛp yu tide?\n\n"
@@ -90,12 +86,16 @@ RULE_INTENTS = {
         "keywords": ("help", "support", "contact", "where are you", "location", "human"),
         "reply": (
             "I can help with fees, exams, registration and programmes. "
-            "For anything else, reply SUPPORT and a staff member will follow up."
+            "For anything else, reply SUPPORT and a staff member will follow up.\n\n"
+            + menu_block()
         ),
     },
     "thanks": {
         "keywords": ("thank", "thanks", "appreciate", "tenki", "tɛnki"),
-        "reply": "You're welcome! Is there anything else I can help you with? " + MENU_HINT,
+        "reply": (
+            "You're welcome! Is there anything else I can help you with?\n\n"
+            + MENU_HINT
+        ),
     },
     "bye": {
         "keywords": ("bye", "goodbye", "see you", "aro", "arɔ"),
@@ -128,8 +128,9 @@ MENU = {
     "5": {
         "intent": "help",
         "reply": (
-            "Support: a staff member will follow up on your question. Meanwhile, "
-            "you can reply 1. Fees, 2. Exam schedule, 3. Registration, 4. Programmes."
+            "Support: a staff member will follow up on your question. "
+            "Meanwhile, you can ask about any of these:\n\n"
+            + menu_block()
         ),
     },
 }

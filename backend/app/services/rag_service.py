@@ -14,19 +14,22 @@ from __future__ import annotations
 
 import logging
 import queue
+import re
 import threading
 
 from app.config import settings
 from app.database import SessionLocal
 from app.services import retrieval, structured_info
 from app.services.llm_service import answer as llm_answer
+from app.services.reply_format import menu_block
 
 logger = logging.getLogger(__name__)
 
 FALLBACK_TEXT = (
-    "I'm still learning about Limkokwing University, so I may not have that answer yet.\n\n"
-    "Reply 1. Fees, 2. Exam schedule, 3. Registration, 4. Programmes, "
-    "5. Support, or type MENU. A staff member will follow up on anything else."
+    "I'm still learning about Limkokwing University, so I may not have that "
+    "answer yet.\n\n"
+    + menu_block()
+    + "\n\nA staff member will follow up on anything else."
 )
 
 MAX_CONTEXT_CHARS = 3200
@@ -67,6 +70,26 @@ def _format_context(chunks: list[retrieval.RetrievedChunk]) -> str:
     return "\n\n".join(blocks)
 
 
+_PARAGRAPH_CHARS = 420
+
+
+def _split_paragraphs(text: str) -> str:
+    """Break a long snippet into short, readable paragraphs."""
+    sentences = [part for part in re.split(r"(?<=[.!?])\s+", text) if part]
+    paragraphs: list[str] = []
+    current = ""
+    for sentence in sentences:
+        candidate = f"{current} {sentence}".strip()
+        if current and len(candidate) > _PARAGRAPH_CHARS:
+            paragraphs.append(current)
+            current = sentence
+        else:
+            current = candidate
+    if current:
+        paragraphs.append(current)
+    return "\n\n".join(paragraphs)
+
+
 def _extractive_answer(chunks: list[retrieval.RetrievedChunk]) -> str:
     """Deterministic fallback when the LLM is unavailable but retrieval hit."""
     top = chunks[0]
@@ -76,7 +99,8 @@ def _extractive_answer(chunks: list[retrieval.RetrievedChunk]) -> str:
     source = top.title.strip() or "the knowledge base"
     if top.category:
         source = f"{source} ({top.category})"
-    return f"Here is what I found:\n\n{snippet}\n\nSource: {source}"
+    body = _split_paragraphs(snippet)
+    return f"Here is what I found:\n\n{body}\n\nSource: {source}"
 
 
 def _synthesize(query: str, chunks: list[retrieval.RetrievedChunk]) -> str | None:

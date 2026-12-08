@@ -153,15 +153,24 @@ def answer(db, query: str) -> str | None:
         for text in texts:
             bullets = _bullets(_fee_lines(text), MAX_FEE_LINES)
             if len(bullets) >= 2:
-                return "Fees and tuition (from the knowledge base):\n" + "\n".join(bullets)
+                return (
+                    "Fees and tuition (from the knowledge base):\n\n"
+                    + "\n".join(bullets)
+                )
             if bullets and fallback is None:
                 fallback = bullets
         if fallback:
-            return "Fees and tuition (from the knowledge base):\n" + "\n".join(fallback)
+            return (
+                "Fees and tuition (from the knowledge base):\n\n"
+                + "\n".join(fallback)
+            )
         return None
 
     for text in texts:
         bullets = _bullets(_programme_lines(text), MAX_PROGRAMME_LINES)
         if bullets:
-            return "Programmes we offer (from the knowledge base):\n" + "\n".join(bullets)
+            return (
+                "Programmes we offer (from the knowledge base):\n\n"
+                + "\n".join(bullets)
+            )
     return None
