@@ -27,6 +27,7 @@ from app.services import (
     onboarding,
     reply_engine,
     reply_format,
+    structured_info,
     stub_data,
     timetable_lookup,
 )
@@ -91,6 +92,25 @@ def _personal_reply(db: Session, student, message_text: str):
     return None
 
 
+def _structured_reply(db: Session, student, message_text: str):
+    """Grounded fee/programme answer, personalised when the programme is known."""
+    wants_fee = structured_info.is_fee_query(message_text)
+    wants_programme = structured_info.is_programme_query(message_text)
+    if not wants_fee and not wants_programme:
+        return None
+
+    # A verified student ID lets us resolve their programme from the class
+    # list first, so a bare "how much are my fees?" returns only their tier.
+    if wants_fee and student.id_number and not student.programme:
+        class_lookup.answer(db, student)
+
+    reply = structured_info.answer(db, message_text, programme=student.programme)
+    if reply is None:
+        return None
+    intent = "fees" if wants_fee else "programmes"
+    return reply, intent, "structured"
+
+
 def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, str]:
     """Answer without waiting on database writes so the student is served fast."""
     last_intent = _cached_intent(phone_number)
@@ -141,7 +161,13 @@ def _database_quick_reply(
         reply = onboarding.step(student, message_text)
         if reply is None:
             reply = _personal_reply(db, student, message_text)
+        if reply is None:
+            reply = _structured_reply(db, student, message_text)
         last_intent = None if reply is not None else _last_intent(db, phone_number)
+        if reply is None:
+            reply = reply_engine.select_reply(
+                message_text, last_intent, student=student
+            )
         db.commit()
         with _known_lock:
             _known_numbers.add(phone_number)
@@ -227,7 +253,11 @@ def _answer_in_db(
         if reply is None:
             reply = _personal_reply(db, student, message_text)
         if reply is None:
-            reply, intent_type, routing = reply_engine.select_reply(message_text, last_intent)
+            reply = _structured_reply(db, student, message_text)
+        if reply is None:
+            reply, intent_type, routing = reply_engine.select_reply(
+                message_text, last_intent, student=student
+            )
         else:
             reply, intent_type, routing = reply
 

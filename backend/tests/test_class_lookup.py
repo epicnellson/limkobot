@@ -95,7 +95,7 @@ def test_answer_reports_the_matching_class_and_saves_programme():
 
     assert "BICT 1101F/ Semester 1" in reply
     assert "Semester: 1" in reply
-    assert "Source: BICT-SEM-1 UPDATED LIST" in reply
+    assert "Source:" not in reply
     assert intent == "class_lookup"
     assert student.programme.startswith("Bachelor of Science")
 

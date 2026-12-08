@@ -61,7 +61,7 @@ def test_try_answer_falls_back_to_extractive_when_llm_fails(monkeypatch):
     reply = rag_service.try_answer("fees", db=object())
 
     assert "Tuition is USD 1000" in reply
-    assert "Fee Schedule 2026" in reply
+    assert "Source:" not in reply
 
 
 def test_answer_returns_exact_fallback_when_pipeline_returns_none(monkeypatch):

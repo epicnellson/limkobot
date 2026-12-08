@@ -96,11 +96,7 @@ def _extractive_answer(chunks: list[retrieval.RetrievedChunk]) -> str:
     snippet = _compact(top.content)[:MAX_SOURCE_CHARS]
     if snippet and not snippet.endswith((".", "!", "?")):
         snippet += "."
-    source = top.title.strip() or "the knowledge base"
-    if top.category:
-        source = f"{source} ({top.category})"
-    body = _split_paragraphs(snippet)
-    return f"Here is what I found:\n\n{body}\n\nSource: {source}"
+    return _split_paragraphs(snippet)
 
 
 def _synthesize(query: str, chunks: list[retrieval.RetrievedChunk]) -> str | None:
@@ -115,7 +111,10 @@ def _synthesize(query: str, chunks: list[retrieval.RetrievedChunk]) -> str | Non
 
 
 def _run_pipeline(
-    query: str, conversation_id: str | None, db
+    query: str,
+    conversation_id: str | None,
+    db,
+    programme: str | None = None,
 ) -> str | None:
     if not settings.RAG_ENABLED:
         return None
@@ -128,7 +127,7 @@ def _run_pipeline(
         owned_session = True
 
     try:
-        structured = structured_info.answer(db, query)
+        structured = structured_info.answer(db, query, programme=programme)
         if structured:
             logger.info(
                 "Structured answer query=%r conversation=%s", query, conversation_id
@@ -165,17 +164,19 @@ def _run_pipeline(
             db.close()
 
 
-def _run_with_timeout(query: str, conversation_id: str | None) -> str | None:
+def _run_with_timeout(
+    query: str, conversation_id: str | None, programme: str | None = None
+) -> str | None:
     """Bound the whole pipeline (retrieval + LLM) by RAG_TIMEOUT_SECONDS."""
     timeout = float(settings.RAG_TIMEOUT_SECONDS)
     if timeout <= 0:
-        return _run_pipeline(query, conversation_id, None)
+        return _run_pipeline(query, conversation_id, None, programme=programme)
 
     results: queue.Queue[str | None] = queue.Queue(maxsize=1)
 
     def worker() -> None:
         try:
-            results.put(_run_pipeline(query, conversation_id, None))
+            results.put(_run_pipeline(query, conversation_id, None, programme=programme))
         except Exception:  # noqa: BLE001 - never leak from the worker thread
             logger.exception("RAG worker failed for query=%r", query)
             results.put(None)
@@ -197,16 +198,23 @@ def try_answer(
     query: str,
     conversation_id: str | None = None,
     db=None,
+    student=None,
 ) -> str | None:
-    """Return a grounded answer or ``None`` when confidence/track/failure says stop."""
+    """Return a grounded answer or ``None`` when confidence/track/failure says stop.
+
+    ``student`` is only read for its ``programme`` so the fee answer can be
+    narrowed to that student's tier; no ORM object crosses a worker thread.
+    """
     if not (query or "").strip():
         return None
 
+    programme = (getattr(student, "programme", None) or "").strip() or None
+
     if db is not None:
-        return _run_pipeline(query, conversation_id, db)
+        return _run_pipeline(query, conversation_id, db, programme=programme)
     if SessionLocal is None:
         return None
-    return _run_with_timeout(query, conversation_id)
+    return _run_with_timeout(query, conversation_id, programme=programme)
 
 
 def answer(query: str, conversation_id: str | None = None) -> str:

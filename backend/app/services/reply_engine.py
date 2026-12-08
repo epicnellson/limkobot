@@ -83,11 +83,17 @@ RULE_INTENTS = {
         "keywords": ("document", "transcript", "prospectus", "certificate", "letter"),
     },
     "support": {
-        "keywords": ("help", "support", "contact", "where are you", "location", "human"),
-        "reply": (
-            "I can help with fees, exams, registration and programmes. "
-            "For anything else, reply SUPPORT and a staff member will follow up.\n\n"
-            + menu_block()
+        "keywords": (
+            "help",
+            "support",
+            "contact",
+            "where are you",
+            "location",
+            "human",
+            "agent",
+            "talk to someone",
+            "talk to a person",
+            "staff",
         ),
     },
     "thanks": {
@@ -127,13 +133,35 @@ MENU = {
     },
     "5": {
         "intent": "help",
-        "reply": (
-            "Support: a staff member will follow up on your question. "
-            "Meanwhile, you can ask about any of these:\n\n"
-            + menu_block()
-        ),
     },
 }
+
+
+SUPPORT_TEXT = (
+    "Support: a staff member will follow up on this chat.\n\n"
+    "You can also reach the university:\n"
+    "• Phone: +23279301395 or +23299200919\n"
+    "• Website: www.limkokwing.edu.sl\n\n"
+    "Reply with your question and I will pass it to support.\n\n"
+    + menu_block()
+)
+
+
+def _rag(query: str, student=None) -> str | None:
+    if student is None:
+        return rag_try_answer(query)
+    return rag_try_answer(query, student=student)
+
+
+def _support_reply(student=None) -> str:
+    """Ground contact details in the KB, then invite a human handoff."""
+    grounded = _rag(
+        "student support contact phone number, email and office location",
+        student,
+    )
+    if grounded:
+        return grounded + "\n\nA staff member will follow up on anything else."
+    return SUPPORT_TEXT
 
 
 # Factual intents are answered only from the uploaded knowledge base; the bot
@@ -212,11 +240,13 @@ def _is_negative_reply(text: str) -> bool:
     return bool(set(words) & _NEGATIVE_CORE) and set(words) <= _NEGATIVE_FILLER
 
 
-def _continue_intent(intent: str) -> tuple[str, str | None, str]:
+def _continue_intent(
+    intent: str, student=None
+) -> tuple[str, str | None, str]:
     """Answer the previous topic again, preferring the knowledge base."""
     query = CONTINUE_RAG_QUERIES.get(intent)
     if query:
-        reply = rag_try_answer(query)
+        reply = _rag(query, student)
         if reply:
             return reply, intent, "followup"
     rule = RULE_INTENTS.get(intent)
@@ -277,23 +307,26 @@ def _menu_option(text: str) -> dict | None:
 
 
 def select_reply(
-    message_text: str, last_intent: str | None = None
+    message_text: str, last_intent: str | None = None, student=None
 ) -> tuple[str, str | None, str]:
     """Return (reply, intent_type, routing) for a message.
 
     Order: menu/dot-number -> follow-up continuation -> Krio RAG/LLM -> keyword
     rules -> RAG -> general LLM -> static fallback. ``last_intent`` lets a short
     "yes"/"no" continue the previous topic instead of re-showing the menu. RAG
-    is used only above ``RAG_MIN_SCORE``.
+    is used only above ``RAG_MIN_SCORE``. When ``student`` is given, fee answers
+    are narrowed to that student's programme tier.
     """
     text = message_text.lower().strip()
 
     menu_option = _menu_option(text)
     if menu_option:
         intent = menu_option["intent"]
+        if intent == "help":
+            return _support_reply(student), intent, "menu"
         rag_query = MENU_RAG_QUERIES.get(intent)
         if rag_query:
-            reply = rag_try_answer(rag_query) or FALLBACK_TEXT
+            reply = _rag(rag_query, student) or FALLBACK_TEXT
         else:
             reply = menu_option.get("reply") or FALLBACK_TEXT
         return reply, intent, "menu"
@@ -303,7 +336,7 @@ def select_reply(
 
     if last_intent:
         if _is_affirmative(text):
-            return _continue_intent(last_intent)
+            return _continue_intent(last_intent, student=student)
         if _is_negative_reply(text):
             return (
                 "Okay, no problem. Reply MENU whenever you need anything else.",
@@ -312,7 +345,7 @@ def select_reply(
             )
 
     if _looks_krio(text):
-        rag_reply = rag_try_answer(message_text)
+        rag_reply = _rag(message_text, student)
         if rag_reply:
             return rag_reply, None, "rag"
         generated = llm_answer(message_text)
@@ -323,11 +356,17 @@ def select_reply(
         if any(_matches(text, keyword) for keyword in rule["keywords"]):
             if name == "greeting" and _is_krio(text):
                 return KRIO_WELCOME_TEXT, name, "rule"
+            if name == "support":
+                return _support_reply(student), name, "rule"
             if name in RAG_FIRST_INTENTS:
-                return rag_try_answer(message_text) or FALLBACK_TEXT, name, "rule"
+                return (
+                    _rag(message_text, student) or FALLBACK_TEXT,
+                    name,
+                    "rule",
+                )
             return rule.get("reply") or FALLBACK_TEXT, name, "rule"
 
-    rag_reply = rag_try_answer(message_text)
+    rag_reply = _rag(message_text, student)
     if rag_reply:
         return rag_reply, None, "rag"
 

@@ -1,9 +1,10 @@
-"""First-contact identity capture for WhatsApp students.
+"""Identity capture for WhatsApp students.
 
-A brand-new number is asked once for a full name and student ID number. The
-answer is stored on the student row so later messages skip the prompt. Students
-may reply SKIP, in which case general questions still work and personal class
-lookups ask for the ID again when needed.
+The bot no longer blocks first contact with a name/ID form. A new number gets
+the menu-style welcome and all public questions are answered immediately.
+Identity is collected only when a personal question needs it: class and
+timetable lookups ask for the student ID, and the answer is stored on the
+student row so later messages skip the prompt. Students may reply SKIP.
 """
 
 from __future__ import annotations
@@ -19,24 +20,18 @@ ID_ONLY = "id_only"
 COMPLETE = "complete"
 SKIPPED = "skipped"
 
-_ASK = (
-    "Welcome to Limkokwing University!\n\n"
-    "Before we start, please reply with your full name and student ID number, "
-    "for example: John Bangura 905004466.\n"
-    "I use this to answer questions like \"what class am I in?\".\n\n"
-    "Reply SKIP if you prefer not to share."
-)
-_ASK_ID = (
-    "Thanks{name}. I still need your student ID number "
-    "(for example 905004466). Reply SKIP to skip."
-)
-_ASK_NAME = (
-    "Thanks, I saved your ID {student_id}. What is your full name? "
-    "Reply SKIP to skip."
-)
 _DONE = (
     "Thanks {name}! I saved your details (ID {student_id}). "
     "You can now ask me things like \"what class am I in?\".\n\n"
+    + reply_engine.MENU_HINT
+)
+_SAVED_ID = (
+    "Thanks{suffix}, I saved your student ID {student_id}.\n\n"
+    + reply_engine.MENU_HINT
+)
+_SAVED_NAME = (
+    "Thanks{suffix}, I saved your name. Share your student ID "
+    "(for example 905004466) whenever you want class details.\n\n"
     + reply_engine.MENU_HINT
 )
 _SKIPPED = (
@@ -101,8 +96,46 @@ def _reply(text: str) -> tuple[str, str, str]:
     return text, "onboarding", "onboarding"
 
 
+def _bare_id(body: str) -> bool:
+    """True when the message is essentially just a student ID number."""
+    match = _ID_RE.search(body)
+    if match is None:
+        return False
+    remainder = body[: match.start()] + " " + body[match.end():]
+    return not _NOISE_RE.sub(" ", remainder).strip(_EDGE)
+
+
+_IDENTITY_CUES = (
+    "my name",
+    "name is",
+    "student id",
+    "my id",
+    "id number",
+    "i am",
+    "i'm",
+    "this is",
+    "reg number",
+    "registration number",
+)
+
+
+def _strong_identity_signal(body: str, name: str | None) -> bool:
+    """Avoid treating a phone number inside a sentence as an identity."""
+    lowered = body.lower()
+    if any(cue in lowered for cue in _IDENTITY_CUES):
+        return True
+    tokens = (name or "").split()
+    return bool(tokens) and 1 < len(tokens) <= 4 and all(
+        token[:1].isupper() for token in tokens
+    )
+
+
 def step(student, message_text: str) -> tuple[str, str, str] | None:
-    """Advance the onboarding state machine; return a reply or None to continue."""
+    """Advance identity capture; return a reply or None to continue.
+
+    A new student is never prompted. Identity is saved only when they volunteer
+    it or when a personal lookup has set ``ID_ONLY``/``AWAITING_NAME``.
+    """
     state = (getattr(student, "onboarding_state", None) or NEW).strip().lower()
     if state in (COMPLETE, SKIPPED):
         return None
@@ -118,8 +151,9 @@ def step(student, message_text: str) -> tuple[str, str, str] | None:
             return _reply("Please reply with your full name, or reply SKIP.")
         student.full_name = name
         student.onboarding_state = COMPLETE
-        student_id = getattr(student, "id_number", None) or ""
-        return _reply(_DONE.format(name=name, student_id=student_id))
+        return _reply(
+            _DONE.format(name=name, student_id=getattr(student, "id_number", None) or "")
+        )
 
     if state == ID_ONLY:
         _, student_id = parse_identity(body)
@@ -127,40 +161,45 @@ def step(student, message_text: str) -> tuple[str, str, str] | None:
             return _reply(NEED_ID)
         student.id_number = student_id
         student.onboarding_state = COMPLETE
-        lines = [f"Thanks, I saved your student ID {student_id}."]
         if _has_real_name(getattr(student, "full_name", None)):
-            lines[0] = (
-                f"Thanks {student.full_name.split()[0]}, I saved your student ID "
-                f"{student_id}."
+            return _reply(
+                _DONE.format(name=student.full_name, student_id=student_id)
             )
-        lines.append(reply_engine.MENU_HINT)
-        return _reply("\n\n".join(lines))
-
-    name, student_id = parse_identity(body)
-    if student_id:
-        student.id_number = student_id
-
-    if student_id and name:
-        student.full_name = name
-        student.onboarding_state = COMPLETE
-        return _reply(_DONE.format(name=name, student_id=student_id))
-
-    if student_id and _has_real_name(getattr(student, "full_name", None)):
-        student.onboarding_state = COMPLETE
         return _reply(
-            _DONE.format(name=student.full_name, student_id=student_id)
+            _SAVED_ID.format(
+                suffix=_name_suffix(getattr(student, "full_name", None)),
+                student_id=student_id,
+            )
         )
 
+    name, student_id = parse_identity(body)
+
     if student_id:
-        student.onboarding_state = AWAITING_NAME
-        return _reply(_ASK_NAME.format(student_id=student_id))
+        volunteered = _bare_id(body) or _strong_identity_signal(body, name)
+        if state == NEW and not volunteered:
+            return None
+        student.id_number = student_id
+        if name:
+            student.full_name = name
+        student.onboarding_state = COMPLETE
+        if _has_real_name(getattr(student, "full_name", None)):
+            return _reply(
+                _DONE.format(name=student.full_name, student_id=student_id)
+            )
+        return _reply(
+            _SAVED_ID.format(
+                suffix=_name_suffix(getattr(student, "full_name", None)),
+                student_id=student_id,
+            )
+        )
 
-    if name and len(name.split()) >= 2:
+    # Legacy prompt still awaiting an answer. A name alone is saved, and the ID
+    # can be supplied later when a personal lookup asks for it.
+    if state == AWAITING_IDENTITY and name and len(name.split()) >= 2:
         student.full_name = name
+        student.onboarding_state = COMPLETE
+        return _reply(
+            _SAVED_NAME.format(suffix=_name_suffix(name))
+        )
 
-    if state == NEW:
-        student.onboarding_state = AWAITING_IDENTITY
-        return _reply(_ASK)
-
-    student.onboarding_state = AWAITING_IDENTITY
-    return _reply(_ASK_ID.format(name=_name_suffix(getattr(student, "full_name", None))))
+    return None
