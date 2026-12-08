@@ -51,14 +51,25 @@ MAX_LINE_CHARS = 200
 
 _NUMBERED_LINE = re.compile(r"^\s*(?:\d+|[IVX]+)\.\s*")
 
+_DIPLOMA_RE = re.compile(r"\bdiploma\b", re.IGNORECASE)
+_DEGREE_RE = re.compile(
+    r"\b(?:bachelor|bsc|b\.sc\.?|ba|b\.a\.?|b\s+bus|b\s+comm|"
+    r"degree|undergraduate|hons|certificate)\b",
+    re.IGNORECASE,
+)
+
 
 def _lines(text: str) -> list[str]:
     return [line.strip() for line in (text or "").splitlines() if line.strip()]
 
 
-def _is_fee_query(query: str) -> bool:
+def is_fee_query(query: str) -> bool:
     lowered = query.lower()
     return any(cue in lowered for cue in FEE_CUES)
+
+
+def _is_fee_query(query: str) -> bool:
+    return is_fee_query(query)
 
 
 def _is_programme_query(query: str) -> bool:
@@ -66,6 +77,10 @@ def _is_programme_query(query: str) -> bool:
     return any(cue in lowered for cue in PROGRAMME_CUES) and any(
         cue in lowered for cue in LIST_CUES
     )
+
+
+def is_programme_query(query: str) -> bool:
+    return _is_programme_query(query)
 
 
 def _load_documents(db, title_fragments: tuple[str, ...]) -> list[Document]:
@@ -128,8 +143,52 @@ def _bullets(lines: list[str], limit: int) -> list[str]:
     return out
 
 
-def answer(db, query: str) -> str | None:
-    """Return a grounded fee/programme answer or ``None`` to fall back to RAG."""
+def _level_markers(programme: str) -> tuple[str, ...] | None:
+    text = programme or ""
+    if _DIPLOMA_RE.search(text):
+        return ("diploma programmes", "diploma tuition")
+    if _DEGREE_RE.search(text):
+        return ("undergraduate and certificate", "degree tuition")
+    return None
+
+
+def _personal_fee(text: str, programme: str) -> str | None:
+    """Return only the fee tier that matches the student's programme."""
+    markers = _level_markers(programme)
+    if markers is None:
+        return None
+
+    lines = _lines(text)
+    for line in lines:
+        lowered = line.lower()
+        if "nle" not in lowered or "programm" not in lowered:
+            continue
+        if any(marker in lowered for marker in markers):
+            detail = re.split(r"programmes?\s*:\s*", line, maxsplit=1, flags=re.IGNORECASE)[-1]
+            return "• " + detail.strip().lstrip("- ").strip()
+
+    picked: list[str] = []
+    collecting = False
+    for line in lines:
+        lowered = line.lower()
+        if lowered.endswith("tuition fees"):
+            collecting = any(marker in lowered for marker in markers)
+            continue
+        if not collecting:
+            continue
+        if "nle" in lowered and (
+            "semester" in lowered or "year" in lowered or "installment" in lowered
+        ):
+            picked.append("• " + line.lstrip("- ").strip())
+    return "\n".join(picked) if picked else None
+
+
+def answer(db, query: str, programme: str | None = None) -> str | None:
+    """Return a grounded fee/programme answer or ``None`` to fall back to RAG.
+
+    When ``programme`` is known, a fee answer is narrowed to that programme's
+    tier (degree/certificate or diploma) instead of listing every tier.
+    """
     if not (query or "").strip():
         return None
 
@@ -149,28 +208,26 @@ def answer(db, query: str) -> str | None:
     texts = [doc.content for doc in documents]
 
     if wants_fee:
+        programme = (programme or "").strip()
+        if programme:
+            for text in texts:
+                detail = _personal_fee(text, programme)
+                if detail:
+                    return f"Your fees for {programme}:\n\n{detail}"
+
         fallback: list[str] | None = None
         for text in texts:
             bullets = _bullets(_fee_lines(text), MAX_FEE_LINES)
             if len(bullets) >= 2:
-                return (
-                    "Fees and tuition (from the knowledge base):\n\n"
-                    + "\n".join(bullets)
-                )
+                return "Fees and tuition:\n\n" + "\n".join(bullets)
             if bullets and fallback is None:
                 fallback = bullets
         if fallback:
-            return (
-                "Fees and tuition (from the knowledge base):\n\n"
-                + "\n".join(fallback)
-            )
+            return "Fees and tuition:\n\n" + "\n".join(fallback)
         return None
 
     for text in texts:
         bullets = _bullets(_programme_lines(text), MAX_PROGRAMME_LINES)
         if bullets:
-            return (
-                "Programmes we offer (from the knowledge base):\n\n"
-                + "\n".join(bullets)
-            )
+            return "Programmes we offer:\n\n" + "\n".join(bullets)
     return None

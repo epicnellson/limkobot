@@ -150,7 +150,6 @@ def answer(db, student) -> tuple[str, str, str] | None:
             lines.append(f"Programme: {info['programme']}")
         if info["semester"]:
             lines.append(f"Semester: {info['semester']}")
-        lines.append(f"Source: {info['title']}")
         lines.append("")
         lines.append("If this is not you, reply with the correct student ID.")
         return "\n".join(lines), "class_lookup", "class"

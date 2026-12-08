@@ -36,19 +36,14 @@ def test_parse_identity_ignores_greeting_without_id():
     assert isinstance(name, str)
 
 
-def test_first_message_asks_for_name_and_id_once():
+def test_first_message_does_not_block_on_name_and_id():
     student = _student()
 
-    reply, intent, routing = onboarding.step(student, "Hi")
+    assert onboarding.step(student, "Hi") is None
+    assert student.onboarding_state in (None, onboarding.NEW)
 
-    assert intent == "onboarding"
-    assert routing == "onboarding"
-    assert "student ID" in reply
-    assert student.onboarding_state == onboarding.AWAITING_IDENTITY
-
-    second, _, _ = onboarding.step(student, "Hi again")
-    assert "student ID" in second
-    assert "Welcome" not in second
+    assert onboarding.step(student, "Hi again") is None
+    assert student.onboarding_state in (None, onboarding.NEW)
 
 
 def test_identity_in_first_message_completes_onboarding():
@@ -64,18 +59,31 @@ def test_identity_in_first_message_completes_onboarding():
     assert onboarding.step(student, "Thanks") is None
 
 
-def test_id_then_name_prompts_only_for_the_missing_name():
+def test_id_alone_completes_without_asking_for_a_name():
     student = _student(onboarding_state=onboarding.AWAITING_IDENTITY)
 
     reply, _, _ = onboarding.step(student, "905004466")
     assert student.id_number == "905004466"
-    assert student.onboarding_state == onboarding.AWAITING_NAME
-    assert "full name" in reply
-
-    reply, _, _ = onboarding.step(student, "Mary Mahoi")
     assert student.onboarding_state == onboarding.COMPLETE
-    assert student.full_name == "Mary Mahoi"
     assert "905004466" in reply
+    assert "full name" not in reply
+
+
+def test_bare_id_from_a_new_student_is_saved():
+    student = _student()
+
+    reply, _, _ = onboarding.step(student, "905004466")
+
+    assert student.id_number == "905004466"
+    assert student.onboarding_state == onboarding.COMPLETE
+    assert "905004466" in reply
+
+
+def test_id_inside_a_question_is_not_mistaken_for_identity():
+    student = _student()
+
+    assert onboarding.step(student, "call 23279301395 please") is None
+    assert student.id_number is None
 
 
 def test_skip_marks_onboarding_skipped_and_stops_prompting():
@@ -107,11 +115,12 @@ def test_id_only_state_reasks_when_the_reply_has_no_id():
     assert reply == onboarding.NEED_ID
 
 
-def test_name_without_id_is_saved_and_id_is_requested():
+def test_name_without_id_is_saved_without_blocking():
     student = _student(onboarding_state=onboarding.AWAITING_IDENTITY)
 
     reply, _, _ = onboarding.step(student, "John Bangura")
 
     assert student.full_name == "John Bangura"
-    assert student.onboarding_state == onboarding.AWAITING_IDENTITY
+    assert student.onboarding_state == onboarding.COMPLETE
     assert "Thanks, John" in reply
+    assert "student ID" in reply

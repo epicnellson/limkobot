@@ -62,3 +62,33 @@ def test_answer_programmes_from_documents(monkeypatch):
     assert reply is not None
     assert "Diploma in Information Technology" in reply
     assert "BSc (Hons) Software Engineering" in reply
+
+
+def test_answer_fee_personalises_degree_tier(monkeypatch):
+    monkeypatch.setattr(
+        structured_info, "_load_documents", lambda db, fragments: [_Doc(FEE_TEXT)]
+    )
+    reply = structured_info.answer(
+        object(),
+        "How much is my tuition?",
+        programme="Bachelor of Science (Hons) in Information Technology",
+    )
+    assert reply.startswith("Your fees for Bachelor of Science")
+    assert "11,520" in reply
+    assert "23,040" in reply
+    assert "9,600" not in reply
+
+
+def test_answer_fee_personalises_diploma_tier(monkeypatch):
+    monkeypatch.setattr(
+        structured_info, "_load_documents", lambda db, fragments: [_Doc(FEE_TEXT)]
+    )
+    reply = structured_info.answer(
+        object(),
+        "How much is my tuition?",
+        programme="Diploma in Information Technology",
+    )
+    assert reply.startswith("Your fees for Diploma in Information Technology")
+    assert "9,600" in reply
+    assert "19,200" in reply
+    assert "11,520" not in reply
