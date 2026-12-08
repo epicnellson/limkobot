@@ -6,6 +6,7 @@ or the request fails, so callers can keep their own fallback text.
 """
 
 import logging
+import time
 
 import httpx
 
@@ -13,7 +14,10 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-CHAT_TIMEOUT_SECONDS = 20
+CHAT_TIMEOUT_SECONDS = 12
+# Hard budget across every fallback model so an unmatched message cannot stall
+# the WhatsApp reply for a minute when several Groq models time out in a row.
+TOTAL_TIMEOUT_SECONDS = 15
 # gpt-oss models spend part of this budget on reasoning, so keep headroom or
 # replies get cut mid-sentence (e.g. "Bachelor of Science (Hons").
 MAX_TOKENS = 700
@@ -67,8 +71,14 @@ def answer(question: str, context: str | None = None) -> str | None:
 
     url = f"{settings.GROQ_BASE_URL}/chat/completions"
     headers = {"Authorization": f"Bearer {settings.GROQ_API_KEY}"}
+    deadline = time.monotonic() + TOTAL_TIMEOUT_SECONDS
 
     for model in _models():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            logger.warning("Groq chat budget exhausted before model=%s", model)
+            break
+
         payload = {
             "model": model,
             "messages": [
@@ -80,7 +90,7 @@ def answer(question: str, context: str | None = None) -> str | None:
         }
 
         try:
-            with httpx.Client(timeout=CHAT_TIMEOUT_SECONDS) as client:
+            with httpx.Client(timeout=min(CHAT_TIMEOUT_SECONDS, remaining)) as client:
                 response = client.post(url, headers=headers, json=payload)
         except Exception:  # noqa: BLE001 - fallback is best-effort
             logger.exception("Groq chat request failed (model=%s)", model)
