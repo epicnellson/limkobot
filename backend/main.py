@@ -25,8 +25,10 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_database()
+    # Emitted at WARNING because no global logging level is configured; this
+    # guarantees the wiring summary shows in Render logs regardless of level.
     try:
-        logger.info("Voice wiring: %s", voice_service.startup_summary())
+        logger.warning("Voice wiring at startup: %s", voice_service.startup_summary())
     except Exception as exc:  # noqa: BLE001 - startup logging must never block boot
         logger.warning("Could not log voice wiring: %s", exc)
     yield
