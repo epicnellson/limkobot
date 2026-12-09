@@ -154,12 +154,20 @@ def _transcribe_local(audio_bytes: bytes, filename: str) -> str | None:
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as handle:
             handle.write(audio_bytes)
             path = handle.name
-        segments, _info = model.transcribe(
-            path,
-            language=settings.WHISPER_LANGUAGE or None,
-            vad_filter=True,
-        )
-        text = " ".join(segment.text.strip() for segment in segments).strip()
+
+        def _run(vad_filter: bool) -> str:
+            segments, _info = model.transcribe(
+                path,
+                language=settings.WHISPER_LANGUAGE or None,
+                vad_filter=vad_filter,
+                condition_on_previous_text=False,
+            )
+            return " ".join(segment.text.strip() for segment in segments).strip()
+
+        # A short, quiet clip such as a lone "hello" can be dropped entirely by
+        # the voice-activity filter (it treats the speech as silence). Fall back
+        # to a second pass without VAD so brief notes still get transcribed.
+        text = _run(True) or _run(False)
         return text or None
     except Exception as exc:  # noqa: BLE001 - voice is best-effort
         logger.exception("Local Whisper transcription failed")

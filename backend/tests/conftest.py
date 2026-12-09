@@ -9,6 +9,7 @@ os.environ["DATABASE_URL"] = ""
 import pytest  # noqa: E402
 
 from app.routers import auth  # noqa: E402
+from app.services import rate_limit  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -16,3 +17,4 @@ def offline_whatsapp(monkeypatch):
     """Keep the test suite off the Graph API and independent of local secrets."""
     monkeypatch.delenv("WHATSAPP_APP_SECRET", raising=False)
     monkeypatch.setattr(auth, "send_message", lambda *args, **kwargs: None)
+    rate_limit.reset()

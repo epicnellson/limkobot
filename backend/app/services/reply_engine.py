@@ -6,6 +6,7 @@ retrieval, then the free Groq LLM, then the static fallback.
 """
 
 import re
+from difflib import SequenceMatcher
 
 from app.services.llm_service import answer as llm_answer
 from app.services.rag_service import FALLBACK_TEXT, try_answer as rag_try_answer
@@ -46,9 +47,12 @@ RULE_INTENTS = {
             "good day",
             "kushɛ",
             "kushe",
+            "kushɛ kushɛ",
             "aw yu du",
             "aw di body",
+            "aw yu de",
             "how yu de",
+            "aw una de",
             "interested in learning more",
             "learn more about limkokwing",
             "know more about limkokwing",
@@ -274,10 +278,31 @@ KRIO_MARKERS = {
     "dɔn",
     "na",
     "de",
+    "gɛt",
+    "sabi",
+    "tɔk",
+    "wã",
+    "bɛtɛ",
+    "yaa",
+    "ɔmɔs",
+    "omɔs",
+    "omoh",
+    "ɔmoh",
+    "fɔ",
+    "dɛn",
 }
 
 
-KRIO_GREETINGS = ("kushɛ", "kushe", "aw yu du", "aw di body", "how yu de")
+KRIO_GREETINGS = (
+    "kushɛ",
+    "kushe",
+    "kushɛ kushɛ",
+    "aw yu du",
+    "aw di body",
+    "aw yu de",
+    "how yu de",
+    "aw una de",
+)
 
 
 def _is_krio(text: str) -> bool:
@@ -285,14 +310,35 @@ def _is_krio(text: str) -> bool:
 
 
 def _looks_krio(text: str) -> bool:
-    tokens = set(re.findall(r"[a-zɛɔ]+", text))
+    tokens = set(re.findall(r"[a-zɛɔã]+", text))
     return len(tokens & KRIO_MARKERS) >= 2
+
+
+# Fuzzy fallback for simple typos ("helo", "fess", "registraton"). Only single
+# words of at least four letters take part, and the similarity must be high, so
+# ordinary conversation is not pulled into a topic by accident.
+_FUZZY_MIN_KEYWORD_LEN = 4
+_FUZZY_THRESHOLD = 0.82
+
+
+def _fuzzy_word_match(words: list[str], keyword: str) -> bool:
+    for word in words:
+        if abs(len(word) - len(keyword)) > 2:
+            continue
+        if SequenceMatcher(None, word, keyword).ratio() >= _FUZZY_THRESHOLD:
+            return True
+    return False
 
 
 def _matches(text: str, keyword: str) -> bool:
     if keyword in BOUNDARY_WORDS:
         return re.search(rf"\b{re.escape(keyword)}\b", text) is not None
-    return keyword in text
+    if keyword in text:
+        return True
+    if " " not in keyword and len(keyword) >= _FUZZY_MIN_KEYWORD_LEN:
+        words = re.findall(r"[a-zɛɔã]+", text)
+        return _fuzzy_word_match(words, keyword)
+    return False
 
 
 def _menu_option(text: str) -> dict | None:

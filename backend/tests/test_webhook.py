@@ -11,9 +11,13 @@ from main import app
 
 @pytest.fixture(autouse=True)
 def _clear_dedupe():
+    from app.services import rate_limit
+
     webhook.reset_dedupe()
+    rate_limit.reset()
     yield
     webhook.reset_dedupe()
+    rate_limit.reset()
 
 
 MESSAGE_PAYLOAD = {
@@ -151,6 +155,30 @@ def test_webhook_ignores_duplicate_delivery(monkeypatch):
         second = client.post("/webhook/whatsapp", json=MESSAGE_PAYLOAD)
     assert first.status_code == 200
     assert second.status_code == 200
+    assert len(calls) == 1
+
+
+def test_webhook_rate_limits_sender(monkeypatch):
+    calls = []
+
+    def fake_process_message(from_number, message_text):
+        calls.append(message_text)
+
+    monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "123456789012345")
+    monkeypatch.setattr(webhook, "process_message", fake_process_message)
+    monkeypatch.setattr(webhook.settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(webhook.settings, "RATE_LIMIT_PER_MINUTE", 1)
+    monkeypatch.setattr(webhook.settings, "RATE_LIMIT_WINDOW_SECONDS", 60)
+
+    second = json.loads(json.dumps(MESSAGE_PAYLOAD))
+    second["entry"][0]["changes"][0]["value"]["messages"][0]["id"] = "wamid.rate-limit-2"
+
+    with TestClient(app) as client:
+        first_response = client.post("/webhook/whatsapp", json=MESSAGE_PAYLOAD)
+        second_response = client.post("/webhook/whatsapp", json=second)
+
+    assert first_response.status_code == 200
+    assert second_response.status_code == 200
     assert len(calls) == 1
 
 

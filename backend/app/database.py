@@ -19,12 +19,18 @@ def _build_engine():
         connect_args = {}
         if settings.DATABASE_URL.startswith("postgresql"):
             connect_args["connect_timeout"] = settings.DB_CONNECT_TIMEOUT_SECONDS
-        return create_engine(
-            settings.DATABASE_URL,
-            pool_size=settings.DB_POOL_SIZE,
-            pool_pre_ping=True,
-            connect_args=connect_args,
-        )
+
+        engine_kwargs = {"pool_pre_ping": True, "connect_args": connect_args}
+        # Queue-pool sizing only applies to networked databases; SQLite uses a
+        # different pool class that rejects these options.
+        if not settings.DATABASE_URL.startswith("sqlite"):
+            engine_kwargs.update(
+                pool_size=settings.DB_POOL_SIZE,
+                max_overflow=settings.DB_MAX_OVERFLOW,
+                pool_timeout=settings.DB_POOL_TIMEOUT_SECONDS,
+                pool_recycle=settings.DB_POOL_RECYCLE_SECONDS,
+            )
+        return create_engine(settings.DATABASE_URL, **engine_kwargs)
     except Exception as exc:  # noqa: BLE001 - log and degrade to database-less mode
         logger.error("Could not create database engine: %s", exc)
         return None

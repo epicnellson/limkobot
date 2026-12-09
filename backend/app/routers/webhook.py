@@ -11,6 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, Request, Response
 from app.config import settings
 from app.services import (
     chat_store,
+    rate_limit,
     reply_engine,
     reply_format,
     support_service,
@@ -248,6 +249,12 @@ async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks) 
                 from_number = message.get("from", "")
                 message_type = str(message.get("type") or "")
 
+                if not rate_limit.allow_inbound(from_number):
+                    logger.warning(
+                        "Rate limited inbound message from=%s; dropping", from_number
+                    )
+                    continue
+
                 if message_type == "text":
                     message_text = (message.get("text") or {}).get("body", "")
                     background_tasks.add_task(process_message, from_number, message_text)
@@ -260,4 +267,3 @@ async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks) 
                     )
 
     return Response(content="OK", status_code=200)
-

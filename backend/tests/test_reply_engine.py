@@ -114,6 +114,40 @@ def test_greeting_uses_word_boundaries():
     assert routing == "rag"
 
 
+def test_greeting_tolerates_typo(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+    monkeypatch.setattr(reply_engine, "llm_answer", lambda _text: None)
+
+    reply, intent, routing = reply_engine.select_reply("helo")
+
+    assert intent == "greeting"
+    assert routing == "rule"
+    assert reply.startswith("Welcome to Limkokwing University")
+
+
+def test_fee_topic_tolerates_typo(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+
+    _, intent, routing = reply_engine.select_reply("tution")
+
+    assert intent == "fees"
+    assert routing == "rule"
+
+
+def test_registration_topic_tolerates_typo(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+
+    _, intent, _ = reply_engine.select_reply("registraton")
+
+    assert intent == "registration"
+
+
+def test_unrelated_short_message_is_not_fuzzy_matched():
+    _, _, routing = reply_engine.select_reply("this is fine")
+
+    assert routing == "rag"
+
+
 def test_llm_fallback_used_when_available(monkeypatch):
     monkeypatch.setattr(reply_engine, "llm_answer", lambda _text: "Krio answer")
 
@@ -164,6 +198,17 @@ def test_looks_krio_detection():
 
 def test_krio_greeting_gets_krio_welcome():
     reply, intent, routing = reply_engine.select_reply("Kushɛ")
+
+    assert intent == "greeting"
+    assert routing == "rule"
+    assert "Wɛlkɔm" in reply
+
+
+def test_plural_krio_greeting_matches_rule(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+    monkeypatch.setattr(reply_engine, "llm_answer", lambda _text: None)
+
+    reply, intent, routing = reply_engine.select_reply("Aw una de")
 
     assert intent == "greeting"
     assert routing == "rule"

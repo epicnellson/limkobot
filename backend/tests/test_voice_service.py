@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from app.config import settings
 from app.services import voice_service
 
@@ -39,6 +41,40 @@ def test_transcribe_falls_back_to_openai(monkeypatch):
 
     assert voice_service.transcribe(b"fake-audio") == "openai transcript"
     assert calls == ["groq", "openai"]
+
+
+def test_local_transcribe_retries_without_vad_for_short_clip(monkeypatch):
+    calls = []
+
+    class FakeModel:
+        def transcribe(
+            self, _path, language=None, vad_filter=True, condition_on_previous_text=False
+        ):
+            calls.append(vad_filter)
+            if vad_filter:
+                return [], None
+            return [SimpleNamespace(text="hello")], None
+
+    monkeypatch.setattr(voice_service, "_get_whisper_model", lambda: FakeModel())
+
+    assert voice_service._transcribe_local(b"short-audio", "voice.ogg") == "hello"
+    assert calls == [True, False]
+
+
+def test_local_transcribe_returns_none_when_both_passes_empty(monkeypatch):
+    calls = []
+
+    class FakeModel:
+        def transcribe(
+            self, _path, language=None, vad_filter=True, condition_on_previous_text=False
+        ):
+            calls.append(vad_filter)
+            return [], None
+
+    monkeypatch.setattr(voice_service, "_get_whisper_model", lambda: FakeModel())
+
+    assert voice_service._transcribe_local(b"silence", "voice.ogg") is None
+    assert calls == [True, False]
 
 
 def test_synthesize_returns_none_without_providers(monkeypatch):
