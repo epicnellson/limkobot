@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -5,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.bootstrap import init_database
 from app.config import settings
+from app.services import voice_service
 from app.routers import (
     admin,
     auth,
@@ -17,9 +19,16 @@ from app.routers import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_database()
+    try:
+        logger.info("Voice wiring: %s", voice_service.startup_summary())
+    except Exception as exc:  # noqa: BLE001 - startup logging must never block boot
+        logger.warning("Could not log voice wiring: %s", exc)
     yield
 
 

@@ -86,6 +86,18 @@ def diagnostics() -> dict:
     }
 
 
+def startup_summary() -> dict:
+    """Compact, secret-free wiring summary for the boot log."""
+    return {
+        "stt_providers": _stt_providers(),
+        "stt_model": settings.STT_MODEL,
+        "groq_stt_model": settings.GROQ_STT_MODEL,
+        "local_stt_available": _local_stt_available(),
+        "tts_providers": _tts_providers(),
+        "voice_replies_enabled": settings.VOICE_REPLIES_ENABLED,
+    }
+
+
 def _transcribe_with(
     provider: str,
     base_url: str,
