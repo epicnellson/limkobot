@@ -11,12 +11,19 @@ const EMPTY_STATE = {
 /**
  * Load a GET endpoint with loading, error and retry states.
  * Requests are aborted when the page unmounts or the path changes.
+ * Set pollMs to silently refresh on an interval (data stays visible).
  */
-export function useApiData(path, { params } = {}) {
+export function useApiData(path, { params, pollMs } = {}) {
     const paramsKey = JSON.stringify(params ?? {})
     const requestKey = `${path}|${paramsKey}`
     const [state, setState] = useState(EMPTY_STATE)
     const [version, setVersion] = useState(0)
+
+    useEffect(() => {
+        if (!pollMs) return undefined
+        const timer = setInterval(() => setVersion((current) => current + 1), pollMs)
+        return () => clearInterval(timer)
+    }, [pollMs])
 
     useEffect(() => {
         let active = true

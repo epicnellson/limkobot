@@ -5,7 +5,16 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.bootstrap import init_database
 from app.config import settings
-from app.routers import admin, auth, chat, conversations, documents, messages, webhook
+from app.routers import (
+    admin,
+    auth,
+    chat,
+    conversations,
+    documents,
+    messages,
+    support,
+    webhook,
+)
 
 
 @asynccontextmanager
@@ -37,6 +46,7 @@ app.include_router(conversations.router)
 app.include_router(messages.router)
 app.include_router(documents.router)
 app.include_router(admin.router)
+app.include_router(support.router)
 
 
 @app.get("/")

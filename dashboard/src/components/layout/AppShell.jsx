@@ -4,6 +4,7 @@ import {
     BookOpenText,
     Flag,
     GraduationCap,
+    Headphones,
     LayoutDashboard,
     LogOut,
     Menu,
@@ -18,6 +19,7 @@ import { cn } from "@/lib/utils"
 const navigation = [
     { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
     { to: "/knowledge-base", label: "Knowledge Base", icon: BookOpenText },
+    { to: "/support", label: "Support Inbox", icon: Headphones },
     { to: "/flagged", label: "Flagged Conversations", icon: Flag },
     { to: "/students", label: "Student Lookup", icon: UsersRound },
 ]

@@ -180,6 +180,47 @@ def _database_quick_reply(
         db.close()
 
 
+def ensure_conversation(db: Session, phone_number: str) -> tuple[User, Conversation]:
+    """Return the owning user and their active conversation, creating both.
+
+    Used by the support handoff so a staff takeover always has somewhere to
+    store the conversation, even if the student has not written before.
+    """
+    user, _ = _get_or_create_user(db, phone_number)
+    return user, _active_conversation(db, user)
+
+
+def record_user_message(
+    phone_number: str, message_text: str, input_type: str = "text"
+) -> bool:
+    """Store an inbound message without a bot reply (staff has taken over)."""
+    if not database_available():
+        return False
+
+    db = SessionLocal()
+    try:
+        user, conversation = ensure_conversation(db, phone_number)
+        db.add(
+            Message(
+                conversation_id=conversation.id,
+                sender="user",
+                body=message_text,
+                message_type=input_type,
+            )
+        )
+        conversation.last_message_at = datetime.now(timezone.utc)
+        db.commit()
+        with _known_lock:
+            _known_numbers.add(phone_number)
+        return True
+    except Exception:  # noqa: BLE001 - persistence must not break the webhook
+        db.rollback()
+        logger.exception("Failed to store staff-takeover message for %s", phone_number)
+        return False
+    finally:
+        db.close()
+
+
 def record_exchange(
     phone_number: str,
     message_text: str,

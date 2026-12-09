@@ -1,0 +1,152 @@
+"""Human-support handoff between the WhatsApp bot and dashboard staff.
+
+A conversation has a ``support_state``:
+
+* ``bot``      - the assistant answers normally (default),
+* ``waiting``  - a ticket is queued; the assistant still answers FAQs,
+* ``assigned`` - a staff member owns the chat, so the bot stays silent.
+
+While ``assigned`` the webhook only stores inbound messages; the staff member
+replies from the dashboard. Resolving the ticket puts the conversation back on
+``bot``.
+"""
+
+import logging
+from datetime import datetime, timezone
+
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database import SessionLocal
+from app.models import Conversation, SupportTicket, User
+from app.services import chat_store, email_service
+
+logger = logging.getLogger(__name__)
+
+SUPPORT_INTENTS = frozenset({"help", "support"})
+
+BOT = "bot"
+WAITING = "waiting"
+ASSIGNED = "assigned"
+RESOLVED = "resolved"
+OPEN_STATES = (WAITING, ASSIGNED)
+
+CANNED_REPLIES = (
+    "Hello! A staff member is now assisting you. How can we help?",
+    "Thanks for reaching out. Could you share your student ID so we can look into this?",
+    "We have received your request and are checking on it. We will get back to you shortly.",
+    "Please give us a few minutes while we confirm the details for you.",
+    "Your issue has been noted. Is there anything else we can help you with?",
+)
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _subject(message_text: str) -> str:
+    return (message_text or "").strip()[:255] or "Support request"
+
+
+def _conversation_for(db: Session, phone_number: str) -> Conversation | None:
+    return (
+        db.query(Conversation)
+        .join(User, Conversation.user_id == User.id)
+        .filter(User.phone == phone_number, Conversation.status == "active")
+        .order_by(Conversation.started_at.desc())
+        .first()
+    )
+
+
+def get_state(db: Session, phone_number: str) -> str:
+    conversation = _conversation_for(db, phone_number)
+    if conversation is None or conversation.support_state not in OPEN_STATES + (BOT,):
+        return BOT
+    return conversation.support_state
+
+
+def bot_is_paused(phone_number: str) -> bool:
+    """True when a staff member has taken over, so the bot must stay silent."""
+    if not chat_store.database_available():
+        return False
+
+    db = SessionLocal()
+    try:
+        return get_state(db, phone_number) == ASSIGNED
+    except Exception:  # noqa: BLE001 - never block the webhook on a lookup
+        logger.exception("Support state lookup failed for %s", phone_number)
+        return False
+    finally:
+        db.close()
+
+
+def _open_ticket(db: Session, conversation_id) -> SupportTicket | None:
+    return (
+        db.query(SupportTicket)
+        .filter(
+            SupportTicket.conversation_id == conversation_id,
+            SupportTicket.status.in_(OPEN_STATES),
+        )
+        .order_by(SupportTicket.created_at.desc())
+        .first()
+    )
+
+
+def open_support_ticket(phone_number: str, message_text: str) -> str | None:
+    """Queue a support ticket for this conversation; idempotent while open."""
+    if not chat_store.database_available():
+        return None
+
+    db = SessionLocal()
+    try:
+        user, conversation = chat_store.ensure_conversation(db, phone_number)
+
+        existing = _open_ticket(db, conversation.id)
+        if existing is not None:
+            existing.last_activity_at = _now()
+            if not existing.subject:
+                existing.subject = _subject(message_text)
+            if existing.status == WAITING:
+                conversation.support_state = WAITING
+            db.commit()
+            return str(existing.id)
+
+        ticket = SupportTicket(
+            conversation_id=conversation.id,
+            user_id=user.id,
+            status=WAITING,
+            subject=_subject(message_text),
+            created_at=_now(),
+            last_activity_at=_now(),
+        )
+        db.add(ticket)
+        conversation.support_state = WAITING
+        conversation.support_requested_at = _now()
+        db.commit()
+        db.refresh(ticket)
+
+        _notify_new_ticket(user, message_text)
+        return str(ticket.id)
+    except Exception:  # noqa: BLE001 - the student already got a reply
+        db.rollback()
+        logger.exception("Failed to open support ticket for %s", phone_number)
+        return None
+    finally:
+        db.close()
+
+
+def _notify_new_ticket(user: User, message_text: str) -> None:
+    recipient = (settings.ADMIN_EMAIL or "").strip()
+    if not recipient:
+        return
+    try:
+        email_service.send_email(
+            recipient,
+            "New WhatsApp support request",
+            "A student asked for human support on WhatsApp.\n\n"
+            f"Phone: {user.phone}\n"
+            f"Message: {message_text}\n\n"
+            "Open the Support Inbox in the dashboard to claim it.",
+        )
+    except Exception:  # noqa: BLE001 - notification is best-effort
+        logger.exception("Support notification email failed")

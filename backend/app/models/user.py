@@ -39,5 +39,8 @@ class User(Base):
     )
 
     conversations = relationship(
-        "Conversation", back_populates="user", cascade="all, delete-orphan"
+        "Conversation",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        foreign_keys="Conversation.user_id",
     )

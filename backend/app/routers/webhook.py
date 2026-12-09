@@ -13,6 +13,7 @@ from app.services import (
     chat_store,
     reply_engine,
     reply_format,
+    support_service,
     voice_service,
     whatsapp_service,
 )
@@ -66,13 +67,24 @@ def _is_duplicate(message_id: str) -> bool:
         return False
 
 
-def _answer_and_persist(from_number: str, message_text: str, input_type: str = "text") -> str:
+def _answer_and_persist(
+    from_number: str, message_text: str, input_type: str = "text"
+) -> str | None:
+    if support_service.bot_is_paused(from_number):
+        # A staff member owns this chat; store the message so it shows up in
+        # the Support Inbox and stay silent.
+        chat_store.record_user_message(from_number, message_text, input_type=input_type)
+        logger.info("Bot paused for %s; message stored for staff", from_number)
+        return None
+
     reply, intent_type, routing = chat_store.quick_reply(from_number, message_text)
     reply = reply_format.format_reply(reply)
     whatsapp_service.send_message(from_number, reply)
     chat_store.record_exchange(
         from_number, message_text, reply, intent_type, routing, input_type=input_type
     )
+    if intent_type in support_service.SUPPORT_INTENTS:
+        support_service.open_support_ticket(from_number, message_text)
     return reply
 
 
@@ -135,6 +147,9 @@ def process_audio_message(from_number: str, media_id: str) -> None:
         logger.exception("Failed to answer voice note from %s", from_number)
         return
 
+    if not reply:
+        return
+
     if not settings.VOICE_REPLIES_ENABLED:
         return
 
@@ -150,6 +165,10 @@ def process_audio_message(from_number: str, media_id: str) -> None:
 
 
 def process_unsupported_message(from_number: str, message_type: str) -> None:
+    if support_service.bot_is_paused(from_number):
+        chat_store.record_user_message(from_number, f"[{message_type}]")
+        return
+
     prefix = _UNSUPPORTED_REPLIES.get(message_type, "I can't read that kind of message yet.")
     whatsapp_service.send_message(
         from_number,
