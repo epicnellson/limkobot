@@ -12,16 +12,15 @@ load_dotenv(BASE_DIR.parent / ".env")
 def _database_url() -> str:
     """Normalize a plain Postgres URL onto the installed psycopg (v3) driver."""
     url = os.getenv("DATABASE_URL", "").strip()
-    if url.startswith("postgres://"):
-        return "postgresql+psycopg://" + url[len("postgres://"):]
-    if url.startswith("postgresql://"):
-        return "postgresql+psycopg://" + url[len("postgresql://"):]
+    for prefix in ("postgres://", "postgresql://", "postgresql+psycopg2://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
     return url
 
 
 class Settings:
     APP_NAME = "LimkoBot API"
-    APP_VERSION = "0.1.1"
+    APP_VERSION = "0.1.2"
     DEBUG = os.getenv("DEBUG", "false").lower() == "true"
 
     SUPABASE_URL = os.getenv("SUPABASE_URL", "")
