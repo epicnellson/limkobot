@@ -25,6 +25,16 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_database()
+    if not (settings.OPENAI_API_KEY or settings.GROQ_API_KEY):
+        logger.warning(
+            "No LLM key configured (OPENAI_API_KEY/GROQ_API_KEY); answers use "
+            "retrieval and extractive fallbacks only"
+        )
+    if settings.RAG_EMBEDDINGS_ENABLED and not settings.EMBEDDINGS_API_KEY:
+        logger.warning(
+            "RAG_EMBEDDINGS_ENABLED is on but EMBEDDINGS_API_KEY is empty; "
+            "vector search is disabled"
+        )
     # Emitted at WARNING because no global logging level is configured; this
     # guarantees the wiring summary shows in Render logs regardless of level.
     try:

@@ -84,6 +84,18 @@ def ensure_rag_schema() -> None:
     ensure_schema_migrations()
 
 
+def _warm_pool() -> None:
+    """Open one pooled connection so the first student message is not cold."""
+    if engine is None:
+        return
+    try:
+        with engine.connect() as connection:
+            connection.exec_driver_sql("SELECT 1")
+        logger.info("Database pool connection warmed")
+    except Exception as exc:  # noqa: BLE001 - warm-up must not block startup
+        logger.warning("Database pool warm-up failed: %s", exc)
+
+
 def init_database() -> None:
     if engine is None or SessionLocal is None:
         logger.warning("DATABASE_URL not set; skipping table creation and admin seed")
@@ -92,6 +104,7 @@ def init_database() -> None:
     try:
         Base.metadata.create_all(bind=engine)
         ensure_schema_migrations()
+        _warm_pool()
         with SessionLocal() as db:
             ensure_admin(db)
             from app.services.programme_aliases import ensure_aliases

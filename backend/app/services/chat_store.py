@@ -7,6 +7,7 @@ student still receives a reply.
 """
 
 import logging
+import re
 import threading
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -42,6 +43,52 @@ _known_lock = threading.Lock()
 _last_intents: dict[str, str] = {}
 _last_intents_lock = threading.Lock()
 CONTEXT_TTL_MINUTES = 30
+
+_NAME_QUESTIONS = (
+    "what is my name",
+    "what's my name",
+    "whats my name",
+    "do you know my name",
+    "who am i",
+    "what am i called",
+    "remember my name",
+)
+_PROGRAMME_QUESTIONS = (
+    "what programme am i",
+    "what program am i",
+    "what course am i",
+    "what do i study",
+    "what course do i study",
+    "which course do i study",
+    "what programme do i study",
+    "what program do i study",
+    "which programme am i",
+    "which program am i",
+    "which course am i",
+    "where do i study",
+)
+
+_PROGRAMME_CAPTURE = re.compile(
+    r"\b(?:i\s+(?:am\s+)?study(?:ing)?|i(?:'m|\s+am)\s+(?:doing|studying)|"
+    r"my\s+(?:programme|program)\s+is)\s+(.+)",
+    re.IGNORECASE,
+)
+
+
+def _capture_programme(student, message_text: str) -> None:
+    """Remember a programme the student volunteers, e.g. "I study Software Engineering"."""
+    if (getattr(student, "programme", None) or "").strip():
+        return
+    match = _PROGRAMME_CAPTURE.search(message_text or "")
+    if not match:
+        return
+    candidate = re.split(
+        r"\s+(?:at|in)\s+limkokwing", match.group(1), flags=re.IGNORECASE
+    )[0]
+    candidate = candidate.strip(" \t.,!?:;")
+    words = candidate.split()
+    if 2 <= len(words) <= 12 and not any(char.isdigit() for char in candidate):
+        student.programme = candidate
 
 
 def database_available() -> bool:
@@ -82,7 +129,19 @@ def _last_intent(db: Session, phone_number: str) -> str | None:
 
 
 def _personal_reply(db: Session, student, message_text: str):
-    """Timetable first, then class/semester lists; None when neither applies."""
+    """Name/programme recall, then timetable, then class/semester lists."""
+    low = " ".join((message_text or "").lower().split())
+    full_name = (getattr(student, "full_name", None) or "").strip()
+    if (
+        full_name
+        and not full_name.lower().startswith("whatsapp ")
+        and any(phrase in low for phrase in _NAME_QUESTIONS)
+    ):
+        return f"Your name is {full_name}.\n\n" + reply_engine.MENU_HINT
+    programme = (getattr(student, "programme", None) or "").strip()
+    if programme and any(phrase in low for phrase in _PROGRAMME_QUESTIONS):
+        return f"You are studying {programme}.\n\n" + reply_engine.MENU_HINT
+
     if timetable_lookup.is_timetable_question(message_text):
         reply = timetable_lookup.answer(db, student, message_text)
         if reply is not None:
@@ -158,9 +217,11 @@ def _database_quick_reply(
     db = SessionLocal()
     try:
         student, _ = _get_or_create_student(db, phone_number)
+        _capture_programme(student, message_text)
         reply = onboarding.step(student, message_text)
         if reply is None:
-            reply = _personal_reply(db, student, message_text)
+            text = _personal_reply(db, student, message_text)
+            reply = (text, "personal", "personal") if text is not None else None
         if reply is None:
             reply = _structured_reply(db, student, message_text)
         last_intent = None if reply is not None else _last_intent(db, phone_number)
@@ -285,6 +346,7 @@ def _answer_in_db(
     db: Session, phone_number: str, message_text: str, input_type: str = "text"
 ) -> dict:
     student, student_created = _get_or_create_student(db, phone_number)
+    _capture_programme(student, message_text)
 
     if student_created:
         reply, intent_type, routing = reply_engine.WELCOME_TEXT, "welcome", "welcome"
@@ -292,15 +354,15 @@ def _answer_in_db(
         last_intent = _last_intent(db, phone_number)
         reply = onboarding.step(student, message_text)
         if reply is None:
-            reply = _personal_reply(db, student, message_text)
+            text = _personal_reply(db, student, message_text)
+            reply = (text, "personal", "personal") if text is not None else None
         if reply is None:
             reply = _structured_reply(db, student, message_text)
         if reply is None:
-            reply, intent_type, routing = reply_engine.select_reply(
+            reply = reply_engine.select_reply(
                 message_text, last_intent, student=student
             )
-        else:
-            reply, intent_type, routing = reply
+        reply, intent_type, routing = reply
 
     _track_intent(phone_number, intent_type, routing)
     return _persist_exchange(

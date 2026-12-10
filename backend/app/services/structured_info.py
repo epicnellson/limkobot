@@ -43,6 +43,86 @@ PROGRAMME_CUES = (
 )
 LIST_CUES = ("offer", "offered", "available", "list", "what", "which", "department", "faculty")
 
+# Words that do not identify a specific programme; anything else in a programme
+# question is treated as a requested programme name.
+_GENERIC_PROGRAMME_WORDS = frozenset(
+    {
+        "what",
+        "which",
+        "who",
+        "how",
+        "do",
+        "does",
+        "did",
+        "is",
+        "are",
+        "the",
+        "and",
+        "for",
+        "you",
+        "your",
+        "me",
+        "my",
+        "our",
+        "in",
+        "of",
+        "to",
+        "a",
+        "an",
+        "there",
+        "this",
+        "that",
+        "any",
+        "all",
+        "offer",
+        "offered",
+        "available",
+        "list",
+        "programme",
+        "programmes",
+        "program",
+        "programs",
+        "course",
+        "courses",
+        "degree",
+        "diploma",
+        "certificate",
+        "faculty",
+        "department",
+        "departments",
+        "study",
+        "studies",
+        "school",
+        "many",
+        "much",
+        "more",
+        "best",
+        "good",
+        "options",
+        "option",
+        "choose",
+        "recommend",
+        "details",
+        "detail",
+        "info",
+        "information",
+        "about",
+        "know",
+        "want",
+        "need",
+        "help",
+        "please",
+        "tell",
+    }
+)
+
+
+def _names_specific_programme(query: str) -> bool:
+    words = re.findall(r"[a-z]+", (query or "").lower())
+    return any(
+        len(word) >= 4 and word not in _GENERIC_PROGRAMME_WORDS for word in words
+    )
+
 DOC_TITLES = ("Programme Tuition", "Tuition Fees", "Academic Programmes")
 
 MAX_FEE_LINES = 6
@@ -195,6 +275,12 @@ def answer(db, query: str, programme: str | None = None) -> str | None:
     wants_fee = _is_fee_query(query)
     wants_programme = _is_programme_query(query)
     if not wants_fee and not wants_programme:
+        return None
+
+    # A question about one named programme is better answered from the source
+    # documents (which may name it) than with the whole catalogue, which can be
+    # incomplete. Returning None lets the retrieval pipeline answer it.
+    if wants_programme and not wants_fee and _names_specific_programme(query):
         return None
 
     try:

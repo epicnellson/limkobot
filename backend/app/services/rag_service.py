@@ -38,6 +38,13 @@ MAX_SOURCE_CHARS = 800
 # deployment's RAG_TOP_K env var is set lower.
 MIN_TOP_K = 6
 
+# Retrieval threads abandoned by a timeout keep their database session until
+# they finish, so cap how many can exist at once. Excess requests degrade to the
+# rules/fallback path immediately instead of queueing more threads.
+_MAX_CONCURRENT = threading.BoundedSemaphore(
+    max(1, int(getattr(settings, "RAG_MAX_CONCURRENCY", 8)))
+)
+
 
 def _compact(text: str) -> str:
     return " ".join((text or "").split())
@@ -90,8 +97,212 @@ def _split_paragraphs(text: str) -> str:
     return "\n\n".join(paragraphs)
 
 
-def _extractive_answer(chunks: list[retrieval.RetrievedChunk]) -> str:
-    """Deterministic fallback when the LLM is unavailable but retrieval hit."""
+# University-domain vocabulary. A query whose only topical words are in here is
+# treated as "on topic" even when retrieval matched loosely; a query carrying
+# words outside it must be found verbatim in the context or it falls back
+# instead of answering from an unrelated chunk.
+_GENERIC_TERMS = frozenset(
+    {
+        "limkokwing",
+        "university",
+        "school",
+        "campus",
+        "student",
+        "students",
+        "study",
+        "studies",
+        "information",
+        "info",
+        "detail",
+        "details",
+        "available",
+        "offer",
+        "offered",
+        "offering",
+        "list",
+        "tell",
+        "about",
+        "need",
+        "want",
+        "know",
+        "please",
+        "help",
+        "support",
+        "office",
+        "staff",
+        "phone",
+        "number",
+        "numbers",
+        "email",
+        "contact",
+        "contacts",
+        "location",
+        "located",
+        "address",
+        "venue",
+        "directions",
+        "fee",
+        "fees",
+        "tuition",
+        "payment",
+        "pay",
+        "cost",
+        "charge",
+        "price",
+        "application",
+        "applications",
+        "admission",
+        "admissions",
+        "apply",
+        "entry",
+        "register",
+        "registration",
+        "enrol",
+        "enroll",
+        "enrolment",
+        "enrollment",
+        "semester",
+        "exam",
+        "exams",
+        "test",
+        "tests",
+        "assessment",
+        "schedule",
+        "timetable",
+        "date",
+        "dates",
+        "deadline",
+        "deadlines",
+        "programme",
+        "programmes",
+        "program",
+        "programs",
+        "course",
+        "courses",
+        "degree",
+        "diploma",
+        "certificate",
+        "faculty",
+        "department",
+        "departments",
+        "class",
+        "classes",
+        "portal",
+        "document",
+        "documents",
+        "transcript",
+        "prospectus",
+        "letter",
+        "form",
+        "forms",
+        "requirement",
+        "requirements",
+        "process",
+        "steps",
+        "online",
+        "bank",
+        "banking",
+        "finance",
+        "explain",
+        "describe",
+        "much",
+        "many",
+        "give",
+        "show",
+        "year",
+        "years",
+    }
+)
+
+
+def _stem(word: str) -> str:
+    return word[:5]
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9ɛɔã]+", (text or "").lower()))
+
+
+def _selectable_terms(query: str) -> set[str]:
+    words = _words(retrieval.expand_query(query))
+    return {
+        _stem(word)
+        for word in words
+        if len(word) >= 3 and word not in retrieval._TITLE_STOPWORDS
+    }
+
+
+def _guard_terms(query: str) -> set[str]:
+    words = _words(query)
+    return {
+        _stem(word)
+        for word in words
+        if len(word) >= 3
+        and word not in retrieval._TITLE_STOPWORDS
+        and word not in _GENERIC_TERMS
+    }
+
+
+def _contains_any(blob: str, stems: set[str]) -> bool:
+    if not stems:
+        return False
+    return bool(stems & {_stem(word) for word in _words(blob)})
+
+
+def _covers_guard(blob: str, guard: set[str]) -> bool:
+    """True when every off-vocabulary guard stem appears in the blob."""
+    if not guard:
+        return True
+    return guard <= {_stem(word) for word in _words(blob)}
+
+
+def _extractive_answer(
+    query: str, chunks: list[retrieval.RetrievedChunk]
+) -> str | None:
+    """Deterministic answer from the retrieved chunks when no LLM is available."""
+    if not chunks:
+        return None
+
+    blob = " ".join(_compact(chunk.content).lower() for chunk in chunks[:3])
+    guard = _guard_terms(query)
+    if guard and not _covers_guard(blob, guard):
+        logger.info("Extractive answer rejected as off-topic query=%r", query)
+        return None
+
+    terms = _selectable_terms(query)
+    units: list[str] = []
+    seen: set[str] = set()
+
+    def add(unit: str) -> None:
+        text = _compact(unit)
+        if text and text.lower() not in seen:
+            seen.add(text.lower())
+            units.append(text)
+
+    for chunk in chunks[:3]:
+        for raw_line in (chunk.content or "").splitlines():
+            line = _compact(raw_line)
+            if not line:
+                continue
+            if terms and len(line) <= 320 and _contains_any(line.lower(), terms):
+                add(line)
+            else:
+                for sentence in re.split(r"(?<=[.!?])\s+", line):
+                    if terms and _contains_any(sentence.lower(), terms):
+                        add(sentence)
+            if sum(len(unit) for unit in units) >= 1200:
+                break
+        if sum(len(unit) for unit in units) >= 1200:
+            break
+
+    if units:
+        text = "\n".join(units)[:1200].strip()
+        if text and not text.endswith((".", "!", "?")):
+            text += "."
+        return _split_paragraphs(text)
+
+    # The query was on-topic but no sentence matched its words closely; keep the
+    # previous behaviour of answering from the highest-scored chunk.
     top = chunks[0]
     snippet = _compact(top.content)[:MAX_SOURCE_CHARS]
     if snippet and not snippet.endswith((".", "!", "?")):
@@ -107,7 +318,7 @@ def _synthesize(query: str, chunks: list[retrieval.RetrievedChunk]) -> str | Non
     generated = llm_answer(query, context=context)
     if generated:
         return generated
-    return _extractive_answer(chunks)
+    return _extractive_answer(query, chunks)
 
 
 def _run_pipeline(
@@ -172,6 +383,10 @@ def _run_with_timeout(
     if timeout <= 0:
         return _run_pipeline(query, conversation_id, None, programme=programme)
 
+    if not _MAX_CONCURRENT.acquire(blocking=False):
+        logger.warning("RAG concurrency limit reached; skipping query=%r", query)
+        return None
+
     results: queue.Queue[str | None] = queue.Queue(maxsize=1)
 
     def worker() -> None:
@@ -180,9 +395,17 @@ def _run_with_timeout(
         except Exception:  # noqa: BLE001 - never leak from the worker thread
             logger.exception("RAG worker failed for query=%r", query)
             results.put(None)
+        finally:
+            _MAX_CONCURRENT.release()
 
     thread = threading.Thread(target=worker, name="rag-answer", daemon=True)
-    thread.start()
+    try:
+        thread.start()
+    except RuntimeError:
+        _MAX_CONCURRENT.release()
+        logger.exception("Could not start RAG worker for query=%r", query)
+        return None
+
     thread.join(timeout)
     if thread.is_alive():
         logger.warning("RAG timed out after %.1fs for query=%r", timeout, query)

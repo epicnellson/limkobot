@@ -23,8 +23,9 @@ if str(ROOT) not in sys.path:
 
 from sqlalchemy import text  # noqa: E402
 
+from app.config import settings  # noqa: E402
 from app.database import SessionLocal  # noqa: E402
-from app.services import retrieval, structured_info  # noqa: E402
+from app.services import rag_service, retrieval, structured_info  # noqa: E402
 
 GOLDEN_QUESTIONS: list[tuple[str, list[str]]] = [
     ("How much is the application form?", ["NLE 250"]),
@@ -62,19 +63,26 @@ def evaluate(top_k: int) -> int:
     retrieval.clear_cache()
     db = SessionLocal()
     misses = 0
+    effective_top_k = max(top_k, rag_service.MIN_TOP_K)
     try:
         _warm_up(db)
         for question, tokens in GOLDEN_QUESTIONS:
-            chunks = retrieval.search(db, question, top_k=top_k)
+            chunks = retrieval.search(
+                db,
+                question,
+                top_k=effective_top_k,
+                min_score=float(settings.RAG_MIN_SCORE),
+            )
             structured = structured_info.answer(db, question)
-            joined = "\n".join(
-                [structured or ""] + [chunk.content for chunk in chunks]
-            )
+            synthesized = rag_service._synthesize(question, chunks) if chunks else None
+            answer = structured or synthesized
             top = chunks[0].title if chunks else "<no match>"
-            source = "structured+rag" if structured and chunks else (
-                "structured" if structured else "rag"
+            source = "structured+synthesized" if structured and synthesized else (
+                "structured" if structured else (
+                    "synthesized" if synthesized else "none"
+                )
             )
-            missing = [token for token in tokens if token not in joined]
+            missing = [token for token in tokens if token not in (answer or "")]
             if missing:
                 misses += 1
                 print(f"FAIL  {question}")

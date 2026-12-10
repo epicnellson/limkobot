@@ -24,6 +24,9 @@ logger = logging.getLogger(__name__)
 
 MAX_QUERY_CHARS = 400
 MAX_SNIPPET_CHARS = 800
+# Postgres rejects NUL and other C0 control bytes in text parameters, so strip
+# them at ingress instead of letting one bad message break retrieval.
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 STATEMENT_TIMEOUT_MS = 2000
 CANDIDATE_LIMIT = 60
 VECTOR_CANDIDATE_LIMIT = 200
@@ -79,7 +82,8 @@ def clear_cache() -> None:
 
 
 def normalize_query(query: str) -> str:
-    collapsed = " ".join((query or "").split())
+    cleaned = _CONTROL_CHARS.sub("", query or "")
+    collapsed = " ".join(cleaned.split())
     return collapsed[:MAX_QUERY_CHARS].strip()
 
 

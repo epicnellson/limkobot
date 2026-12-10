@@ -53,6 +53,35 @@ _NOISE_RE = re.compile(
     r"reg no\.?|student number|this is|i am|i'm|number|id|reg|and)\b"
 )
 _EDGE = " \t\r\n,;:-/|.*#$"
+_QUESTION_START = re.compile(
+    r"^(what|who|where|when|why|how|do|does|did|can|could|is|are|will|would|should|may)\b"
+)
+_NOT_A_NAME = frozenset(
+    {
+        "hi",
+        "hello",
+        "hey",
+        "fine",
+        "good",
+        "well",
+        "okay",
+        "ok",
+        "sure",
+        "sorry",
+        "please",
+        "thanks",
+        "thank",
+        "not",
+        "here",
+        "there",
+        "question",
+        "calling",
+        "asking",
+        "interested",
+        "looking",
+        "trying",
+    }
+)
 
 
 def _clean_name(value: str) -> str | None:
@@ -130,6 +159,24 @@ def _strong_identity_signal(body: str, name: str | None) -> bool:
     )
 
 
+def _volunteered_name(body: str, name: str | None) -> bool:
+    """True when a name-only message clearly introduces a person's name."""
+    tokens = (name or "").split()
+    if not 1 <= len(tokens) <= 4:
+        return False
+    if _QUESTION_START.match((body or "").strip().lower()):
+        return False
+    if any(token.lower().strip(".,!?") in _NOT_A_NAME for token in tokens):
+        return False
+    lowered = (body or "").lower()
+    if any(cue in lowered for cue in ("my name", "name is", "full name", "call me")):
+        return True
+    capitalized = all(token[:1].isupper() for token in tokens)
+    if ("i am" in lowered or "i'm" in lowered) and capitalized:
+        return True
+    return len(tokens) >= 2 and capitalized
+
+
 def step(student, message_text: str) -> tuple[str, str, str] | None:
     """Advance identity capture; return a reply or None to continue.
 
@@ -192,6 +239,14 @@ def step(student, message_text: str) -> tuple[str, str, str] | None:
                 student_id=student_id,
             )
         )
+
+    # A new student may volunteer their name without an ID; save it so later
+    # personal questions can use it. Only clear introductions count, so a
+    # greeting like "Hi again" is never stored as a name.
+    if state == NEW and name and _volunteered_name(body, name):
+        student.full_name = name
+        student.onboarding_state = COMPLETE
+        return _reply(_SAVED_NAME.format(suffix=_name_suffix(name)))
 
     # Legacy prompt still awaiting an answer. A name alone is saved, and the ID
     # can be supplied later when a personal lookup asks for it.

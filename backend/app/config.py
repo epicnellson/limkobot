@@ -9,9 +9,19 @@ load_dotenv(BASE_DIR / ".env")
 load_dotenv(BASE_DIR.parent / ".env")
 
 
+def _database_url() -> str:
+    """Normalize a plain Postgres URL onto the installed psycopg (v3) driver."""
+    url = os.getenv("DATABASE_URL", "").strip()
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://"):]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
+
+
 class Settings:
     APP_NAME = "LimkoBot API"
-    APP_VERSION = "0.1.0"
+    APP_VERSION = "0.1.1"
     DEBUG = os.getenv("DEBUG", "false").lower() == "true"
 
     SUPABASE_URL = os.getenv("SUPABASE_URL", "")
@@ -19,10 +29,10 @@ class Settings:
     SUPABASE_KEY = SUPABASE_ANON_KEY
     SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 
-    DATABASE_URL = os.getenv("DATABASE_URL", "")
+    DATABASE_URL = _database_url()
     DB_POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "10"))
     DB_MAX_OVERFLOW = int(os.getenv("DB_MAX_OVERFLOW", "10"))
-    DB_POOL_TIMEOUT_SECONDS = int(os.getenv("DB_POOL_TIMEOUT_SECONDS", "10"))
+    DB_POOL_TIMEOUT_SECONDS = int(os.getenv("DB_POOL_TIMEOUT_SECONDS", "20"))
     DB_POOL_RECYCLE_SECONDS = int(os.getenv("DB_POOL_RECYCLE_SECONDS", "1800"))
     DB_CONNECT_TIMEOUT_SECONDS = int(os.getenv("DB_CONNECT_TIMEOUT_SECONDS", "5"))
 
@@ -74,7 +84,8 @@ class Settings:
     RAG_ENABLED = os.getenv("RAG_ENABLED", "true").lower() == "true"
     RAG_TOP_K = int(os.getenv("RAG_TOP_K", "4"))
     RAG_MIN_SCORE = float(os.getenv("RAG_MIN_SCORE", "0.15"))
-    RAG_TIMEOUT_SECONDS = float(os.getenv("RAG_TIMEOUT_SECONDS", "8"))
+    RAG_TIMEOUT_SECONDS = float(os.getenv("RAG_TIMEOUT_SECONDS", "12"))
+    RAG_MAX_CONCURRENCY = int(os.getenv("RAG_MAX_CONCURRENCY", "8"))
     RAG_CACHE_TTL_SECONDS = int(os.getenv("RAG_CACHE_TTL_SECONDS", "120"))
     RAG_CACHE_MAX_ENTRIES = int(os.getenv("RAG_CACHE_MAX_ENTRIES", "128"))
 

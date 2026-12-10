@@ -20,6 +20,14 @@ WELCOME_TEXT = (
 
 MENU_HINT = menu_block()
 
+IDENTITY_TEXT = (
+    "I'm LimkoBot, Limkokwing University's WhatsApp assistant. I can help with "
+    "fees, admissions, programmes, exams, registration, documents, campus "
+    "contacts and your class details.\n\n"
+    + MENU_HINT
+    + "\n\nAsk me anything about Limkokwing."
+)
+
 KRIO_WELCOME_TEXT = (
     "Kushɛ! Wɛlkɔm na Limkokwing University. Aw a go ɛp yu tide?\n\n"
     "Riplai nɔmba:\n"
@@ -58,6 +66,22 @@ RULE_INTENTS = {
             "know more about limkokwing",
         ),
         "reply": WELCOME_TEXT,
+    },
+    "identity": {
+        "keywords": (
+            "who are you",
+            "what are you",
+            "what can you do",
+            "what do you do",
+            "what is limkobot",
+            "what is this bot",
+            "about yourself",
+            "about you",
+            "your name",
+            "are you a bot",
+            "are you human",
+        ),
+        "reply": IDENTITY_TEXT,
     },
     "fees": {
         "keywords": (
