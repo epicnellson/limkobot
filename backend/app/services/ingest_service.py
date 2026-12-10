@@ -54,6 +54,13 @@ def rechunk_document(db, document: Document) -> int:
     if chunks and embeddings.is_enabled():
         _store_embeddings(db, chunks)
 
+    # Knowledge changed: drop the in-memory retrieval cache and the durable
+    # answer cache so old answers are not served for up to a week.
+    from app.services import answer_cache, retrieval
+
+    retrieval.clear_cache()
+    answer_cache.clear()
+
     return len(pieces)
 
 

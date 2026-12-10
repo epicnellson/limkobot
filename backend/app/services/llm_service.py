@@ -25,7 +25,7 @@ MAX_TOKENS = 700
 FALLBACK_MODELS = (
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
-    "qwen/qwen3.6-27b",
+    "qwen/qwen3.8-27b",
 )
 
 SYSTEM_PROMPT = (
@@ -67,7 +67,9 @@ def _models() -> list[str]:
     return models
 
 
-def answer(question: str, context: str | None = None) -> str | None:
+def answer(
+    question: str, context: str | None = None, timeout: float | None = None
+) -> str | None:
     question = (question or "").strip()
     if not question or not settings.GROQ_API_KEY:
         return None
@@ -78,7 +80,12 @@ def answer(question: str, context: str | None = None) -> str | None:
 
     url = f"{settings.GROQ_BASE_URL}/chat/completions"
     headers = {"Authorization": f"Bearer {settings.GROQ_API_KEY}"}
-    deadline = time.monotonic() + TOTAL_TIMEOUT_SECONDS
+    # Callers inside the RAG budget pass ``timeout`` so the whole fallback loop
+    # finishes before the outer RAG deadline; otherwise keep the default budget.
+    budget = TOTAL_TIMEOUT_SECONDS
+    if timeout is not None:
+        budget = min(TOTAL_TIMEOUT_SECONDS, max(0.5, float(timeout)))
+    deadline = time.monotonic() + budget
 
     for model in _models():
         remaining = deadline - time.monotonic()

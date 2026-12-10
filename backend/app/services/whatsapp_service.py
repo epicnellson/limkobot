@@ -6,7 +6,7 @@ import httpx
 logger = logging.getLogger(__name__)
 
 GRAPH_API_BASE = "https://graph.facebook.com"
-API_VERSION = "v20.0"
+API_VERSION = "v25.0"
 MAX_MEDIA_BYTES = 16 * 1024 * 1024
 
 
@@ -70,6 +70,39 @@ def upload_media(
         return response.json().get("id")
     except Exception:  # noqa: BLE001 - media is best-effort
         logger.exception("Failed to upload outbound media")
+        return None
+
+
+def mark_read_with_typing(message_id: str) -> dict | None:
+    """Mark an inbound message as read and show a typing indicator.
+
+    Best-effort: failures are logged and never raised so they cannot break the
+    webhook. WhatsApp auto-dismisses the indicator when we reply or after 25s.
+    """
+    phone_number_id, access_token = _credentials()
+    if not message_id or not phone_number_id or not access_token:
+        return None
+
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json",
+    }
+    body = {
+        "messaging_product": "whatsapp",
+        "status": "read",
+        "message_id": message_id,
+        "typing_indicator": {"type": "text"},
+    }
+
+    try:
+        with httpx.Client(timeout=10) as client:
+            response = client.post(
+                _messages_url(phone_number_id), headers=headers, json=body
+            )
+        response.raise_for_status()
+        return response.json()
+    except Exception:  # noqa: BLE001 - typing indicator is best-effort
+        logger.exception("Failed to send typing indicator for message %s", message_id)
         return None
 
 

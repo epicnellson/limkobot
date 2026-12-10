@@ -77,3 +77,73 @@ def test_answer_never_raises(monkeypatch):
     monkeypatch.setattr(rag_service, "try_answer", _boom)
 
     assert rag_service.answer("anything") == rag_service.FALLBACK_TEXT
+
+
+def test_pipeline_bounds_llm_timeout_to_deadline(monkeypatch):
+    import time
+
+    captured = {}
+    monkeypatch.setattr(
+        rag_service.retrieval, "search", lambda db, q, **kw: [_chunk()]
+    )
+
+    def fake_llm(query, context=None, timeout=None):
+        captured["timeout"] = timeout
+        return "Grounded answer"
+
+    monkeypatch.setattr(rag_service, "llm_answer", fake_llm)
+    deadline = time.monotonic() + 5
+
+    result = rag_service._run_pipeline("fees", None, object(), deadline=deadline)
+
+    assert result == "Grounded answer"
+    assert captured["timeout"] is not None
+    assert 0 < captured["timeout"] <= 5
+
+
+def test_pipeline_without_deadline_uses_default_llm_timeout(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(
+        rag_service.retrieval, "search", lambda db, q, **kw: [_chunk()]
+    )
+
+    def fake_llm(query, context=None, timeout=None):
+        captured["timeout"] = timeout
+        return "Grounded answer"
+
+    monkeypatch.setattr(rag_service, "llm_answer", fake_llm)
+
+    assert rag_service._run_pipeline("fees", None, object()) == "Grounded answer"
+    assert captured["timeout"] is None
+
+
+def test_pipeline_returns_cached_answer(monkeypatch):
+    monkeypatch.setattr(rag_service.structured_info, "answer", lambda *a, **k: None)
+    monkeypatch.setattr(
+        rag_service.answer_cache, "get", lambda *a, **k: "Cached answer"
+    )
+
+    def _boom(*args, **kwargs):
+        raise AssertionError("retrieval should not run on a cache hit")
+
+    monkeypatch.setattr(rag_service.retrieval, "search", _boom)
+
+    assert rag_service._run_pipeline("fees", None, object()) == "Cached answer"
+
+
+def test_pipeline_stores_synthesized_answer(monkeypatch):
+    stored = {}
+    monkeypatch.setattr(rag_service.structured_info, "answer", lambda *a, **k: None)
+    monkeypatch.setattr(rag_service.answer_cache, "get", lambda *a, **k: None)
+    monkeypatch.setattr(
+        rag_service.answer_cache,
+        "put",
+        lambda query, answer, **kwargs: stored.update(query=query, answer=answer),
+    )
+    monkeypatch.setattr(
+        rag_service.retrieval, "search", lambda db, q, **kw: [_chunk()]
+    )
+    monkeypatch.setattr(rag_service, "llm_answer", lambda *a, **k: "Fresh answer")
+
+    assert rag_service._run_pipeline("fees", None, object()) == "Fresh answer"
+    assert stored == {"query": "fees", "answer": "Fresh answer"}

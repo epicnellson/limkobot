@@ -5,6 +5,7 @@ is logged and swallowed instead of aborting application startup.
 """
 
 import logging
+import threading
 from pathlib import Path
 
 from sqlalchemy import func
@@ -53,8 +54,32 @@ def ensure_admin(db: Session) -> User | None:
     return user
 
 
+def _applied_migrations(connection) -> set[str]:
+    """Create the ledger if needed and return the migration names recorded in it."""
+    connection.exec_driver_sql(
+        "CREATE TABLE IF NOT EXISTS schema_migrations ("
+        "name VARCHAR(255) PRIMARY KEY, "
+        "applied_at TIMESTAMPTZ NOT NULL DEFAULT now())"
+    )
+    rows = connection.exec_driver_sql("SELECT name FROM schema_migrations").fetchall()
+    return {str(row[0]) for row in rows}
+
+
+def _record_migration(connection, name: str) -> None:
+    connection.exec_driver_sql(
+        "INSERT INTO schema_migrations (name) VALUES (%s) "
+        "ON CONFLICT (name) DO NOTHING",
+        (name,),
+    )
+
+
 def ensure_schema_migrations() -> None:
-    """Apply every additive SQL migration in filename order without failing startup.
+    """Apply each additive SQL migration at most once, in filename order.
+
+    A ``schema_migrations`` ledger records what has run, so cold boots no longer
+    replay all six scripts. A migration is recorded in the same transaction that
+    applies it, so a failed script is retried on the next boot instead of being
+    silently skipped.
 
     Only Postgres is supported. Every error is logged so a missing extension or
     insufficient privilege degrades to "feature unavailable" instead of stopping
@@ -69,11 +94,21 @@ def ensure_schema_migrations() -> None:
         logger.warning("Migrations directory missing: %s", MIGRATIONS_DIR)
         return
 
+    try:
+        with engine.begin() as connection:
+            applied = _applied_migrations(connection)
+    except Exception as exc:  # noqa: BLE001 - optional feature must not block startup
+        logger.error("Could not read migration ledger (%s); replaying all", exc)
+        applied = set()
+
     for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        if path.name in applied:
+            continue
         try:
             statement = path.read_text(encoding="utf-8")
             with engine.begin() as connection:
                 connection.exec_driver_sql(statement)
+                _record_migration(connection, path.name)
             logger.info("Applied migration %s", path.name)
         except Exception as exc:  # noqa: BLE001 - optional feature must not block startup
             logger.error("Migration %s failed: %s", path.name, exc)
@@ -96,15 +131,11 @@ def _warm_pool() -> None:
         logger.warning("Database pool warm-up failed: %s", exc)
 
 
-def init_database() -> None:
-    if engine is None or SessionLocal is None:
-        logger.warning("DATABASE_URL not set; skipping table creation and admin seed")
+def _seed_admin_and_aliases() -> None:
+    """Seed the dashboard admin and programme aliases off the startup critical path."""
+    if SessionLocal is None:
         return
-
     try:
-        Base.metadata.create_all(bind=engine)
-        ensure_schema_migrations()
-        _warm_pool()
         with SessionLocal() as db:
             ensure_admin(db)
             from app.services.programme_aliases import ensure_aliases
@@ -116,4 +147,24 @@ def init_database() -> None:
                 db.rollback()
                 logger.warning("Programme alias harvest failed: %s", exc)
     except SQLAlchemyError as exc:
+        logger.error("Deferred database seed failed: %s", exc)
+
+
+def init_database() -> None:
+    if engine is None or SessionLocal is None:
+        logger.warning("DATABASE_URL not set; skipping table creation and admin seed")
+        return
+
+    try:
+        Base.metadata.create_all(bind=engine)
+        ensure_schema_migrations()
+        _warm_pool()
+    except SQLAlchemyError as exc:
         logger.error("Database bootstrap failed: %s", exc)
+        return
+
+    # Seeding is idempotent and not required to accept traffic, so keep it off
+    # the cold-start path. Failures are handled inside the helper.
+    threading.Thread(
+        target=_seed_admin_and_aliases, name="db-seed", daemon=True
+    ).start()

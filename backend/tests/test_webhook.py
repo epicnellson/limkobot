@@ -469,3 +469,106 @@ def test_webhook_accepts_valid_signature(monkeypatch):
         )
     assert response.status_code == 200
     assert captured["text"] == "What programmes do you offer?"
+
+
+def test_webhook_sends_typing_indicator_for_text(monkeypatch):
+    typing = []
+    monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "123456789012345")
+    monkeypatch.setattr(webhook, "process_message", lambda *a: None)
+    monkeypatch.setattr(
+        webhook.whatsapp_service,
+        "mark_read_with_typing",
+        lambda message_id: typing.append(message_id),
+    )
+    with TestClient(app) as client:
+        response = client.post("/webhook/whatsapp", json=MESSAGE_PAYLOAD)
+    assert response.status_code == 200
+    assert typing == ["wamid.HBgLPTAwMTcwMzEwNTUyNVUR"]
+
+
+def test_webhook_sends_typing_indicator_for_audio(monkeypatch):
+    typing = []
+    monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "123456789012345")
+    monkeypatch.setattr(webhook, "process_audio_message", lambda *a: None)
+    monkeypatch.setattr(
+        webhook.whatsapp_service,
+        "mark_read_with_typing",
+        lambda message_id: typing.append(message_id),
+    )
+    with TestClient(app) as client:
+        response = client.post("/webhook/whatsapp", json=AUDIO_PAYLOAD)
+    assert response.status_code == 200
+    assert typing == ["wamid.audio.1"]
+
+
+def test_mark_read_with_typing_posts_expected_payload(monkeypatch):
+    from app.services import whatsapp_service
+
+    monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "123456789012345")
+    monkeypatch.setenv("WHATSAPP_ACCESS_TOKEN", "token-abc")
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"success": True}
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            captured["url"] = url
+            captured["headers"] = headers
+            captured["json"] = json
+            return FakeResponse()
+
+    monkeypatch.setattr(whatsapp_service.httpx, "Client", FakeClient)
+
+    result = whatsapp_service.mark_read_with_typing("wamid.test")
+
+    assert result == {"success": True}
+    assert captured["url"].endswith("/123456789012345/messages")
+    assert captured["json"] == {
+        "messaging_product": "whatsapp",
+        "status": "read",
+        "message_id": "wamid.test",
+        "typing_indicator": {"type": "text"},
+    }
+
+
+def test_mark_read_with_typing_skips_without_credentials(monkeypatch):
+    from app.services import whatsapp_service
+
+    monkeypatch.delenv("WHATSAPP_PHONE_NUMBER_ID", raising=False)
+    monkeypatch.delenv("WHATSAPP_ACCESS_TOKEN", raising=False)
+
+    assert whatsapp_service.mark_read_with_typing("wamid.test") is None
+
+
+def test_process_text_skips_when_reply_already_sent(monkeypatch):
+    called = []
+    monkeypatch.setattr(webhook.dedupe, "claim_outbound", lambda *a, **k: False)
+    monkeypatch.setattr(webhook, "process_message", lambda *a: called.append(a))
+
+    webhook._process_text("155501234567", "Hi", "wamid.x")
+
+    assert called == []
+
+
+def test_process_text_replies_when_claim_granted(monkeypatch):
+    called = []
+    monkeypatch.setattr(webhook.dedupe, "claim_outbound", lambda *a, **k: True)
+    monkeypatch.setattr(webhook, "process_message", lambda *a: called.append(a))
+
+    webhook._process_text("155501234567", "Hi", "wamid.x")
+
+    assert len(called) == 1

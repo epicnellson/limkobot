@@ -16,5 +16,9 @@ from app.services import rate_limit  # noqa: E402
 def offline_whatsapp(monkeypatch):
     """Keep the test suite off the Graph API and independent of local secrets."""
     monkeypatch.delenv("WHATSAPP_APP_SECRET", raising=False)
+    # No access token means the best-effort Graph API helpers (typing indicator,
+    # outbound sends) short-circuit instead of hitting the network, even if a
+    # real token exists in the developer's environment.
+    monkeypatch.delenv("WHATSAPP_ACCESS_TOKEN", raising=False)
     monkeypatch.setattr(auth, "send_message", lambda *args, **kwargs: None)
     rate_limit.reset()

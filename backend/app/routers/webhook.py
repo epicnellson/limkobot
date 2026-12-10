@@ -3,14 +3,14 @@ import hmac
 import json
 import logging
 import os
-import threading
-import time
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response
+from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.services import (
     chat_store,
+    dedupe,
     rate_limit,
     reply_engine,
     reply_format,
@@ -22,10 +22,6 @@ from app.services import (
 router = APIRouter(tags=["webhook"])
 
 logger = logging.getLogger(__name__)
-
-_seen_message_ids: dict[str, float] = {}
-_seen_lock = threading.Lock()
-_SEEN_TTL_SECONDS = 600
 
 _AUDIO_FILENAMES = {
     "audio/ogg": "voice.ogg",
@@ -47,25 +43,21 @@ _UNSUPPORTED_REPLIES = {
 
 
 def reset_dedupe() -> None:
-    with _seen_lock:
-        _seen_message_ids.clear()
+    dedupe.reset_dedupe()
 
 
-def _is_duplicate(message_id: str) -> bool:
-    if not message_id:
-        return False
+def _process_text(from_number: str, message_text: str, message_id: str) -> None:
+    if not dedupe.claim_outbound(message_id, from_number):
+        logger.info("Reply for message id=%s already sent; skipping", message_id)
+        return
+    process_message(from_number, message_text)
 
-    now = time.monotonic()
-    with _seen_lock:
-        stale = [k for k, seen_at in _seen_message_ids.items() if now - seen_at > _SEEN_TTL_SECONDS]
-        for key in stale:
-            _seen_message_ids.pop(key, None)
 
-        if message_id in _seen_message_ids:
-            return True
-
-        _seen_message_ids[message_id] = now
-        return False
+def _process_audio(from_number: str, media_id: str, message_id: str) -> None:
+    if not dedupe.claim_outbound(message_id, from_number):
+        logger.info("Reply for message id=%s already sent; skipping", message_id)
+        return
+    process_audio_message(from_number, media_id)
 
 
 def _answer_and_persist(
@@ -242,11 +234,14 @@ async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks) 
 
             for message in value.get("messages") or []:
                 message_id = str(message.get("id") or "")
-                if _is_duplicate(message_id):
+                from_number = message.get("from", "")
+
+                if not await run_in_threadpool(
+                    dedupe.claim_inbound, message_id, from_number
+                ):
                     logger.info("Ignoring duplicate webhook message id=%s", message_id)
                     continue
 
-                from_number = message.get("from", "")
                 message_type = str(message.get("type") or "")
 
                 if not rate_limit.allow_inbound(from_number):
@@ -257,10 +252,20 @@ async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks) 
 
                 if message_type == "text":
                     message_text = (message.get("text") or {}).get("body", "")
-                    background_tasks.add_task(process_message, from_number, message_text)
+                    background_tasks.add_task(
+                        whatsapp_service.mark_read_with_typing, message_id
+                    )
+                    background_tasks.add_task(
+                        _process_text, from_number, message_text, message_id
+                    )
                 elif message_type == "audio":
                     media_id = str((message.get("audio") or {}).get("id") or "")
-                    background_tasks.add_task(process_audio_message, from_number, media_id)
+                    background_tasks.add_task(
+                        whatsapp_service.mark_read_with_typing, message_id
+                    )
+                    background_tasks.add_task(
+                        _process_audio, from_number, media_id, message_id
+                    )
                 else:
                     background_tasks.add_task(
                         process_unsupported_message, from_number, message_type

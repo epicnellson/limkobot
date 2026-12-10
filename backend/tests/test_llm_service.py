@@ -61,6 +61,25 @@ def test_answer_falls_back_when_model_is_missing(monkeypatch):
     assert fake.payloads[1]["model"] == "openai/gpt-oss-120b"
 
 
+def test_answer_honors_caller_timeout_budget(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    captured = {}
+    ok = _FakeResponse(
+        200, {"choices": [{"message": {"content": "Hello there."}}]}
+    )
+
+    class _CapturingClient(_FakeClient):
+        def __init__(self, timeout=None):
+            super().__init__([ok])
+            captured["timeout"] = timeout
+
+    monkeypatch.setattr(llm_service.httpx, "Client", _CapturingClient)
+
+    assert llm_service.answer("Aw much di fees?", timeout=2) == "Hello there."
+    assert captured["timeout"] is not None
+    assert 0 < captured["timeout"] <= 2
+
+
 def test_system_prompt_is_grounded_and_has_no_wrong_fee():
     prompt = llm_service.SYSTEM_PROMPT
 

@@ -1,0 +1,116 @@
+"""Durable, cross-restart dedupe for WhatsApp webhooks and replies.
+
+Meta retries a webhook for up to seven days whenever it does not receive a 2xx.
+The in-memory TTL cache only covers a single process, so it is backed by two
+Postgres tables:
+
+* ``seen_messages`` claims an inbound message id once, so a retried delivery is
+  recognised even after a restart.
+* ``outbound_replies`` claims the send for that id, so a concurrent worker (or
+  a retry that slipped past the inbound claim) cannot answer twice.
+
+Both fall back to the in-memory cache and then to "allow" when no database is
+configured or a write fails, so the bot never drops a student's message because
+of a database hiccup.
+"""
+
+import logging
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy.exc import IntegrityError
+
+from app.database import SessionLocal
+from app.models import OutboundReply, SeenMessage
+
+logger = logging.getLogger(__name__)
+
+_SEEN_TTL_SECONDS = 600
+_seen: dict[str, float] = {}
+_seen_lock = threading.Lock()
+
+# Meta retries for up to seven days; keep rows a little longer before pruning.
+_RETENTION_DAYS = 8
+_PRUNE_INTERVAL_SECONDS = 3600
+_last_prune = 0.0
+_prune_lock = threading.Lock()
+
+
+def reset_dedupe() -> None:
+    with _seen_lock:
+        _seen.clear()
+
+
+def _remember(message_id: str) -> None:
+    now = time.monotonic()
+    with _seen_lock:
+        stale = [k for k, seen_at in _seen.items() if now - seen_at > _SEEN_TTL_SECONDS]
+        for key in stale:
+            _seen.pop(key, None)
+        _seen[message_id] = now
+
+
+def _seen_recently(message_id: str) -> bool:
+    now = time.monotonic()
+    with _seen_lock:
+        seen_at = _seen.get(message_id)
+        if seen_at is None:
+            return False
+        if now - seen_at > _SEEN_TTL_SECONDS:
+            _seen.pop(message_id, None)
+            return False
+        return True
+
+
+def _maybe_prune(model) -> None:
+    """Delete claims older than the retry window, at most once an hour."""
+    global _last_prune
+    now = time.monotonic()
+    with _prune_lock:
+        if now - _last_prune < _PRUNE_INTERVAL_SECONDS:
+            return
+        _last_prune = now
+    try:
+        column = model.received_at if model is SeenMessage else model.created_at
+        cutoff = datetime.now(timezone.utc) - timedelta(days=_RETENTION_DAYS)
+        with SessionLocal() as db:
+            db.query(model).filter(column < cutoff).delete(synchronize_session=False)
+            db.commit()
+    except Exception:  # noqa: BLE001 - pruning is housekeeping only
+        logger.debug("Dedupe prune failed", exc_info=True)
+
+
+def _claim(model, message_id: str, phone_number: str | None) -> bool:
+    """Return True when this caller won the claim and may proceed."""
+    if SessionLocal is None:
+        return True
+    try:
+        with SessionLocal() as db:
+            db.add(model(message_id=message_id, phone_number=phone_number))
+            db.commit()
+    except IntegrityError:
+        return False
+    except Exception:  # noqa: BLE001 - a DB hiccup must not drop messages
+        logger.exception("Dedupe claim failed for %s; allowing", message_id)
+        return True
+    _maybe_prune(model)
+    return True
+
+
+def claim_inbound(message_id: str, phone_number: str | None = None) -> bool:
+    """Claim an inbound message id once. Returns False for a duplicate delivery."""
+    if not message_id:
+        return True
+    if _seen_recently(message_id):
+        return False
+    claimed = _claim(SeenMessage, message_id, phone_number)
+    _remember(message_id)
+    return claimed
+
+
+def claim_outbound(message_id: str, phone_number: str | None = None) -> bool:
+    """Claim the reply for an inbound message id before sending. False = already sent."""
+    if not message_id:
+        return True
+    return _claim(OutboundReply, message_id, phone_number)

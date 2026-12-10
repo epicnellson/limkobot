@@ -16,10 +16,11 @@ import logging
 import queue
 import re
 import threading
+import time
 
 from app.config import settings
 from app.database import SessionLocal
-from app.services import retrieval, structured_info
+from app.services import answer_cache, retrieval, structured_info
 from app.services.llm_service import answer as llm_answer
 from app.services.reply_format import menu_block
 
@@ -310,12 +311,17 @@ def _extractive_answer(
     return _split_paragraphs(snippet)
 
 
-def _synthesize(query: str, chunks: list[retrieval.RetrievedChunk]) -> str | None:
+def _synthesize(
+    query: str, chunks: list[retrieval.RetrievedChunk], timeout: float | None = None
+) -> str | None:
     context = _format_context(chunks)
     if not context:
         return None
 
-    generated = llm_answer(query, context=context)
+    if timeout is None:
+        generated = llm_answer(query, context=context)
+    else:
+        generated = llm_answer(query, context=context, timeout=timeout)
     if generated:
         return generated
     return _extractive_answer(query, chunks)
@@ -326,6 +332,7 @@ def _run_pipeline(
     conversation_id: str | None,
     db,
     programme: str | None = None,
+    deadline: float | None = None,
 ) -> str | None:
     if not settings.RAG_ENABLED:
         return None
@@ -345,6 +352,13 @@ def _run_pipeline(
             )
             return structured
 
+        cached = answer_cache.get(query, programme=programme)
+        if cached:
+            logger.info(
+                "Answer cache hit query=%r conversation=%s", query, conversation_id
+            )
+            return cached
+
         chunks = retrieval.search(
             db,
             query,
@@ -358,7 +372,13 @@ def _run_pipeline(
         if best < float(settings.RAG_MIN_SCORE):
             return None
 
-        answer = _synthesize(query, chunks)
+        # Bound the LLM synthesis to whatever remains of the outer RAG budget so
+        # the worker finishes (and falls back to the extractive answer) instead
+        # of overrunning the timeout and triggering a second, redundant LLM call.
+        llm_timeout = None if deadline is None else max(0.5, deadline - time.monotonic())
+        answer = _synthesize(query, chunks, timeout=llm_timeout)
+        if answer:
+            answer_cache.put(query, answer, programme=programme)
         logger.info(
             "RAG answer query=%r conversation=%s chunks=%s score=%.3f",
             query,
@@ -389,9 +409,18 @@ def _run_with_timeout(
 
     results: queue.Queue[str | None] = queue.Queue(maxsize=1)
 
+    # Reserve a small margin so the worker's LLM call plus queue hand-off finish
+    # before the join deadline, avoiding an abandoned thread and a duplicate LLM
+    # call from the reply engine's own fallback.
+    deadline = time.monotonic() + max(0.0, timeout - 1.5)
+
     def worker() -> None:
         try:
-            results.put(_run_pipeline(query, conversation_id, None, programme=programme))
+            results.put(
+                _run_pipeline(
+                    query, conversation_id, None, programme=programme, deadline=deadline
+                )
+            )
         except Exception:  # noqa: BLE001 - never leak from the worker thread
             logger.exception("RAG worker failed for query=%r", query)
             results.put(None)

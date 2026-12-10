@@ -1,11 +1,13 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
 from app.bootstrap import init_database
 from app.config import settings
+from app.database import engine
 from app.services import voice_service
 from app.routers import (
     admin,
@@ -78,3 +80,27 @@ async def root():
 @app.get("/health")
 async def health_check():
     return {"status": "healthy", "version": settings.APP_VERSION}
+
+
+@app.get("/health/db")
+async def health_db():
+    """Liveness probe that also touches the database.
+
+    Point an external uptime monitor here so both Render and Supabase stay warm
+    (Supabase pauses free projects after ~7 days without database activity).
+    """
+    if engine is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is not configured (set DATABASE_URL)",
+        )
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except Exception as exc:  # noqa: BLE001 - health probe reports, never crashes
+        logger.warning("Database health check failed: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database unreachable",
+        )
+    return {"status": "healthy", "database": "ok"}
