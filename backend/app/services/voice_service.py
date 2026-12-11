@@ -190,12 +190,26 @@ def _transcribe_with(
         return None
 
 
+def _release_model(name: str) -> None:
+    """Drop a cached model so the two Whisper weights are never resident together.
+
+    This host has 512 MB; whisper-small int8 alone is ~250 MB on top of the
+    interpreter, so swapping rather than stacking keeps headroom for audio decode.
+    """
+    global _whisper_model, _krio_model
+    if name == "whisper" and _whisper_model is not None:
+        _whisper_model = None
+    elif name == "krio" and _krio_model is not None:
+        _krio_model = None
+
+
 def _get_whisper_model():
     global _whisper_model
     if _whisper_model is not None:
         return _whisper_model
     with _whisper_lock:
         if _whisper_model is None:
+            _release_model("krio")
             from faster_whisper import WhisperModel
 
             _whisper_model = WhisperModel(
@@ -212,6 +226,7 @@ def _get_krio_model():
         return _krio_model
     with _krio_model_lock:
         if _krio_model is None:
+            _release_model("whisper")
             from faster_whisper import WhisperModel
 
             _krio_model = WhisperModel(
