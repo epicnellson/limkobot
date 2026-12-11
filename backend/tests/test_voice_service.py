@@ -140,6 +140,7 @@ def _krio_settings(
     monkeypatch.setattr(settings, "KRIO_STT_CT2_MODEL", ct2_model)
     monkeypatch.setattr(settings, "KRIO_STT_FIRST", first)
     monkeypatch.setattr(settings, "HUGGINGFACE_API_KEY", hf_key)
+    voice_service._krio_model_failed = False
 
 
 def test_krio_provider_requires_key_or_local_model(monkeypatch):
@@ -247,3 +248,20 @@ def test_krio_disabled_skips_provider(monkeypatch):
 
     assert "krio" not in voice_service._stt_providers()
     assert voice_service._krio_stt_available() is False
+
+
+def test_krio_model_load_failure_is_not_retried(monkeypatch):
+    calls = []
+
+    def boom():
+        calls.append("load")
+        raise MemoryError("not enough memory")
+
+    monkeypatch.setattr(voice_service, "_get_krio_model", boom)
+    _krio_settings(monkeypatch, ct2_model="epicnellson/krio-ct2")
+
+    assert voice_service._transcribe_krio_local(b"a", "voice.ogg") is None
+    assert voice_service._transcribe_krio_local(b"b", "voice.ogg") is None
+    assert calls == ["load"]
+    assert voice_service.diagnostics()["krio_stt_model_failed"] is True
+    voice_service._krio_model_failed = False

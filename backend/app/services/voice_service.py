@@ -34,6 +34,9 @@ _whisper_model = None
 _whisper_lock = threading.Lock()
 _krio_model = None
 _krio_model_lock = threading.Lock()
+# Latch a failed load so a memory-starved host is not pushed into the same
+# allocation on every voice note; a restart clears it.
+_krio_model_failed = False
 
 
 def _record_error(kind: str, message: str) -> None:
@@ -112,6 +115,7 @@ def diagnostics() -> dict:
         "krio_stt_local_model": settings.KRIO_STT_LOCAL_MODEL,
         "krio_stt_ct2_model": settings.KRIO_STT_CT2_MODEL,
         "krio_stt_local_ref": _krio_local_ref(),
+        "krio_stt_model_failed": _krio_model_failed,
         "hf_key_configured": bool(settings.HUGGINGFACE_API_KEY),
         "whisper_model": settings.WHISPER_MODEL,
         "whisper_device": settings.WHISPER_DEVICE,
@@ -272,9 +276,13 @@ def _transcribe_local(audio_bytes: bytes, filename: str) -> str | None:
 
 
 def _transcribe_krio_local(audio_bytes: bytes, filename: str) -> str | None:
+    global _krio_model_failed
+    if _krio_model_failed:
+        return None
     try:
         model = _get_krio_model()
     except Exception as exc:  # noqa: BLE001 - voice is best-effort
+        _krio_model_failed = True
         logger.exception("Krio Whisper model failed to load")
         _record_error("transcribe:krio", f"{type(exc).__name__}: {exc}")
         return None
