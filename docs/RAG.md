@@ -18,7 +18,8 @@ built in two independent tracks so the free/zero-budget path works on its own.
 ## Request flow
 
 ```
-webhook → reply_engine.select_reply
+webhook → chat_store (personal) → reply_engine.select_reply
+  personal: name / programme / exam schedule / timetable / class list
   1. menu / dot-number (1, 1., 1))
   2. Krio hint → Groq LLM
   3. keyword rules (fees, exam, registration, ...)
@@ -55,7 +56,7 @@ SQL manually in the Supabase SQL editor.
 | `RAG_ENABLED` | `true` | Master switch for step 4 |
 | `RAG_TOP_K` | `4` | Chunks retrieved |
 | `RAG_MIN_SCORE` | `0.15` | Minimum confidence to answer from RAG |
-| `RAG_TIMEOUT_SECONDS` | `8` | Whole-pipeline cap (retrieval + LLM) |
+| `RAG_TIMEOUT_SECONDS` | `12` | Whole-pipeline cap (retrieval + LLM) |
 | `RAG_CACHE_TTL_SECONDS` | `120` | Retrieval cache TTL (0 disables) |
 | `RAG_CACHE_MAX_ENTRIES` | `128` | Cache size bound |
 | `RAG_EMBEDDINGS_ENABLED` | `false` | Enable Track B |
@@ -72,6 +73,41 @@ Never commit real keys; set them as Render environment variables.
 - `POST /documents/{id}/rechunk` — rebuild a document's chunks (and embeddings
   when Track B is on).
 - `GET /documents/search?q=...` — admin preview of ranked chunks.
+
+## Exam timetables
+
+Upload exam timetables as plain text/PDF under `Exams`. The extractor keeps the
+text as-is; `app.services.exam_lookup` recognises schedule documents with
+markers such as `EXAMINATION TIMETABLE`, `TITLE OF EXAMINATION`, or a title that
+contains "exam" and "timetable/schedule/dates".
+
+Structure the document as one block per programme and semester:
+
+```
+EXAMINATION TIMETABLE 2025/2026
+
+PROGRAMME: Bachelor of Science (Hons) in Information & Communication Technology
+SEMESTER 1
+DATE: 12 May 2026  MODULE CODE: CRP1101  TITLE: Programming  TIME: 09:00  VENUE: Hall A
+DATE: 14 May 2026  MODULE CODE: CRP1102  TITLE: Databases  TIME: 09:00  VENUE: Hall B
+
+PROGRAMME: Diploma in Business Administration
+SEMESTER 1
+DATE: 13 May 2026  MODULE CODE: BUS1101  TITLE: Business Law  TIME: 11:00  VENUE: Hall C
+```
+
+- The bot answers "when is my exam?" with only the block matching the saved
+  programme/semester (or the class-list programme and semester when a student ID
+  is saved). If it cannot tell, it asks for the programme or student ID and
+  lists the programmes covered by the uploaded file.
+- `menu` option 2 and "exam schedule" both route to this lookup; the follow-up
+  reply after that question is treated as the programme/ID hint.
+- Schedules use a 4,000-character reply cap and are cut only at line
+  boundaries; rows are never split and the whole table is never dumped
+  truncated. Voice notes that ask for a schedule get text only, because TTS
+  reads tables badly.
+- Attendance lists (student names/ID numbers) are excluded from schedule
+  matching so personal records are never exposed as an exam timetable.
 
 ## Tests
 

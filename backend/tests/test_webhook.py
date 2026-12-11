@@ -413,6 +413,73 @@ def test_process_audio_skips_voice_reply_when_disabled(monkeypatch):
     assert sent["audio"] is None
 
 
+def test_process_audio_skips_voice_for_exam_schedule(monkeypatch):
+    sent = {"text": None, "audio": None}
+    synth = {"called": False}
+
+    def fake_quick_reply(phone_number, message_text):
+        return "Exam timetable\n\nROW 1", "exam_schedule", "exam"
+
+    def fake_synth(_text):
+        synth["called"] = True
+        return b"mp3-bytes"
+
+    monkeypatch.setattr(webhook.chat_store, "quick_reply", fake_quick_reply)
+    monkeypatch.setattr(webhook.chat_store, "record_exchange", lambda *a, **k: None)
+    monkeypatch.setattr(
+        webhook.whatsapp_service, "download_media", lambda _id: (b"audio", "audio/ogg")
+    )
+    monkeypatch.setattr(webhook.voice_service, "transcribe", lambda *a, **k: "my exam schedule")
+    monkeypatch.setattr(webhook.voice_service, "synthesize", fake_synth)
+    monkeypatch.setattr(
+        webhook.whatsapp_service,
+        "send_message",
+        lambda _to, text: sent.update(text=text),
+    )
+    monkeypatch.setattr(
+        webhook.whatsapp_service,
+        "send_audio",
+        lambda _to, media_id: sent.update(audio=media_id),
+    )
+
+    webhook.process_audio_message("155501234567", "media-123")
+
+    assert sent["text"] == "Exam timetable\n\nROW 1"
+    assert synth["called"] is False
+    assert sent["audio"] is None
+
+
+def test_process_audio_skips_voice_for_long_text(monkeypatch):
+    sent = {"audio": None}
+    synth = {"called": False}
+
+    def fake_quick_reply(phone_number, message_text):
+        return "x" * 801, None, "rag"
+
+    def fake_synth(_text):
+        synth["called"] = True
+        return b"mp3-bytes"
+
+    monkeypatch.setattr(webhook.chat_store, "quick_reply", fake_quick_reply)
+    monkeypatch.setattr(webhook.chat_store, "record_exchange", lambda *a, **k: None)
+    monkeypatch.setattr(
+        webhook.whatsapp_service, "download_media", lambda _id: (b"audio", "audio/ogg")
+    )
+    monkeypatch.setattr(webhook.voice_service, "transcribe", lambda *a, **k: "Hi")
+    monkeypatch.setattr(webhook.voice_service, "synthesize", fake_synth)
+    monkeypatch.setattr(webhook.whatsapp_service, "send_message", lambda *a, **k: None)
+    monkeypatch.setattr(
+        webhook.whatsapp_service,
+        "send_audio",
+        lambda _to, media_id: sent.update(audio=media_id),
+    )
+
+    webhook.process_audio_message("155501234567", "media-123")
+
+    assert synth["called"] is False
+    assert sent["audio"] is None
+
+
 def _sign(body: bytes, secret: str) -> str:
     digest = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
     return f"sha256={digest}"

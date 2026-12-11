@@ -124,6 +124,50 @@ def test_personal_reply_timetable_is_returned_unchanged(monkeypatch):
     assert reply == ("Timetable text", "timetable", "timetable")
 
 
+def test_personal_reply_routes_exam_questions(monkeypatch):
+    monkeypatch.setattr(
+        chat_store.exam_lookup, "is_exam_question", lambda _text: True
+    )
+    monkeypatch.setattr(
+        chat_store.exam_lookup,
+        "answer",
+        lambda _db, _student, _text: ("Exam text", "exam_schedule", "exam"),
+    )
+
+    reply = chat_store._personal_reply(None, _Student(), "my exam schedule")
+
+    assert reply == ("Exam text", "exam_schedule", "exam")
+
+
+def test_personal_reply_menu_two_returns_exam_schedule(monkeypatch):
+    monkeypatch.setattr(
+        chat_store.exam_lookup, "is_exam_question", lambda _text: False
+    )
+    monkeypatch.setattr(
+        chat_store.exam_lookup,
+        "answer",
+        lambda _db, _student, _text: ("Exam text", "exam_schedule", "exam"),
+    )
+
+    reply = chat_store._personal_reply(None, _Student(), "2.")
+
+    assert reply == ("Exam text", "exam_schedule", "exam")
+
+
+def test_personal_reply_pending_exam_accepts_programme_hint(monkeypatch):
+    monkeypatch.setattr(
+        chat_store.exam_lookup,
+        "answer_hint",
+        lambda _db, _student, _text: ("Exam text", "exam_schedule", "exam"),
+    )
+
+    reply = chat_store._personal_reply(
+        None, _Student(), "Diploma in Business Administration", "exam_schedule"
+    )
+
+    assert reply == ("Exam text", "exam_schedule", "exam")
+
+
 def test_database_quick_reply_returns_flat_triple_for_class(monkeypatch):
     """Regression: the class reply was being wrapped twice and sent as text."""
     monkeypatch.setattr(chat_store, "SessionLocal", lambda: _SilentSession())

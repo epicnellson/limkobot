@@ -182,6 +182,9 @@ def _candidate_keys(db, student) -> list[str]:
                 student.programme = info["programme"][:100]
             if info.get("programme"):
                 names.append(info["programme"])
+                programme_key = _norm(info["programme"])
+                if programme_key and programme_key not in keys:
+                    keys.append(programme_key)
             code = _class_code(info.get("class_name"))
             if code and code not in keys:
                 keys.append(code)

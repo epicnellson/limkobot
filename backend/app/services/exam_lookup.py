@@ -222,8 +222,8 @@ def _match_block(blocks: list[str], keys: list[str], semester: str | None,
                 elif value.startswith(key) or key.startswith(value):
                     score = max(score, 2)
 
-        all_semesters = set(semesters) | set(doc_semesters)
-        if semester and any(str(semester) == str(value) for value in all_semesters):
+        block_semesters = set(semesters) if semesters else set(doc_semesters)
+        if semester and any(str(semester) == str(value) for value in block_semesters):
             score += 1
 
         if score > best_score:

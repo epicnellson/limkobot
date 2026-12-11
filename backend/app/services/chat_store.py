@@ -349,7 +349,9 @@ def record_exchange(
 def answer_message(phone_number: str, message_text: str, input_type: str = "text") -> dict:
     if not database_available():
         result = stub_data.ask(phone_number, message_text)
-        result["reply"] = reply_format.format_for_routing(result.get("reply"), result.get("routing"))
+        result["reply"] = reply_format.format_for_routing(
+            result.get("reply"), result.get("routing")
+        )
         result["persisted"] = False
         return result
 
@@ -364,7 +366,9 @@ def answer_message(phone_number: str, message_text: str, input_type: str = "text
         db.rollback()
         logger.exception("Database reply failed for %s; using in-memory store", phone_number)
         result = stub_data.ask(phone_number, message_text)
-        result["reply"] = reply_format.format_for_routing(result.get("reply"), result.get("routing"))
+        result["reply"] = reply_format.format_for_routing(
+            result.get("reply"), result.get("routing")
+        )
         result["persisted"] = False
         return result
     finally:
