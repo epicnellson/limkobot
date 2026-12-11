@@ -130,3 +130,77 @@ def test_diagnostics_includes_local_stt_when_available(monkeypatch):
 
     assert report["stt_providers"] == ["local"]
     assert report["local_stt_available"] is True
+
+
+def _krio_settings(monkeypatch, *, hf_key="", local_model="", first=True, enabled=True):
+    monkeypatch.setattr(settings, "KRIO_STT_ENABLED", enabled)
+    monkeypatch.setattr(settings, "KRIO_STT_LOCAL_MODEL", local_model)
+    monkeypatch.setattr(settings, "KRIO_STT_FIRST", first)
+    monkeypatch.setattr(settings, "HUGGINGFACE_API_KEY", hf_key)
+
+
+def test_krio_provider_requires_key_or_local_model(monkeypatch):
+    _krio_settings(monkeypatch, hf_key="", local_model="")
+
+    assert voice_service._krio_stt_available() is False
+    assert voice_service._krio_stt_source() == ""
+    assert "krio" not in voice_service._stt_providers()
+
+
+def test_krio_hf_provider_runs_first(monkeypatch):
+    calls = []
+
+    def fake_transcribe(provider, base_url, api_key, model, *args, **kwargs):
+        calls.append((provider, base_url, api_key, model, kwargs.get("extra_data")))
+        return "krio transcript"
+
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    _krio_settings(monkeypatch, hf_key="hf-key", first=True)
+    monkeypatch.setattr(voice_service, "_transcribe_with", fake_transcribe)
+
+    assert voice_service.transcribe(b"fake-audio") == "krio transcript"
+    assert [call[0] for call in calls] == ["krio"]
+    assert calls[0][1] == settings.HUGGINGFACE_STT_BASE_URL
+    assert calls[0][2] == "hf-key"
+    assert calls[0][3] == settings.KRIO_STT_MODEL
+
+
+def test_krio_provider_runs_after_cloud_when_not_first(monkeypatch):
+    calls = []
+
+    def fake_transcribe(provider, *args, **kwargs):
+        calls.append(provider)
+        return None if provider == "groq" else "krio transcript"
+
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    _krio_settings(monkeypatch, hf_key="hf-key", first=False)
+    monkeypatch.setattr(voice_service, "_transcribe_with", fake_transcribe)
+
+    assert voice_service.transcribe(b"fake-audio") == "krio transcript"
+    assert calls == ["groq", "krio"]
+
+
+def test_krio_local_model_takes_precedence_over_hf(monkeypatch):
+    calls = []
+
+    monkeypatch.setattr(voice_service, "_faster_whisper_available", lambda: True)
+    monkeypatch.setattr(
+        voice_service,
+        "_transcribe_krio_local",
+        lambda audio, name: calls.append("local") or "local krio",
+    )
+    _krio_settings(monkeypatch, hf_key="hf-key", local_model="/models/krio")
+
+    assert voice_service._krio_stt_source() == "local"
+    assert voice_service._transcribe_krio(b"a", "voice.ogg", "audio/ogg") == "local krio"
+    assert calls == ["local"]
+
+
+def test_krio_disabled_skips_provider(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    _krio_settings(monkeypatch, hf_key="hf-key", enabled=False)
+
+    assert "krio" not in voice_service._stt_providers()
+    assert voice_service._krio_stt_available() is False

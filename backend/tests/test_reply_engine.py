@@ -219,6 +219,13 @@ def test_looks_krio_detection():
     assert reply_engine._looks_krio("How much are the fees?") is False
 
 
+def test_looks_krio_handles_whisper_spelling_variants():
+    assert reply_engine._looks_krio("Mi dey go skul tumara") is True
+    assert reply_engine._looks_krio("A gud, tenki ya") is True
+    assert reply_engine._looks_krio("A de fine, aw di bodi") is True
+    assert reply_engine._looks_krio("Please send the fee structure") is False
+
+
 def test_krio_greeting_gets_krio_welcome():
     reply, intent, routing = reply_engine.select_reply("Kushɛ")
 

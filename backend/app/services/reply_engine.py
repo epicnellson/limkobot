@@ -315,6 +315,24 @@ KRIO_MARKERS = {
     "ɔmoh",
     "fɔ",
     "dɛn",
+    # Speech-to-text spelling variants the Whisper models commonly emit.
+    "dey",
+    "dat",
+    "dis",
+    "gud",
+    "wok",
+    "bɔdi",
+    "bodi",
+    "mɔni",
+    "mone",
+    "pɔsin",
+    "pesin",
+    "sɔri",
+    "sori",
+    "plis",
+    "pliz",
+    "bikɔs",
+    "bikos",
 }
 
 
@@ -324,9 +342,11 @@ KRIO_GREETINGS = (
     "kushɛ kushɛ",
     "aw yu du",
     "aw di body",
+    "how di body",
     "aw yu de",
     "how yu de",
     "aw una de",
+    "tenki ya",
 )
 
 
@@ -335,7 +355,7 @@ def _is_krio(text: str) -> bool:
 
 
 def _looks_krio(text: str) -> bool:
-    tokens = set(re.findall(r"[a-zɛɔã]+", text))
+    tokens = set(re.findall(r"[a-zɛɔã]+", text.lower()))
     return len(tokens & KRIO_MARKERS) >= 2
 
 

@@ -61,6 +61,19 @@ class Settings:
     TTS_VOICE = os.getenv("TTS_VOICE", "alloy")
     VOICE_REPLIES_ENABLED = os.getenv("VOICE_REPLIES_ENABLED", "true").lower() == "true"
 
+    # Krio-aware speech-to-text (Sierra Leone Krio Whisper fine-tune).
+    # Disabled by default wiring: it only activates when HUGGINGFACE_API_KEY or
+    # KRIO_STT_LOCAL_MODEL is set, so English-only deployments are unchanged.
+    KRIO_STT_ENABLED = os.getenv("KRIO_STT_ENABLED", "true").lower() == "true"
+    KRIO_STT_MODEL = os.getenv("KRIO_STT_MODEL", "MosesJoshuaCoker/best_for_now")
+    KRIO_STT_LOCAL_MODEL = os.getenv("KRIO_STT_LOCAL_MODEL", "")
+    KRIO_STT_FIRST = os.getenv("KRIO_STT_FIRST", "true").lower() == "true"
+    KRIO_STT_PROMPT = os.getenv("KRIO_STT_PROMPT", "")
+    HUGGINGFACE_API_KEY = os.getenv("HUGGINGFACE_API_KEY", "")
+    HUGGINGFACE_STT_BASE_URL = os.getenv(
+        "HUGGINGFACE_STT_BASE_URL", "https://router.huggingface.co/v1"
+    )
+
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change-me-in-production")
     JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "60"))

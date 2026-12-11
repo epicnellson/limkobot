@@ -1,9 +1,12 @@
 """Speech-to-text and text-to-speech with zero-cost fallbacks.
 
-Transcription uses Groq's free Whisper endpoint when ``GROQ_API_KEY`` is set,
-then OpenAI as a secondary provider, then a local ``faster-whisper`` model when
-installed (no API key). Speech synthesis prefers the free Edge TTS service (no
-API key) and falls back to OpenAI TTS.
+Transcription can also run a Krio (Sierra Leone) fine-tuned Whisper model so
+Krio voice notes are understood, either locally through ``faster-whisper`` or
+remotely through Hugging Face Inference Providers. Otherwise it uses Groq's free
+Whisper endpoint when ``GROQ_API_KEY`` is set, then OpenAI as a secondary
+provider, then a local ``faster-whisper`` model when installed (no API key).
+Speech synthesis prefers the free Edge TTS service (no API key) and falls back
+to OpenAI TTS.
 
 Every helper degrades to None when no provider is usable or a request fails, so
 the WhatsApp flow can still answer with text.
@@ -29,15 +32,15 @@ MAX_TTS_CHARS = 700
 _last_errors: dict[str, str] = {}
 _whisper_model = None
 _whisper_lock = threading.Lock()
+_krio_model = None
+_krio_model_lock = threading.Lock()
 
 
 def _record_error(kind: str, message: str) -> None:
     _last_errors[kind] = message[:400]
 
 
-def _local_stt_available() -> bool:
-    if not settings.LOCAL_STT_ENABLED:
-        return False
+def _faster_whisper_available() -> bool:
     try:
         import faster_whisper  # noqa: F401
     except ImportError:
@@ -45,15 +48,37 @@ def _local_stt_available() -> bool:
     return True
 
 
+def _local_stt_available() -> bool:
+    return settings.LOCAL_STT_ENABLED and _faster_whisper_available()
+
+
+def _krio_stt_source() -> str:
+    """Return where the Krio model runs: 'local', 'huggingface', or ''."""
+    if not settings.KRIO_STT_ENABLED:
+        return ""
+    if settings.KRIO_STT_LOCAL_MODEL:
+        return "local" if _faster_whisper_available() else ""
+    if settings.HUGGINGFACE_API_KEY:
+        return "huggingface"
+    return ""
+
+
+def _krio_stt_available() -> bool:
+    return bool(_krio_stt_source())
+
+
 def _stt_providers() -> list[str]:
-    providers = []
+    cloud = []
     if settings.GROQ_API_KEY:
-        providers.append("groq")
+        cloud.append("groq")
     if settings.OPENAI_API_KEY:
-        providers.append("openai")
-    if _local_stt_available():
-        providers.append("local")
-    return providers
+        cloud.append("openai")
+    local = ["local"] if _local_stt_available() else []
+    krio = ["krio"] if _krio_stt_available() else []
+    # Krio first so a Krio voice note is not mis-transcribed as English.
+    if krio and settings.KRIO_STT_FIRST:
+        return krio + cloud + local
+    return cloud + local + krio
 
 
 def _tts_providers() -> list[str]:
@@ -75,6 +100,12 @@ def diagnostics() -> dict:
         "groq_stt_model": settings.GROQ_STT_MODEL,
         "local_stt_enabled": settings.LOCAL_STT_ENABLED,
         "local_stt_available": _local_stt_available(),
+        "krio_stt_enabled": settings.KRIO_STT_ENABLED,
+        "krio_stt_available": _krio_stt_available(),
+        "krio_stt_source": _krio_stt_source(),
+        "krio_stt_model": settings.KRIO_STT_MODEL,
+        "krio_stt_local_model": settings.KRIO_STT_LOCAL_MODEL,
+        "hf_key_configured": bool(settings.HUGGINGFACE_API_KEY),
         "whisper_model": settings.WHISPER_MODEL,
         "whisper_device": settings.WHISPER_DEVICE,
         "whisper_compute_type": settings.WHISPER_COMPUTE_TYPE,
@@ -93,6 +124,8 @@ def startup_summary() -> dict:
         "stt_model": settings.STT_MODEL,
         "groq_stt_model": settings.GROQ_STT_MODEL,
         "local_stt_available": _local_stt_available(),
+        "krio_stt_available": _krio_stt_available(),
+        "krio_stt_source": _krio_stt_source(),
         "tts_providers": _tts_providers(),
         "voice_replies_enabled": settings.VOICE_REPLIES_ENABLED,
     }
@@ -106,11 +139,14 @@ def _transcribe_with(
     audio_bytes: bytes,
     filename: str,
     content_type: str,
+    extra_data: dict | None = None,
 ) -> str | None:
     url = f"{base_url}/audio/transcriptions"
     headers = {"Authorization": f"Bearer {api_key}"}
     files = {"file": (filename, audio_bytes, content_type)}
     data = {"model": model}
+    if extra_data:
+        data.update(extra_data)
 
     try:
         with httpx.Client(timeout=TRANSCRIBE_TIMEOUT_SECONDS) as client:
@@ -158,22 +194,46 @@ def _get_whisper_model():
     return _whisper_model
 
 
-def _transcribe_local(audio_bytes: bytes, filename: str) -> str | None:
+def _get_krio_model():
+    global _krio_model
+    if _krio_model is not None:
+        return _krio_model
+    with _krio_model_lock:
+        if _krio_model is None:
+            from faster_whisper import WhisperModel
+
+            _krio_model = WhisperModel(
+                settings.KRIO_STT_LOCAL_MODEL,
+                device=settings.WHISPER_DEVICE,
+                compute_type=settings.WHISPER_COMPUTE_TYPE,
+            )
+    return _krio_model
+
+
+def _run_local_model(
+    model,
+    kind: str,
+    audio_bytes: bytes,
+    filename: str,
+    language: str | None,
+    initial_prompt: str | None = None,
+) -> str | None:
     suffix = os.path.splitext(filename)[1] or ".ogg"
     path = None
     try:
-        model = _get_whisper_model()
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as handle:
             handle.write(audio_bytes)
             path = handle.name
 
         def _run(vad_filter: bool) -> str:
-            segments, _info = model.transcribe(
-                path,
-                language=settings.WHISPER_LANGUAGE or None,
-                vad_filter=vad_filter,
-                condition_on_previous_text=False,
-            )
+            kwargs = {
+                "language": language,
+                "vad_filter": vad_filter,
+                "condition_on_previous_text": False,
+            }
+            if initial_prompt:
+                kwargs["initial_prompt"] = initial_prompt
+            segments, _info = model.transcribe(path, **kwargs)
             return " ".join(segment.text.strip() for segment in segments).strip()
 
         # A short, quiet clip such as a lone "hello" can be dropped entirely by
@@ -182,8 +242,8 @@ def _transcribe_local(audio_bytes: bytes, filename: str) -> str | None:
         text = _run(True) or _run(False)
         return text or None
     except Exception as exc:  # noqa: BLE001 - voice is best-effort
-        logger.exception("Local Whisper transcription failed")
-        _record_error("transcribe:local", f"{type(exc).__name__}: {exc}")
+        logger.exception("%s Whisper transcription failed", kind)
+        _record_error(kind, f"{type(exc).__name__}: {exc}")
         return None
     finally:
         if path:
@@ -191,6 +251,53 @@ def _transcribe_local(audio_bytes: bytes, filename: str) -> str | None:
                 os.unlink(path)
             except OSError:
                 pass
+
+
+def _transcribe_local(audio_bytes: bytes, filename: str) -> str | None:
+    return _run_local_model(
+        _get_whisper_model(),
+        "transcribe:local",
+        audio_bytes,
+        filename,
+        settings.WHISPER_LANGUAGE or None,
+    )
+
+
+def _transcribe_krio_local(audio_bytes: bytes, filename: str) -> str | None:
+    try:
+        model = _get_krio_model()
+    except Exception as exc:  # noqa: BLE001 - voice is best-effort
+        logger.exception("Krio Whisper model failed to load")
+        _record_error("transcribe:krio", f"{type(exc).__name__}: {exc}")
+        return None
+    return _run_local_model(
+        model,
+        "transcribe:krio",
+        audio_bytes,
+        filename,
+        None,
+        settings.KRIO_STT_PROMPT or None,
+    )
+
+
+def _transcribe_krio(
+    audio_bytes: bytes, filename: str, content_type: str
+) -> str | None:
+    if settings.KRIO_STT_LOCAL_MODEL:
+        return _transcribe_krio_local(audio_bytes, filename)
+    if not settings.HUGGINGFACE_API_KEY:
+        return None
+    extra_data = {"prompt": settings.KRIO_STT_PROMPT} if settings.KRIO_STT_PROMPT else None
+    return _transcribe_with(
+        "krio",
+        settings.HUGGINGFACE_STT_BASE_URL,
+        settings.HUGGINGFACE_API_KEY,
+        settings.KRIO_STT_MODEL,
+        audio_bytes,
+        filename,
+        content_type,
+        extra_data=extra_data,
+    )
 
 
 def transcribe(
@@ -222,15 +329,18 @@ def transcribe(
                 filename,
                 content_type,
             )
-        else:
+        elif provider == "local":
             text = _transcribe_local(audio_bytes, filename)
+        else:
+            text = _transcribe_krio(audio_bytes, filename, content_type)
         if text:
             return text
 
     if not _stt_providers():
         _record_error(
             "transcribe",
-            "No STT provider configured (set GROQ_API_KEY or install faster-whisper)",
+            "No STT provider configured (set GROQ_API_KEY, HUGGINGFACE_API_KEY, "
+            "or install faster-whisper)",
         )
     return None
 
