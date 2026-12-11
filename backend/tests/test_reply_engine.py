@@ -226,6 +226,11 @@ def test_looks_krio_handles_whisper_spelling_variants():
     assert reply_engine._looks_krio("Please send the fee structure") is False
 
 
+def test_is_krio_detects_capitalized_greeting():
+    assert reply_engine._is_krio("Tenki ya") is True
+    assert reply_engine._is_krio("How di body?") is True
+
+
 def test_krio_greeting_gets_krio_welcome():
     reply, intent, routing = reply_engine.select_reply("Kushɛ")
 

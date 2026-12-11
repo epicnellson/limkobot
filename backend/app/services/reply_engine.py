@@ -351,7 +351,8 @@ KRIO_GREETINGS = (
 
 
 def _is_krio(text: str) -> bool:
-    return _looks_krio(text) or any(greeting in text for greeting in KRIO_GREETINGS)
+    lowered = text.lower()
+    return _looks_krio(text) or any(greeting in lowered for greeting in KRIO_GREETINGS)
 
 
 def _looks_krio(text: str) -> bool:
