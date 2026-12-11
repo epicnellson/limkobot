@@ -132,9 +132,12 @@ def test_diagnostics_includes_local_stt_when_available(monkeypatch):
     assert report["local_stt_available"] is True
 
 
-def _krio_settings(monkeypatch, *, hf_key="", local_model="", first=True, enabled=True):
+def _krio_settings(
+    monkeypatch, *, hf_key="", local_model="", ct2_model="", first=True, enabled=True
+):
     monkeypatch.setattr(settings, "KRIO_STT_ENABLED", enabled)
     monkeypatch.setattr(settings, "KRIO_STT_LOCAL_MODEL", local_model)
+    monkeypatch.setattr(settings, "KRIO_STT_CT2_MODEL", ct2_model)
     monkeypatch.setattr(settings, "KRIO_STT_FIRST", first)
     monkeypatch.setattr(settings, "HUGGINGFACE_API_KEY", hf_key)
 
@@ -196,6 +199,46 @@ def test_krio_local_model_takes_precedence_over_hf(monkeypatch):
     assert voice_service._krio_stt_source() == "local"
     assert voice_service._transcribe_krio(b"a", "voice.ogg", "audio/ogg") == "local krio"
     assert calls == ["local"]
+
+
+def test_krio_ct2_repo_enables_local_without_key(monkeypatch):
+    monkeypatch.setattr(voice_service, "_faster_whisper_available", lambda: True)
+    _krio_settings(monkeypatch, hf_key="", ct2_model="epicnellson/krio-ct2")
+
+    assert voice_service._krio_local_ref() == "epicnellson/krio-ct2"
+    assert voice_service._krio_stt_source() == "local"
+    assert voice_service._krio_stt_available() is True
+    assert voice_service._stt_providers()[0] == "krio"
+
+
+def test_krio_local_path_wins_over_ct2_repo(monkeypatch):
+    monkeypatch.setattr(voice_service, "_faster_whisper_available", lambda: True)
+    _krio_settings(
+        monkeypatch,
+        local_model="/models/krio",
+        ct2_model="epicnellson/krio-ct2",
+    )
+
+    assert voice_service._krio_local_ref() == "/models/krio"
+
+
+def test_krio_ct2_repo_ignored_without_faster_whisper(monkeypatch):
+    monkeypatch.setattr(voice_service, "_faster_whisper_available", lambda: False)
+    _krio_settings(monkeypatch, hf_key="", ct2_model="epicnellson/krio-ct2")
+
+    assert voice_service._krio_stt_available() is False
+    assert "krio" not in voice_service._stt_providers()
+
+
+def test_diagnostics_reports_krio_local_ref(monkeypatch):
+    monkeypatch.setattr(voice_service, "_faster_whisper_available", lambda: True)
+    _krio_settings(monkeypatch, ct2_model="epicnellson/krio-ct2")
+
+    report = voice_service.diagnostics()
+
+    assert report["krio_stt_ct2_model"] == "epicnellson/krio-ct2"
+    assert report["krio_stt_local_ref"] == "epicnellson/krio-ct2"
+    assert report["krio_stt_source"] == "local"
 
 
 def test_krio_disabled_skips_provider(monkeypatch):

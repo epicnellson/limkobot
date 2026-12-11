@@ -62,11 +62,15 @@ class Settings:
     VOICE_REPLIES_ENABLED = os.getenv("VOICE_REPLIES_ENABLED", "true").lower() == "true"
 
     # Krio-aware speech-to-text (Sierra Leone Krio Whisper fine-tune).
-    # Disabled by default wiring: it only activates when HUGGINGFACE_API_KEY or
-    # KRIO_STT_LOCAL_MODEL is set, so English-only deployments are unchanged.
+    # Disabled by default wiring: it only activates when HUGGINGFACE_API_KEY,
+    # KRIO_STT_LOCAL_MODEL, or KRIO_STT_CT2_MODEL is set, so English-only
+    # deployments are unchanged.
     KRIO_STT_ENABLED = os.getenv("KRIO_STT_ENABLED", "true").lower() == "true"
     KRIO_STT_MODEL = os.getenv("KRIO_STT_MODEL", "MosesJoshuaCoker/best_for_now")
     KRIO_STT_LOCAL_MODEL = os.getenv("KRIO_STT_LOCAL_MODEL", "")
+    # CTranslate2 (faster-whisper) model, local path or Hugging Face repo id.
+    # Leave empty to download the original transformers model via the HF API.
+    KRIO_STT_CT2_MODEL = os.getenv("KRIO_STT_CT2_MODEL", "")
     KRIO_STT_FIRST = os.getenv("KRIO_STT_FIRST", "true").lower() == "true"
     KRIO_STT_PROMPT = os.getenv("KRIO_STT_PROMPT", "")
     HUGGINGFACE_API_KEY = os.getenv("HUGGINGFACE_API_KEY", "")

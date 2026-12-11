@@ -127,6 +127,7 @@ def test_personal_reply_timetable_is_returned_unchanged(monkeypatch):
 def test_database_quick_reply_returns_flat_triple_for_class(monkeypatch):
     """Regression: the class reply was being wrapped twice and sent as text."""
     monkeypatch.setattr(chat_store, "SessionLocal", lambda: _SilentSession())
+    monkeypatch.setattr(chat_store, "_last_intent", lambda _db, _phone: None)
     monkeypatch.setattr(
         chat_store,
         "_get_or_create_student",

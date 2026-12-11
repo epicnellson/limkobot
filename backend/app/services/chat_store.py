@@ -1,4 +1,4 @@
-﻿"""Database-backed conversation store for WhatsApp messages.
+"""Database-backed conversation store for WhatsApp messages.
 
 Persists students, users, conversations, messages, conversation logs and
 sentiment flags so the dashboard reflects live activity. Falls back to the
@@ -25,6 +25,7 @@ from app.models import (
 )
 from app.services import (
     class_lookup,
+    exam_lookup,
     onboarding,
     reply_engine,
     reply_format,
@@ -129,9 +130,9 @@ def _last_intent(db: Session, phone_number: str) -> str | None:
 
 
 def _personal_reply(
-    db: Session, student, message_text: str
+    db: Session, student, message_text: str, last_intent: str | None = None
 ) -> tuple[str, str, str] | None:
-    """Name/programme recall, then timetable, then class/semester lists.
+    """Name/programme recall, then exams, timetable, then class/semester lists.
 
     Always returns a ``(reply, intent, routing)`` triple (or None) so callers
     never have to guess whether a plain string or a tuple came back. Returning
@@ -161,6 +162,15 @@ def _personal_reply(
             "personal",
             "personal",
         )
+
+    if last_intent == "exam_schedule":
+        hinted = exam_lookup.answer_hint(db, student, message_text)
+        if hinted is not None:
+            return hinted
+    if exam_lookup.is_exam_question(message_text) or (
+        reply_engine.menu_intent(message_text) == "exam_schedule"
+    ):
+        return exam_lookup.answer(db, student, message_text)
 
     if timetable_lookup.is_timetable_question(message_text):
         reply = timetable_lookup.answer(db, student, message_text)
@@ -238,12 +248,12 @@ def _database_quick_reply(
     try:
         student, _ = _get_or_create_student(db, phone_number)
         _capture_programme(student, message_text)
+        last_intent = _last_intent(db, phone_number)
         reply = onboarding.step(student, message_text)
         if reply is None:
-            reply = _personal_reply(db, student, message_text)
+            reply = _personal_reply(db, student, message_text, last_intent)
         if reply is None:
             reply = _structured_reply(db, student, message_text)
-        last_intent = None if reply is not None else _last_intent(db, phone_number)
         if reply is None:
             reply = reply_engine.select_reply(
                 message_text, last_intent, student=student
@@ -319,7 +329,7 @@ def record_exchange(
             db,
             phone_number,
             message_text,
-            reply_format.format_reply(reply),
+            reply_format.format_for_routing(reply, routing),
             intent_type,
             routing,
             input_type,
@@ -339,7 +349,7 @@ def record_exchange(
 def answer_message(phone_number: str, message_text: str, input_type: str = "text") -> dict:
     if not database_available():
         result = stub_data.ask(phone_number, message_text)
-        result["reply"] = reply_format.format_reply(result.get("reply"))
+        result["reply"] = reply_format.format_for_routing(result.get("reply"), result.get("routing"))
         result["persisted"] = False
         return result
 
@@ -354,7 +364,7 @@ def answer_message(phone_number: str, message_text: str, input_type: str = "text
         db.rollback()
         logger.exception("Database reply failed for %s; using in-memory store", phone_number)
         result = stub_data.ask(phone_number, message_text)
-        result["reply"] = reply_format.format_reply(result.get("reply"))
+        result["reply"] = reply_format.format_for_routing(result.get("reply"), result.get("routing"))
         result["persisted"] = False
         return result
     finally:
@@ -373,7 +383,7 @@ def _answer_in_db(
         last_intent = _last_intent(db, phone_number)
         reply = onboarding.step(student, message_text)
         if reply is None:
-            reply = _personal_reply(db, student, message_text)
+            reply = _personal_reply(db, student, message_text, last_intent)
         if reply is None:
             reply = _structured_reply(db, student, message_text)
         if reply is None:
@@ -387,7 +397,7 @@ def _answer_in_db(
         db,
         phone_number,
         message_text,
-        reply_format.format_reply(reply),
+        reply_format.format_for_routing(reply, routing),
         intent_type,
         routing,
         input_type,

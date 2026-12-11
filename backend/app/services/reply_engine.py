@@ -202,7 +202,7 @@ RAG_FIRST_INTENTS = frozenset(
 # A menu number is not a real question, so ask RAG a proper query for that topic.
 MENU_RAG_QUERIES = {
     "fees": "application form fee and tuition fees per programme",
-    "exam_schedule": "exam schedule and timetable",
+    "exam_schedule": "examination timetable and exam dates",
     "registration": "registration through the student portal",
     "programmes": "full list of programmes and courses offered",
 }
@@ -410,6 +410,12 @@ def _is_low_information(text: str) -> bool:
         return True
     words = re.findall(r"[a-zɛɔã]+", text.lower())
     return len(words) == 1 and len(words[0]) <= 2
+
+
+def menu_intent(message_text: str) -> str | None:
+    """Return the intent for a numbered menu reply, or None."""
+    option = _menu_option((message_text or "").strip().lower())
+    return option["intent"] if option else None
 
 
 def select_reply(

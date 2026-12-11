@@ -52,11 +52,16 @@ def _local_stt_available() -> bool:
     return settings.LOCAL_STT_ENABLED and _faster_whisper_available()
 
 
+def _krio_local_ref() -> str:
+    """Local Krio model reference: an on-disk path or a CT2 repo id."""
+    return settings.KRIO_STT_LOCAL_MODEL or settings.KRIO_STT_CT2_MODEL
+
+
 def _krio_stt_source() -> str:
     """Return where the Krio model runs: 'local', 'huggingface', or ''."""
     if not settings.KRIO_STT_ENABLED:
         return ""
-    if settings.KRIO_STT_LOCAL_MODEL:
+    if _krio_local_ref():
         return "local" if _faster_whisper_available() else ""
     if settings.HUGGINGFACE_API_KEY:
         return "huggingface"
@@ -105,6 +110,8 @@ def diagnostics() -> dict:
         "krio_stt_source": _krio_stt_source(),
         "krio_stt_model": settings.KRIO_STT_MODEL,
         "krio_stt_local_model": settings.KRIO_STT_LOCAL_MODEL,
+        "krio_stt_ct2_model": settings.KRIO_STT_CT2_MODEL,
+        "krio_stt_local_ref": _krio_local_ref(),
         "hf_key_configured": bool(settings.HUGGINGFACE_API_KEY),
         "whisper_model": settings.WHISPER_MODEL,
         "whisper_device": settings.WHISPER_DEVICE,
@@ -126,6 +133,7 @@ def startup_summary() -> dict:
         "local_stt_available": _local_stt_available(),
         "krio_stt_available": _krio_stt_available(),
         "krio_stt_source": _krio_stt_source(),
+        "krio_stt_local_ref": _krio_local_ref(),
         "tts_providers": _tts_providers(),
         "voice_replies_enabled": settings.VOICE_REPLIES_ENABLED,
     }
@@ -203,7 +211,7 @@ def _get_krio_model():
             from faster_whisper import WhisperModel
 
             _krio_model = WhisperModel(
-                settings.KRIO_STT_LOCAL_MODEL,
+                _krio_local_ref(),
                 device=settings.WHISPER_DEVICE,
                 compute_type=settings.WHISPER_COMPUTE_TYPE,
             )
@@ -283,7 +291,7 @@ def _transcribe_krio_local(audio_bytes: bytes, filename: str) -> str | None:
 def _transcribe_krio(
     audio_bytes: bytes, filename: str, content_type: str
 ) -> str | None:
-    if settings.KRIO_STT_LOCAL_MODEL:
+    if _krio_local_ref():
         return _transcribe_krio_local(audio_bytes, filename)
     if not settings.HUGGINGFACE_API_KEY:
         return None

@@ -62,7 +62,7 @@ def _process_audio(from_number: str, media_id: str, message_id: str) -> None:
 
 def _answer_and_persist(
     from_number: str, message_text: str, input_type: str = "text"
-) -> str | None:
+) -> tuple[str, str] | None:
     if support_service.bot_is_paused(from_number):
         # A staff member owns this chat; store the message so it shows up in
         # the Support Inbox and stay silent.
@@ -71,14 +71,14 @@ def _answer_and_persist(
         return None
 
     reply, intent_type, routing = chat_store.quick_reply(from_number, message_text)
-    reply = reply_format.format_reply(reply)
+    reply = reply_format.format_for_routing(reply, routing)
     whatsapp_service.send_message(from_number, reply)
     chat_store.record_exchange(
         from_number, message_text, reply, intent_type, routing, input_type=input_type
     )
     if intent_type in support_service.SUPPORT_INTENTS:
         support_service.open_support_ticket(from_number, message_text)
-    return reply
+    return reply, routing
 
 
 def process_message(from_number: str, message_text: str) -> None:
@@ -135,15 +135,21 @@ def process_audio_message(from_number: str, media_id: str) -> None:
     logger.info("Transcribed voice note from=%s text=%r", from_number, transcript)
 
     try:
-        reply = _answer_and_persist(from_number, transcript, input_type="audio")
+        answer = _answer_and_persist(from_number, transcript, input_type="audio")
     except Exception:
         logger.exception("Failed to answer voice note from %s", from_number)
         return
 
-    if not reply:
+    if not answer:
         return
 
+    reply, routing = answer
+
     if not settings.VOICE_REPLIES_ENABLED:
+        return
+
+    # A timetable is text-shaped (tables and line breaks); TTS reads it badly.
+    if routing in reply_format.SCHEDULE_ROUTINGS or len(reply) > 800:
         return
 
     audio_reply = voice_service.synthesize(reply)

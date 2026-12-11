@@ -11,6 +11,10 @@ from __future__ import annotations
 import re
 
 MAX_REPLY_CHARS = 1600
+# Timetables need room for every row; stay under WhatsApp's 4096-char text cap
+# and never split a row.
+SCHEDULE_MAX_REPLY_CHARS = 4000
+SCHEDULE_ROUTINGS = frozenset({"exam", "timetable"})
 
 MENU_OPTIONS = (
     "1. Fees",
@@ -41,23 +45,37 @@ def _normalise_markup(text: str) -> str:
     return text.replace("**", "*")
 
 
-def _cap(text: str) -> str:
-    if len(text) <= MAX_REPLY_CHARS:
+def _cap(
+    text: str, max_chars: int = MAX_REPLY_CHARS, line_safe: bool = False
+) -> str:
+    if len(text) <= max_chars:
         return text
 
-    cut = text[:MAX_REPLY_CHARS]
+    cut = text[:max_chars]
+    if line_safe:
+        newline = cut.rfind("\n")
+        if newline >= max_chars // 2:
+            return (
+                cut[:newline].rstrip()
+                + "\n\n… (truncated — reply with your programme or student ID "
+                "for the rest.)"
+            )
     boundary = max(
         cut.rfind(". "),
         cut.rfind(".\n"),
         cut.rfind("!\n"),
         cut.rfind("?\n"),
     )
-    if boundary >= MAX_REPLY_CHARS // 2:
+    if boundary >= max_chars // 2:
         return cut[: boundary + 1].rstrip()
     return cut.rstrip() + "…"
 
 
-def format_reply(text: str | None) -> str:
+def format_reply(
+    text: str | None,
+    max_chars: int = MAX_REPLY_CHARS,
+    line_safe: bool = False,
+) -> str:
     """Normalise spacing/markup so the reply is tidy and readable in WhatsApp."""
     if not text:
         return ""
@@ -74,4 +92,13 @@ def format_reply(text: str | None) -> str:
         if blank_run <= 1:
             lines.append("")
 
-    return _cap("\n".join(lines).strip())
+    return _cap("\n".join(lines).strip(), max_chars=max_chars, line_safe=line_safe)
+
+
+def format_for_routing(text: str | None, routing: str | None) -> str:
+    """Format with a larger, row-safe cap for timetable/exam replies."""
+    if routing in SCHEDULE_ROUTINGS:
+        return format_reply(
+            text, max_chars=SCHEDULE_MAX_REPLY_CHARS, line_safe=True
+        )
+    return format_reply(text)

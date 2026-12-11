@@ -95,3 +95,34 @@ def test_system_prompt_forbids_extra_sentences_on_missing_info():
 
     assert "do not add any other sentence" in prompt
     assert "Reply a number:" in prompt
+
+
+def test_answer_without_context_uses_general_prompt(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    ok = _FakeResponse(200, {"choices": [{"message": {"content": "Four."}}]})
+    fake = _FakeClient([ok])
+    monkeypatch.setattr(llm_service.httpx, "Client", lambda timeout: fake)
+
+    assert llm_service.answer("What is 2+2?") == "Four."
+    sent = fake.payloads[0]["messages"][0]["content"]
+    assert sent == llm_service.GENERAL_SYSTEM_PROMPT
+
+
+def test_answer_with_context_keeps_the_grounded_prompt(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    ok = _FakeResponse(200, {"choices": [{"message": {"content": "NLE 250."}}]})
+    fake = _FakeClient([ok])
+    monkeypatch.setattr(llm_service.httpx, "Client", lambda timeout: fake)
+
+    llm_service.answer("Aw much di fees?", context="Application fee: NLE 250")
+    sent = fake.payloads[0]["messages"][0]["content"]
+    assert sent == llm_service.SYSTEM_PROMPT
+
+
+def test_general_prompt_never_invents_university_facts():
+    prompt = llm_service.GENERAL_SYSTEM_PROMPT
+
+    assert "never invent" in prompt
+    assert "NLE 250" not in prompt
+    assert "1. Fees" in prompt
+    assert "steer the student back" in prompt

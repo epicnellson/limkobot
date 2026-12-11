@@ -46,6 +46,37 @@ def test_format_reply_empty_and_none():
     assert reply_format.format_reply("") == ""
 
 
+def test_format_for_routing_uses_default_cap_for_chat():
+    text = ("Sentence. " * 300).strip()
+    clean = reply_format.format_for_routing(text, "rag")
+
+    assert len(clean) <= reply_format.MAX_REPLY_CHARS
+    assert clean.endswith(".")
+
+
+def test_format_for_routing_gives_schedules_a_larger_cap():
+    rows = [f"ROW {index:03d} " + ("x" * 20) for index in range(80)]
+    text = "*Exam timetable*\n\n" + "\n".join(rows)
+
+    clean = reply_format.format_for_routing(text, "exam")
+
+    assert len(clean) <= reply_format.SCHEDULE_MAX_REPLY_CHARS
+    for row in rows:
+        assert row in clean
+
+
+def test_schedule_cap_cuts_on_a_line_boundary():
+    rows = [f"ROW {index:03d} " + ("x" * 40) for index in range(120)]
+    text = "\n".join(rows)
+
+    clean = reply_format.format_for_routing(text, "timetable")
+
+    assert "truncated" in clean
+    body = clean.split("\n\n…")[0]
+    for line in body.splitlines():
+        assert line in rows
+
+
 def test_structured_answers_have_header_blank_line(monkeypatch):
     text = "- Diploma in Information Technology\n- BSc (Hons) Software Engineering"
     monkeypatch.setattr(
