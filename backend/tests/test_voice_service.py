@@ -1,3 +1,4 @@
+import sys
 from types import SimpleNamespace
 
 from app.config import settings
@@ -248,6 +249,48 @@ def test_krio_disabled_skips_provider(monkeypatch):
 
     assert "krio" not in voice_service._stt_providers()
     assert voice_service._krio_stt_available() is False
+
+
+def _install_fake_faster_whisper(monkeypatch):
+    loads = []
+
+    class FakeWhisperModel:
+        def __init__(self, name, device=None, compute_type=None):
+            loads.append(name)
+
+    module = SimpleNamespace(WhisperModel=FakeWhisperModel)
+    monkeypatch.setitem(sys.modules, "faster_whisper", module)
+    return loads
+
+
+def test_loading_krio_releases_english_model(monkeypatch):
+    loads = _install_fake_faster_whisper(monkeypatch)
+    monkeypatch.setattr(voice_service, "_whisper_model", None)
+    monkeypatch.setattr(voice_service, "_krio_model", None)
+    _krio_settings(monkeypatch, ct2_model="epicnellson/krio-ct2")
+
+    voice_service._get_whisper_model()
+    assert loads == ["tiny"]
+
+    voice_service._get_krio_model()
+
+    assert loads == ["tiny", "epicnellson/krio-ct2"]
+    assert voice_service._whisper_model is None
+    assert voice_service._krio_model is not None
+
+
+def test_loading_english_releases_krio_model(monkeypatch):
+    loads = _install_fake_faster_whisper(monkeypatch)
+    monkeypatch.setattr(voice_service, "_whisper_model", None)
+    monkeypatch.setattr(voice_service, "_krio_model", None)
+    _krio_settings(monkeypatch, ct2_model="epicnellson/krio-ct2")
+
+    voice_service._get_krio_model()
+    voice_service._get_whisper_model()
+
+    assert loads == ["epicnellson/krio-ct2", "tiny"]
+    assert voice_service._krio_model is None
+    assert voice_service._whisper_model is not None
 
 
 def test_krio_model_load_failure_is_not_retried(monkeypatch):
