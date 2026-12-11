@@ -1,0 +1,35 @@
+name: Build Krio CTranslate2 int8
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/ct2-krio.yml
+      - tools/build_ct2_krio.py
+
+concurrency:
+  group: ct2-krio
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "transformers>=4.46,<5" "ctranslate2==4.9.1" "faster-whisper==1.2.1" safetensors huggingface_hub
+
+      - name: Convert and upload
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python tools/build_ct2_krio.py
