@@ -61,9 +61,9 @@ def test_menu_help():
     assert payload["bot_message"]["intent_type"] == "help"
 
 
-def test_menu_non_digit_falls_through_to_rag():
+def test_menu_digits_outside_menu_get_guidance():
     payload = _ask("12")
-    assert payload["routing"] == "rag"
+    assert payload["routing"] == "fallback"
     assert payload["bot_message"]["intent_type"] is None
 
 

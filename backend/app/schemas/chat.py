@@ -31,4 +31,17 @@ class ChatReply(BaseModel):
     user_message: ChatMessage
     bot_message: ChatMessage
     sources: list[Source]
-    routing: Literal["rule", "rag", "menu"]
+    routing: Literal[
+        "rule",
+        "rag",
+        "menu",
+        "llm",
+        "followup",
+        "fallback",
+        "welcome",
+        "onboarding",
+        "personal",
+        "structured",
+        "class",
+        "timetable",
+    ]

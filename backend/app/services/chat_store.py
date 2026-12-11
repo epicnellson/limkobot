@@ -128,19 +128,39 @@ def _last_intent(db: Session, phone_number: str) -> str | None:
     return row[0] if row is not None else None
 
 
-def _personal_reply(db: Session, student, message_text: str):
-    """Name/programme recall, then timetable, then class/semester lists."""
+def _personal_reply(
+    db: Session, student, message_text: str
+) -> tuple[str, str, str] | None:
+    """Name/programme recall, then timetable, then class/semester lists.
+
+    Always returns a ``(reply, intent, routing)`` triple (or None) so callers
+    never have to guess whether a plain string or a tuple came back. Returning
+    a bare string here used to be wrapped again by the call sites, which leaked
+    ``("You are in ...", "class_lookup", "class")`` to students as literal text.
+    """
     low = " ".join((message_text or "").lower().split())
     full_name = (getattr(student, "full_name", None) or "").strip()
-    if (
-        full_name
-        and not full_name.lower().startswith("whatsapp ")
-        and any(phrase in low for phrase in _NAME_QUESTIONS)
-    ):
-        return f"Your name is {full_name}.\n\n" + reply_engine.MENU_HINT
+    if any(phrase in low for phrase in _NAME_QUESTIONS):
+        if full_name and not full_name.lower().startswith("whatsapp "):
+            return (
+                f"Your name is {full_name}.\n\n" + reply_engine.MENU_HINT,
+                "personal",
+                "personal",
+            )
+        student.onboarding_state = onboarding.AWAITING_NAME
+        return (
+            "I don't have your name saved yet. Tell me your name (for example, "
+            "Moses Bangura) and I'll remember it, or reply SKIP.",
+            "personal",
+            "personal",
+        )
     programme = (getattr(student, "programme", None) or "").strip()
     if programme and any(phrase in low for phrase in _PROGRAMME_QUESTIONS):
-        return f"You are studying {programme}.\n\n" + reply_engine.MENU_HINT
+        return (
+            f"You are studying {programme}.\n\n" + reply_engine.MENU_HINT,
+            "personal",
+            "personal",
+        )
 
     if timetable_lookup.is_timetable_question(message_text):
         reply = timetable_lookup.answer(db, student, message_text)
@@ -220,8 +240,7 @@ def _database_quick_reply(
         _capture_programme(student, message_text)
         reply = onboarding.step(student, message_text)
         if reply is None:
-            text = _personal_reply(db, student, message_text)
-            reply = (text, "personal", "personal") if text is not None else None
+            reply = _personal_reply(db, student, message_text)
         if reply is None:
             reply = _structured_reply(db, student, message_text)
         last_intent = None if reply is not None else _last_intent(db, phone_number)
@@ -354,8 +373,7 @@ def _answer_in_db(
         last_intent = _last_intent(db, phone_number)
         reply = onboarding.step(student, message_text)
         if reply is None:
-            text = _personal_reply(db, student, message_text)
-            reply = (text, "personal", "personal") if text is not None else None
+            reply = _personal_reply(db, student, message_text)
         if reply is None:
             reply = _structured_reply(db, student, message_text)
         if reply is None:

@@ -145,6 +145,7 @@ FLAG_SEVERITY = "high"
 MENU_TRIGGERS = ("menu", "start", "main menu", "options", "0")
 
 _MENU_DIGIT = re.compile(r"^([0-5])[.)\]:]$")
+_MENU_OUT_OF_RANGE = re.compile(r"^([6-9])[.)\]:]?$")
 
 MENU = {
     "1": {
@@ -376,6 +377,20 @@ def _menu_option(text: str) -> dict | None:
     return None
 
 
+def _is_low_information(text: str) -> bool:
+    """True for symbols, lone letters/digits or very short junk.
+
+    Such messages carry no question, so calling the LLM only costs time and
+    produces inconsistent wording (the model paraphrases the menu each time).
+    Answer them deterministically instead.
+    """
+    letters = re.findall(r"[a-zɛɔã]", text.lower())
+    if len(letters) < 2:
+        return True
+    words = re.findall(r"[a-zɛɔã]+", text.lower())
+    return len(words) == 1 and len(words[0]) <= 2
+
+
 def select_reply(
     message_text: str, last_intent: str | None = None, student=None
 ) -> tuple[str, str | None, str]:
@@ -403,6 +418,14 @@ def select_reply(
 
     if text in MENU_TRIGGERS:
         return WELCOME_TEXT, "menu", "menu"
+
+    if _MENU_OUT_OF_RANGE.match(text):
+        return (
+            "Please reply a number from 1 to 5 to choose a topic, or type your "
+            "question.\n\n" + MENU_HINT,
+            None,
+            "menu",
+        )
 
     if last_intent:
         if _is_affirmative(text):
@@ -435,6 +458,9 @@ def select_reply(
                     "rule",
                 )
             return rule.get("reply") or FALLBACK_TEXT, name, "rule"
+
+    if _is_low_information(text):
+        return FALLBACK_TEXT, None, "fallback"
 
     rag_reply = _rag(message_text, student)
     if rag_reply:

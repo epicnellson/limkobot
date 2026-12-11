@@ -1,6 +1,6 @@
 import pytest
 
-from app.services import chat_store, reply_engine, stub_data
+from app.services import chat_store, onboarding, reply_engine, stub_data
 
 
 @pytest.fixture(autouse=True)
@@ -68,3 +68,74 @@ def test_quick_reply_without_database_continues_topic(monkeypatch):
     assert routing == "followup"
     assert intent == "fees"
     assert "still learning" in reply
+
+
+class _SilentSession:
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
+    def close(self):
+        pass
+
+
+class _Student:
+    full_name = None
+    programme = None
+    id_number = None
+    onboarding_state = onboarding.COMPLETE
+
+
+def test_personal_reply_name_returns_triple():
+    student = _Student()
+    student.full_name = "Alice Banda"
+
+    reply = chat_store._personal_reply(None, student, "what is my name")
+
+    assert reply is not None
+    assert reply[0].startswith("Your name is Alice Banda.")
+    assert reply[1:] == ("personal", "personal")
+
+
+def test_personal_reply_unknown_name_asks_and_starts_capture():
+    student = _Student()
+
+    reply = chat_store._personal_reply(None, student, "what is my name")
+
+    assert reply is not None
+    assert "don't have your name saved" in reply[0]
+    assert student.onboarding_state == onboarding.AWAITING_NAME
+
+
+def test_personal_reply_timetable_is_returned_unchanged(monkeypatch):
+    monkeypatch.setattr(
+        chat_store.timetable_lookup, "is_timetable_question", lambda _text: True
+    )
+    monkeypatch.setattr(
+        chat_store.timetable_lookup,
+        "answer",
+        lambda _db, _student, _text: ("Timetable text", "timetable", "timetable"),
+    )
+
+    reply = chat_store._personal_reply(None, _Student(), "when are my classes")
+
+    assert reply == ("Timetable text", "timetable", "timetable")
+
+
+def test_database_quick_reply_returns_flat_triple_for_class(monkeypatch):
+    """Regression: the class reply was being wrapped twice and sent as text."""
+    monkeypatch.setattr(chat_store, "SessionLocal", lambda: _SilentSession())
+    monkeypatch.setattr(
+        chat_store,
+        "_get_or_create_student",
+        lambda _db, _phone: (_Student(), False),
+    )
+
+    reply, last_intent = chat_store._database_quick_reply(
+        "155501234567", "what class am i"
+    )
+
+    assert last_intent is None
+    assert reply == (onboarding.NEED_ID, "class_lookup", "class")

@@ -148,6 +148,29 @@ def test_unrelated_short_message_is_not_fuzzy_matched():
     assert routing == "rag"
 
 
+def test_out_of_range_menu_number_gets_guidance():
+    reply, intent, routing = reply_engine.select_reply("6")
+
+    assert routing == "menu"
+    assert intent is None
+    assert "1 to 5" in reply
+
+
+def test_low_information_message_skips_llm(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        reply_engine, "llm_answer", lambda text: calls.append(text) or "LLM reply"
+    )
+
+    for junk in ("A", "@", "90500)))))"):
+        reply, intent, routing = reply_engine.select_reply(junk)
+        assert reply == reply_engine.FALLBACK_TEXT
+        assert intent is None
+        assert routing == "fallback"
+
+    assert calls == []
+
+
 def test_llm_fallback_used_when_available(monkeypatch):
     monkeypatch.setattr(reply_engine, "llm_answer", lambda _text: "Krio answer")
 

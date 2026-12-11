@@ -88,3 +88,10 @@ def test_system_prompt_is_grounded_and_has_no_wrong_fee():
     assert "ONLY the facts in the Context" in prompt
     assert "Never add, rename or guess a programme" in prompt
     assert "list at most five" not in prompt
+
+
+def test_system_prompt_forbids_extra_sentences_on_missing_info():
+    prompt = llm_service.SYSTEM_PROMPT
+
+    assert "do not add any other sentence" in prompt
+    assert "Reply a number:" in prompt
