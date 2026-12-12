@@ -31,6 +31,19 @@ STATEMENT_TIMEOUT_MS = 2000
 CANDIDATE_LIMIT = 60
 VECTOR_CANDIDATE_LIMIT = 200
 
+# Attendance sheets and class lists hold student names, IDs and registration
+# numbers. Their documents stay available to the structured lookups, but their
+# chunks must never be retrieved into an LLM prompt.
+_STUDENT_RECORD_FILTER = """
+        AND NOT (
+            d.title ILIKE '%class%list%'
+            OR d.title ILIKE '%update%list%'
+            OR d.title ILIKE '%student%list%'
+            OR d.title ILIKE '%nominal%roll%'
+            OR d.title ILIKE '%attendance%list%'
+        )
+"""
+
 # Small static synonym map for common English/Krio admissions vocabulary.
 SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
     ("fee", "fees", "tuition", "payment", "pay", "cost", "charge", "kɔst", "kost"),
@@ -145,6 +158,129 @@ def combine_score(
     except (TypeError, ValueError):
         return 0.0
     return round(min(1.0, 0.45 * fts + 0.55 * fuzzy), 6)
+
+
+# Topic words that should favour a specific document category. This breaks
+# ties between a topical page and a broad notice that merely repeats the words
+# ("school fee for diploma in IT" should prefer Fees over Admissions).
+_CATEGORY_TERMS: tuple[tuple[str, frozenset[str]], ...] = (
+    (
+        "Fees",
+        frozenset(
+            {
+                "fee",
+                "fees",
+                "tuition",
+                "payment",
+                "pay",
+                "cost",
+                "costs",
+                "charge",
+                "charges",
+                "kost",
+                "k\u0254st",
+            }
+        ),
+    ),
+    (
+        "Programmes",
+        frozenset(
+            {
+                "programme",
+                "programmes",
+                "program",
+                "programs",
+                "course",
+                "courses",
+                "degree",
+                "degrees",
+                "diploma",
+                "diplomas",
+                "certificate",
+                "certificates",
+            }
+        ),
+    ),
+    (
+        "Admissions",
+        frozenset(
+            {
+                "admission",
+                "admissions",
+                "apply",
+                "application",
+                "applications",
+                "entry",
+                "requirement",
+                "requirements",
+                "credit",
+                "credits",
+            }
+        ),
+    ),
+    (
+        "Student Portal",
+        frozenset(
+            {
+                "portal",
+                "activate",
+                "activation",
+                "login",
+                "register",
+                "registration",
+                "enrol",
+                "enroll",
+                "enrolment",
+                "enrollment",
+            }
+        ),
+    ),
+    (
+        "University",
+        frozenset(
+            {
+                "campus",
+                "location",
+                "located",
+                "address",
+                "contact",
+                "phone",
+                "email",
+                "about",
+                "university",
+            }
+        ),
+    ),
+    (
+        "Academics",
+        frozenset(
+            {
+                "exam",
+                "exams",
+                "examination",
+                "examinations",
+                "timetable",
+                "timetables",
+                "schedule",
+            }
+        ),
+    ),
+)
+
+_CATEGORY_BOOST = 0.08
+
+
+def category_boosts(query: str) -> dict[str, float]:
+    """Return additive ranking boosts for the query's strongest topic."""
+    words = set(re.findall(r"[a-z0-9\u0254]+", (query or "").lower()))
+    for category, terms in _CATEGORY_TERMS:
+        if words & terms:
+            return {category: _CATEGORY_BOOST}
+    return {}
+
+
+def _rank_score(query: str, chunk: RetrievedChunk, boosts: dict[str, float]) -> float:
+    return chunk.score + boosts.get(str(chunk.category or ""), 0.0)
 
 
 def _cache_get(key: tuple, ttl: int) -> list[RetrievedChunk] | None:
@@ -265,6 +401,7 @@ def _keyword_search(
         + """
               )
         """
+        + _STUDENT_RECORD_FILTER
         + document_clause
         + """
         ORDER BY """
@@ -309,7 +446,14 @@ def _keyword_search(
             )
         )
 
-    chunks.sort(key=lambda chunk: (-chunk.score, str(chunk.chunk_id)))
+    boosts = category_boosts(query)
+    chunks.sort(
+        key=lambda chunk: (
+            -_rank_score(query, chunk, boosts),
+            -chunk.score,
+            str(chunk.chunk_id),
+        )
+    )
     return chunks[:top_k]
 
 
@@ -335,6 +479,9 @@ def _vector_search(db, *, query: str, top_k: int) -> list[RetrievedChunk]:
                 FROM chunks c
                 JOIN documents d ON d.id = c.document_id
                 WHERE c.embedding_vec IS NOT NULL
+                """
+                + _STUDENT_RECORD_FILTER
+                + """
                 LIMIT :candidate_limit
                 """
             ),
@@ -413,7 +560,14 @@ def search(
             if existing is None or chunk.score > existing.score:
                 by_id[key] = chunk
         merged = list(by_id.values())
-        merged.sort(key=lambda chunk: (-chunk.score, str(chunk.chunk_id)))
+        boosts = category_boosts(normalized)
+        merged.sort(
+            key=lambda chunk: (
+                -_rank_score(normalized, chunk, boosts),
+                -chunk.score,
+                str(chunk.chunk_id),
+            )
+        )
         chunks = merged[:top_k]
 
     _cache_set(cache_key, chunks)

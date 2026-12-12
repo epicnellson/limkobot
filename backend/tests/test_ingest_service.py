@@ -82,6 +82,28 @@ def test_rechunk_empty_content_creates_no_chunks():
     assert document.chunked is True
 
 
+def test_rechunk_skips_student_records():
+    db = _FakeDB()
+    document = SimpleNamespace(
+        id=uuid4(),
+        title="Sem 1_Class_List",
+        category="Academics",
+        content=(
+            "ATTENDANCE LIST\n"
+            "NO. ID NUMBER FULL NAME GENDER CODE DATE SIGNATURE\n"
+            "1 905005840 Victoria Sally Sesay Female REG-877693"
+        ),
+        chunked=True,
+    )
+
+    count = ingest_service.rechunk_document(db, document)
+
+    assert count == 0
+    assert document.chunked is False
+    assert db.added == []
+    assert db.executed == []
+
+
 def test_ingest_pdf_bytes_creates_chunked_document(monkeypatch):
     monkeypatch.setattr(
         ingest_service, "extract_pdf_text", lambda data: "Extracted fee text. " * 20

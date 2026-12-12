@@ -33,11 +33,11 @@ FALLBACK_TEXT = (
     + "\n\nA staff member will follow up on anything else."
 )
 
-MAX_CONTEXT_CHARS = 3200
+MAX_CONTEXT_CHARS = 4800
 MAX_SOURCE_CHARS = 800
 # Retrieve enough chunks to surface whole programme/fee lists even when the
 # deployment's RAG_TOP_K env var is set lower.
-MIN_TOP_K = 6
+MIN_TOP_K = 8
 
 # Retrieval threads abandoned by a timeout keep their database session until
 # they finish, so cap how many can exist at once. Excess requests degrade to the

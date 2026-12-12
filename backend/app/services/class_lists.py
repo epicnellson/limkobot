@@ -224,6 +224,37 @@ def looks_like_class_list(text: str | None, hint: str = "") -> bool:
     return any(marker in sample for marker in _CLASS_LIST_HINTS)
 
 
+def is_student_record(text: str | None, *, title: str = "") -> bool:
+    """Return True for uploads that contain named student records.
+
+    Exam timetables and lecture timetables are not student records. The
+    attendance sheets and class lists are, and they must never be indexed for
+    retrieval because chunks can be sent to the answer model.
+    """
+    sample = f"{title}\n{(text or '')[:12000]}".lower()
+    title_lower = (title or "").lower()
+    if any(
+        marker in title_lower
+        for marker in (
+            "class list",
+            "class_list",
+            "class-list",
+            "nominal roll",
+            "attendance list",
+        )
+    ):
+        return True
+    if "nominal roll" in sample:
+        return True
+    if "attendance list" in sample and (
+        "id number" in sample or "full name" in sample
+    ):
+        return True
+    if "class list" in sample or "class_list" in sample or "class-list" in sample:
+        return "id number" in sample or "full name" in sample or "student id" in sample
+    return False
+
+
 def _with_header(text: str, metadata: DetectedMetadata) -> str:
     lines = ["[Auto-detected metadata]"]
     if metadata.semesters:

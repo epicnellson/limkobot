@@ -39,6 +39,22 @@ def test_combine_score_is_bounded():
     assert retrieval.combine_score("bad", None) == 0.0
 
 
+def test_category_boosts_prefers_fees_over_programmes():
+    boosts = retrieval.category_boosts("school fee for diploma in information technology")
+
+    assert boosts == {"Fees": retrieval._CATEGORY_BOOST}
+
+
+def test_category_boosts_detects_programmes():
+    assert retrieval.category_boosts("which diploma programmes do you offer") == {
+        "Programmes": retrieval._CATEGORY_BOOST
+    }
+
+
+def test_category_boosts_empty_for_general_question():
+    assert retrieval.category_boosts("what is the weather today") == {}
+
+
 def test_search_without_database_returns_empty():
     retrieval.clear_cache()
 

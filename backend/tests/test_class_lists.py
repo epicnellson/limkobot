@@ -90,3 +90,29 @@ def test_enrich_leaves_ordinary_document_unchanged():
 
     assert applied is False
     assert enriched == body
+
+
+def test_is_student_record_detects_attendance_sheet():
+    body = (
+        "ATTENDANCE LIST\n"
+        "NO. ID NUMBER FULL NAME GENDER CODE DATE SIGNATURE\n"
+        "1 905005840 Victoria Sally Sesay Female REG-877693"
+    )
+
+    assert class_lists.is_student_record(body, title="BABJ-SEM-1 UPDATED LIST")
+
+
+def test_is_student_record_detects_class_list_title():
+    assert class_lists.is_student_record(
+        "1 John Doe 12345\n2 Amina Kamara 12346", title="Semester 3 Class List"
+    )
+
+
+def test_is_student_record_ignores_exam_timetable():
+    body = (
+        "DRAFT TIMETABLE - 1ST SESSION- 5&7\n"
+        "DATE: MODULE CODE: TITLE OF EXAMINATION:\n"
+        "Important Rules - All Students should take note of the following:"
+    )
+
+    assert not class_lists.is_student_record(body, title="DRAFT TIMETABLE")
