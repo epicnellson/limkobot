@@ -90,6 +90,93 @@ def _rss_mb() -> int | None:
         return None
 
 
+class KrioModelInsufficientMemory(Exception):
+    """The local Krio model cannot fit the container's memory limit."""
+
+
+def _cgroup_memory_limit_mb() -> int | None:
+    """Container memory ceiling in MiB from cgroup v2 or v1, or None.
+
+    PaaS workers (Render included) cap memory through a cgroup, so this is the
+    number the OOM killer enforces rather than the host's total RAM.
+    """
+    candidates = (
+        "/sys/fs/cgroup/memory.max",
+        "/sys/fs/cgroup/memory/memory.limit_in_bytes",
+    )
+    for path in candidates:
+        try:
+            with open(path, "r", encoding="ascii") as handle:
+                raw = handle.read().strip()
+        except OSError:
+            continue
+        if not raw or raw == "max":
+            continue
+        try:
+            value = int(raw)
+        except ValueError:
+            continue
+        # v1 reports a huge sentinel when unlimited; treat that as "no limit".
+        if value <= 0 or value >= (1 << 40):
+            continue
+        return value // (1024 * 1024)
+    return None
+
+
+_krio_model_size_cache: dict[str, int | None] = {}
+
+
+def _krio_model_size_mb(ref: str) -> int | None:
+    """On-disk size of a local model path or HF repo's files, in MiB."""
+    if ref in _krio_model_size_cache:
+        return _krio_model_size_cache[ref]
+
+    size: int | None = None
+    if os.path.exists(ref):
+        try:
+            if os.path.isdir(ref):
+                total = 0
+                for root, _dirs, files in os.walk(ref):
+                    for name in files:
+                        total += os.path.getsize(os.path.join(root, name))
+                size = total
+            else:
+                size = os.path.getsize(ref)
+        except OSError:
+            size = None
+    else:
+        try:
+            from huggingface_hub import HfApi
+
+            info = HfApi().model_info(ref, files_metadata=True)
+            total = 0
+            for sibling in info.siblings or []:
+                if getattr(sibling, "size", None):
+                    total += sibling.size
+            size = total or None
+        except Exception:  # noqa: BLE001 - size probe is best-effort
+            size = None
+
+    result = None if size is None else size // (1024 * 1024)
+    _krio_model_size_cache[ref] = result
+    return result
+
+
+def _local_krio_fits(ref: str) -> bool:
+    """Whether the local Krio model can load without exceeding the memory cap."""
+    if not settings.KRIO_STT_MEMORY_GUARD:
+        return True
+    limit_mb = _cgroup_memory_limit_mb()
+    if limit_mb is None:
+        return True
+    size_mb = _krio_model_size_mb(ref)
+    if size_mb is None:
+        # Unknown size: do not block the configured model on a failed probe.
+        return True
+    available_mb = limit_mb - (_rss_mb() or 0)
+    return size_mb + settings.KRIO_STT_MEMORY_HEADROOM_MB <= available_mb
+
+
 def _faster_whisper_available() -> bool:
     try:
         import faster_whisper  # noqa: F401
@@ -171,6 +258,12 @@ def diagnostics() -> dict:
         "process_started_at": _started_at.isoformat(),
         "rss_mb": _rss_mb(),
         "krio_stt_cpu_threads": settings.KRIO_STT_CPU_THREADS,
+        "krio_stt_memory_guard": settings.KRIO_STT_MEMORY_GUARD,
+        "krio_stt_memory_headroom_mb": settings.KRIO_STT_MEMORY_HEADROOM_MB,
+        "cgroup_memory_limit_mb": _cgroup_memory_limit_mb(),
+        "krio_stt_local_fits": (
+            _local_krio_fits(_krio_local_ref()) if _krio_local_ref() else None
+        ),
         "hf_key_configured": bool(settings.HUGGINGFACE_API_KEY),
         "whisper_model": settings.WHISPER_MODEL,
         "whisper_device": settings.WHISPER_DEVICE,
@@ -281,11 +374,18 @@ def _get_krio_model():
         return _krio_model
     with _krio_model_lock:
         if _krio_model is None:
+            ref = _krio_local_ref()
+            if ref and not _local_krio_fits(ref):
+                raise KrioModelInsufficientMemory(
+                    f"{ref} needs ~{_krio_model_size_mb(ref)} MB plus "
+                    f"{settings.KRIO_STT_MEMORY_HEADROOM_MB} MB headroom, over the "
+                    f"{_cgroup_memory_limit_mb()} MB cap; skipping local model"
+                )
             _release_model("whisper")
             from faster_whisper import WhisperModel
 
             _krio_model = WhisperModel(
-                _krio_local_ref(),
+                ref,
                 device=settings.WHISPER_DEVICE,
                 compute_type=settings.WHISPER_COMPUTE_TYPE,
                 cpu_threads=max(1, settings.KRIO_STT_CPU_THREADS),
@@ -369,6 +469,16 @@ def warm_krio() -> dict:
     rss_before = _rss_mb()
     try:
         model = _get_krio_model()
+    except KrioModelInsufficientMemory as exc:
+        _krio_warm_result = {
+            "ok": False,
+            "ref": ref,
+            "reason": "insufficient_memory",
+            "error": str(exc),
+            "rss_before_mb": rss_before,
+            "at": _now_iso(),
+        }
+        return _krio_warm_result
     except Exception as exc:  # noqa: BLE001 - report instead of raising
         _krio_model_failed = True
         _record_error("warm:krio", f"{type(exc).__name__}: {exc}")
@@ -416,6 +526,18 @@ def _transcribe_krio_local(audio_bytes: bytes, filename: str) -> str | None:
     started = time.monotonic()
     try:
         model = _get_krio_model()
+    except KrioModelInsufficientMemory as exc:
+        # Not latched: this is a sizing decision, not a broken model. Returning
+        # None lets the provider loop fall through to the cloud STT providers.
+        _record_error("transcribe:krio", f"memory_guard: {exc}")
+        _krio_last_result = {
+            "ok": False,
+            "stage": "memory_guard",
+            "error": str(exc),
+            "elapsed_ms": int((time.monotonic() - started) * 1000),
+            "at": _now_iso(),
+        }
+        return None
     except Exception as exc:  # noqa: BLE001 - voice is best-effort
         _krio_model_failed = True
         logger.exception("Krio Whisper model failed to load")

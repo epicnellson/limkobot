@@ -1,6 +1,8 @@
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 from app.config import settings
 from app.services import voice_service
 
@@ -134,14 +136,23 @@ def test_diagnostics_includes_local_stt_when_available(monkeypatch):
 
 
 def _krio_settings(
-    monkeypatch, *, hf_key="", local_model="", ct2_model="", first=True, enabled=True
+    monkeypatch,
+    *,
+    hf_key="",
+    local_model="",
+    ct2_model="",
+    first=True,
+    enabled=True,
+    memory_guard=False,
 ):
     monkeypatch.setattr(settings, "KRIO_STT_ENABLED", enabled)
     monkeypatch.setattr(settings, "KRIO_STT_LOCAL_MODEL", local_model)
     monkeypatch.setattr(settings, "KRIO_STT_CT2_MODEL", ct2_model)
     monkeypatch.setattr(settings, "KRIO_STT_FIRST", first)
     monkeypatch.setattr(settings, "HUGGINGFACE_API_KEY", hf_key)
+    monkeypatch.setattr(settings, "KRIO_STT_MEMORY_GUARD", memory_guard)
     voice_service._krio_model_failed = False
+    voice_service._krio_model_size_cache.clear()
 
 
 def test_krio_provider_requires_key_or_local_model(monkeypatch):
@@ -370,3 +381,74 @@ def test_diagnostics_reports_warm_and_boot_fields(monkeypatch):
     assert report["krio_last_transcribe"] is None
     assert report["krio_model_loaded"] is False
     assert report["process_started_at"]
+
+
+def _force_tight_memory(monkeypatch, *, limit_mb=512, size_mb=248, rss_mb=146):
+    monkeypatch.setattr(voice_service, "_cgroup_memory_limit_mb", lambda: limit_mb)
+    monkeypatch.setattr(voice_service, "_krio_model_size_mb", lambda ref: size_mb)
+    monkeypatch.setattr(voice_service, "_rss_mb", lambda: rss_mb)
+
+
+def test_local_krio_fits_true_when_limit_unknown(monkeypatch):
+    monkeypatch.setattr(voice_service, "_cgroup_memory_limit_mb", lambda: None)
+    monkeypatch.setattr(settings, "KRIO_STT_MEMORY_GUARD", True)
+
+    assert voice_service._local_krio_fits("epicnellson/krio-ct2") is True
+
+
+def test_local_krio_does_not_fit_oversized_model(monkeypatch):
+    monkeypatch.setattr(settings, "KRIO_STT_MEMORY_GUARD", True)
+    monkeypatch.setattr(settings, "KRIO_STT_MEMORY_HEADROOM_MB", 160)
+    _force_tight_memory(monkeypatch)
+
+    assert voice_service._local_krio_fits("epicnellson/krio-ct2") is False
+
+
+def test_memory_guard_skips_model_without_latching(monkeypatch):
+    _install_fake_faster_whisper(monkeypatch)
+    monkeypatch.setattr(voice_service, "_krio_model", None)
+    monkeypatch.setattr(settings, "KRIO_STT_MEMORY_HEADROOM_MB", 160)
+    _force_tight_memory(monkeypatch)
+    _krio_settings(monkeypatch, ct2_model="epicnellson/krio-ct2", memory_guard=True)
+
+    with pytest.raises(voice_service.KrioModelInsufficientMemory):
+        voice_service._get_krio_model()
+    assert voice_service._krio_model is None
+
+    assert voice_service._transcribe_krio_local(b"a", "voice.ogg") is None
+    assert voice_service._krio_model_failed is False
+    assert voice_service._krio_last_result["stage"] == "memory_guard"
+
+
+def test_krio_falls_through_to_groq_when_local_too_big(monkeypatch):
+    _install_fake_faster_whisper(monkeypatch)
+    monkeypatch.setattr(voice_service, "_krio_model", None)
+    monkeypatch.setattr(settings, "KRIO_STT_MEMORY_HEADROOM_MB", 160)
+    _force_tight_memory(monkeypatch)
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    _krio_settings(monkeypatch, ct2_model="epicnellson/krio-ct2", memory_guard=True)
+
+    def fake_transcribe(provider, *args, **kwargs):
+        return "groq krio transcript" if provider == "groq" else None
+
+    monkeypatch.setattr(voice_service, "_transcribe_with", fake_transcribe)
+
+    assert voice_service._stt_providers()[:2] == ["krio", "groq"]
+    assert voice_service.transcribe(b"fake-audio") == "groq krio transcript"
+    assert voice_service._krio_model_failed is False
+
+
+def test_warm_krio_reports_insufficient_memory(monkeypatch):
+    _install_fake_faster_whisper(monkeypatch)
+    monkeypatch.setattr(voice_service, "_krio_model", None)
+    monkeypatch.setattr(voice_service, "_krio_warm_result", None)
+    monkeypatch.setattr(settings, "KRIO_STT_MEMORY_HEADROOM_MB", 160)
+    _force_tight_memory(monkeypatch)
+    _krio_settings(monkeypatch, ct2_model="epicnellson/krio-ct2", memory_guard=True)
+
+    result = voice_service.warm_krio()
+
+    assert result["ok"] is False
+    assert result["reason"] == "insufficient_memory"
+    assert voice_service._krio_model_failed is False

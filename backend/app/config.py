@@ -76,6 +76,11 @@ class Settings:
     # CPU threads for the local Krio model. Keep low on a 512 MB host: fewer
     # threads means lower peak memory during load and decode.
     KRIO_STT_CPU_THREADS = int(os.getenv("KRIO_STT_CPU_THREADS", "1"))
+    # Refuse to load the local Krio model when the container's cgroup limit
+    # cannot hold it plus headroom, so a too-large model falls through to the
+    # cloud STT providers instead of OOM-killing the worker.
+    KRIO_STT_MEMORY_GUARD = os.getenv("KRIO_STT_MEMORY_GUARD", "true").lower() == "true"
+    KRIO_STT_MEMORY_HEADROOM_MB = int(os.getenv("KRIO_STT_MEMORY_HEADROOM_MB", "160"))
     HUGGINGFACE_API_KEY = os.getenv("HUGGINGFACE_API_KEY", "")
     HUGGINGFACE_STT_BASE_URL = os.getenv(
         "HUGGINGFACE_STT_BASE_URL", "https://router.huggingface.co/v1"
