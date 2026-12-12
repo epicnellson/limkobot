@@ -73,6 +73,9 @@ class Settings:
     KRIO_STT_CT2_MODEL = os.getenv("KRIO_STT_CT2_MODEL", "")
     KRIO_STT_FIRST = os.getenv("KRIO_STT_FIRST", "true").lower() == "true"
     KRIO_STT_PROMPT = os.getenv("KRIO_STT_PROMPT", "")
+    # CPU threads for the local Krio model. Keep low on a 512 MB host: fewer
+    # threads means lower peak memory during load and decode.
+    KRIO_STT_CPU_THREADS = int(os.getenv("KRIO_STT_CPU_THREADS", "1"))
     HUGGINGFACE_API_KEY = os.getenv("HUGGINGFACE_API_KEY", "")
     HUGGINGFACE_STT_BASE_URL = os.getenv(
         "HUGGINGFACE_STT_BASE_URL", "https://router.huggingface.co/v1"

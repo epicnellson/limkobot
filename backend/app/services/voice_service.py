@@ -68,6 +68,28 @@ def _record_error(kind: str, message: str) -> None:
     _last_errors[kind] = message[:400]
 
 
+def _rss_mb() -> int | None:
+    """Resident set size in MiB, or None when the platform cannot report it.
+
+    Exposed through diagnostics and the warm result so a memory-starved host
+    can be observed before/after the model load instead of inferred from a
+    silent restart.
+    """
+    try:
+        with open("/proc/self/status", "r", encoding="ascii") as handle:
+            for line in handle:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1]) // 1024
+    except OSError:
+        pass
+    try:
+        import resource  # type: ignore[import-not-found]
+
+        return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) // 1024
+    except Exception:  # noqa: BLE001 - telemetry is best-effort
+        return None
+
+
 def _faster_whisper_available() -> bool:
     try:
         import faster_whisper  # noqa: F401
@@ -147,6 +169,8 @@ def diagnostics() -> dict:
             dict(_krio_last_result) if _krio_last_result else None
         ),
         "process_started_at": _started_at.isoformat(),
+        "rss_mb": _rss_mb(),
+        "krio_stt_cpu_threads": settings.KRIO_STT_CPU_THREADS,
         "hf_key_configured": bool(settings.HUGGINGFACE_API_KEY),
         "whisper_model": settings.WHISPER_MODEL,
         "whisper_device": settings.WHISPER_DEVICE,
@@ -264,6 +288,8 @@ def _get_krio_model():
                 _krio_local_ref(),
                 device=settings.WHISPER_DEVICE,
                 compute_type=settings.WHISPER_COMPUTE_TYPE,
+                cpu_threads=max(1, settings.KRIO_STT_CPU_THREADS),
+                num_workers=1,
             )
     return _krio_model
 
@@ -340,6 +366,7 @@ def warm_krio() -> dict:
         return result
 
     started = time.monotonic()
+    rss_before = _rss_mb()
     try:
         model = _get_krio_model()
     except Exception as exc:  # noqa: BLE001 - report instead of raising
@@ -351,11 +378,14 @@ def warm_krio() -> dict:
             "stage": "load",
             "error": f"{type(exc).__name__}: {exc}",
             "elapsed_ms": int((time.monotonic() - started) * 1000),
+            "rss_before_mb": rss_before,
+            "rss_after_mb": _rss_mb(),
             "at": _now_iso(),
         }
         return _krio_warm_result
 
     load_ms = int((time.monotonic() - started) * 1000)
+    rss_loaded = _rss_mb()
     decode_started = time.monotonic()
     text = _run_local_model(
         model,
@@ -371,6 +401,9 @@ def warm_krio() -> dict:
         "load_ms": load_ms,
         "decode_ms": int((time.monotonic() - decode_started) * 1000),
         "silence_chars": len(text or ""),
+        "rss_before_mb": rss_before,
+        "rss_after_mb": rss_loaded,
+        "rss_peak_mb": _rss_mb(),
         "at": _now_iso(),
     }
     return _krio_warm_result

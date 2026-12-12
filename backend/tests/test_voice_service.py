@@ -255,7 +255,7 @@ def _install_fake_faster_whisper(monkeypatch):
     loads = []
 
     class FakeWhisperModel:
-        def __init__(self, name, device=None, compute_type=None):
+        def __init__(self, name, device=None, compute_type=None, **kwargs):
             loads.append(name)
 
         def transcribe(self, path, **kwargs):
@@ -325,8 +325,10 @@ def test_warm_krio_loads_and_decodes_silence(monkeypatch):
     assert result["ref"] == "epicnellson/krio-ct2"
     assert result["silence_chars"] == 0
     assert result["load_ms"] >= 0
+    assert "rss_before_mb" in result and "rss_peak_mb" in result
     assert loads == ["epicnellson/krio-ct2"]
     assert voice_service.diagnostics()["krio_model_loaded"] is True
+    assert "rss_mb" in voice_service.diagnostics()
     voice_service._krio_model = None
 
 
