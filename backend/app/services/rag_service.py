@@ -372,6 +372,20 @@ def _run_pipeline(
         if best < float(settings.RAG_MIN_SCORE):
             return None
 
+        # Loose fuzzy matches can clear MIN_SCORE for an unrelated question
+        # ("What is a noun" matching an admissions page). If none of the
+        # query's off-vocabulary words appear in the retrieved text, treat the
+        # query as off-topic and let the caller answer it generally instead of
+        # handing the model context that will make it refuse.
+        guard = _guard_terms(query)
+        if guard:
+            blob = " ".join(
+                _compact(f"{chunk.title} {chunk.content}") for chunk in chunks
+            )
+            if not _contains_any(blob, guard):
+                logger.info("RAG skipped off-topic query=%r", query)
+                return None
+
         # Bound the LLM synthesis to whatever remains of the outer RAG budget so
         # the worker finishes (and falls back to the extractive answer) instead
         # of overrunning the timeout and triggering a second, redundant LLM call.

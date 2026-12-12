@@ -147,3 +147,39 @@ def test_pipeline_stores_synthesized_answer(monkeypatch):
 
     assert rag_service._run_pipeline("fees", None, object()) == "Fresh answer"
     assert stored == {"query": "fees", "answer": "Fresh answer"}
+
+
+def test_pipeline_skips_off_topic_query(monkeypatch):
+    called = {}
+
+    def fake_llm(*args, **kwargs):
+        called["ran"] = True
+        return "should not run"
+
+    monkeypatch.setattr(
+        rag_service.retrieval, "search", lambda db, q, **kw: [_chunk(score=0.22)]
+    )
+    monkeypatch.setattr(rag_service, "llm_answer", fake_llm)
+
+    assert rag_service._run_pipeline("What is a noun", None, object()) is None
+    assert "ran" not in called
+
+
+def test_pipeline_keeps_on_topic_query_with_matching_term(monkeypatch):
+    chunk = retrieval.RetrievedChunk(
+        chunk_id="chunk-2",
+        document_id="doc-2",
+        title="Leadership",
+        category="university",
+        content="The Vice Chancellor welcomes new students every semester.",
+        score=0.5,
+    )
+    monkeypatch.setattr(
+        rag_service.retrieval, "search", lambda db, q, **kw: [chunk]
+    )
+    monkeypatch.setattr(rag_service, "llm_answer", lambda *a, **k: "Grounded")
+
+    assert (
+        rag_service._run_pipeline("who is the vice chancellor", None, object())
+        == "Grounded"
+    )
