@@ -258,6 +258,9 @@ def _install_fake_faster_whisper(monkeypatch):
         def __init__(self, name, device=None, compute_type=None):
             loads.append(name)
 
+        def transcribe(self, path, **kwargs):
+            return [], None
+
     module = SimpleNamespace(WhisperModel=FakeWhisperModel)
     monkeypatch.setitem(sys.modules, "faster_whisper", module)
     return loads
@@ -308,3 +311,60 @@ def test_krio_model_load_failure_is_not_retried(monkeypatch):
     assert calls == ["load"]
     assert voice_service.diagnostics()["krio_stt_model_failed"] is True
     voice_service._krio_model_failed = False
+
+
+def test_warm_krio_loads_and_decodes_silence(monkeypatch):
+    loads = _install_fake_faster_whisper(monkeypatch)
+    monkeypatch.setattr(voice_service, "_krio_model", None)
+    monkeypatch.setattr(voice_service, "_krio_warm_result", None)
+    _krio_settings(monkeypatch, ct2_model="epicnellson/krio-ct2")
+
+    result = voice_service.warm_krio()
+
+    assert result["ok"] is True
+    assert result["ref"] == "epicnellson/krio-ct2"
+    assert result["silence_chars"] == 0
+    assert result["load_ms"] >= 0
+    assert loads == ["epicnellson/krio-ct2"]
+    assert voice_service.diagnostics()["krio_model_loaded"] is True
+    voice_service._krio_model = None
+
+
+def test_warm_krio_reports_load_failure(monkeypatch):
+    def boom():
+        raise MemoryError("not enough memory")
+
+    monkeypatch.setattr(voice_service, "_get_krio_model", boom)
+    monkeypatch.setattr(voice_service, "_krio_warm_result", None)
+    _krio_settings(monkeypatch, ct2_model="epicnellson/krio-ct2")
+
+    result = voice_service.warm_krio()
+
+    assert result["ok"] is False
+    assert result["stage"] == "load"
+    assert "MemoryError" in result["error"]
+    assert voice_service._krio_model_failed is True
+    voice_service._krio_model_failed = False
+
+
+def test_warm_krio_without_local_model_is_noop(monkeypatch):
+    _krio_settings(monkeypatch, hf_key="hf-key")
+    monkeypatch.setattr(voice_service, "_krio_warm_result", None)
+
+    result = voice_service.warm_krio()
+
+    assert result["ok"] is False
+    assert result["reason"] == "no_local_krio_model"
+
+
+def test_diagnostics_reports_warm_and_boot_fields(monkeypatch):
+    _krio_settings(monkeypatch, ct2_model="epicnellson/krio-ct2")
+    monkeypatch.setattr(voice_service, "_krio_warm_result", None)
+    monkeypatch.setattr(voice_service, "_krio_last_result", None)
+
+    report = voice_service.diagnostics()
+
+    assert report["krio_warm"] is None
+    assert report["krio_last_transcribe"] is None
+    assert report["krio_model_loaded"] is False
+    assert report["process_started_at"]

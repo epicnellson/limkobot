@@ -13,10 +13,14 @@ the WhatsApp flow can still answer with text.
 """
 
 import asyncio
+import datetime
+import io
 import logging
 import os
 import tempfile
 import threading
+import time
+import wave
 
 import httpx
 
@@ -37,6 +41,27 @@ _krio_model_lock = threading.Lock()
 # Latch a failed load so a memory-starved host is not pushed into the same
 # allocation on every voice note; a restart clears it.
 _krio_model_failed = False
+# Observability for the first-use load: a 248 MB download plus CTranslate2
+# allocation is the slow part on a 512 MB host, so diagnostics expose whether
+# the model ever loaded and how long the last warm/transcribe attempt took.
+_started_at = datetime.datetime.now(datetime.timezone.utc)
+_krio_warm_result: dict | None = None
+_krio_last_result: dict | None = None
+
+
+def _now_iso() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def _silent_wav(seconds: float = 1.0, rate: int = 16000) -> bytes:
+    """Minimal 16-bit mono silence used to exercise the model without audio."""
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(b"\x00\x00" * int(rate * seconds))
+    return buffer.getvalue()
 
 
 def _record_error(kind: str, message: str) -> None:
@@ -116,6 +141,12 @@ def diagnostics() -> dict:
         "krio_stt_ct2_model": settings.KRIO_STT_CT2_MODEL,
         "krio_stt_local_ref": _krio_local_ref(),
         "krio_stt_model_failed": _krio_model_failed,
+        "krio_model_loaded": _krio_model is not None,
+        "krio_warm": dict(_krio_warm_result) if _krio_warm_result else None,
+        "krio_last_transcribe": (
+            dict(_krio_last_result) if _krio_last_result else None
+        ),
+        "process_started_at": _started_at.isoformat(),
         "hf_key_configured": bool(settings.HUGGINGFACE_API_KEY),
         "whisper_model": settings.WHISPER_MODEL,
         "whisper_device": settings.WHISPER_DEVICE,
@@ -290,18 +321,81 @@ def _transcribe_local(audio_bytes: bytes, filename: str) -> str | None:
     )
 
 
+def warm_krio() -> dict:
+    """Load the local Krio model and run one silent decode.
+
+    Returns timing and the observed outcome so an admin can tell whether the
+    first-use download/load works on this host, without waiting on a real
+    WhatsApp voice note.
+    """
+    global _krio_warm_result, _krio_model_failed
+    ref = _krio_local_ref()
+    if not ref:
+        result = {"ok": False, "reason": "no_local_krio_model", "at": _now_iso()}
+        _krio_warm_result = result
+        return result
+    if not _faster_whisper_available():
+        result = {"ok": False, "reason": "faster_whisper_missing", "at": _now_iso()}
+        _krio_warm_result = result
+        return result
+
+    started = time.monotonic()
+    try:
+        model = _get_krio_model()
+    except Exception as exc:  # noqa: BLE001 - report instead of raising
+        _krio_model_failed = True
+        _record_error("warm:krio", f"{type(exc).__name__}: {exc}")
+        _krio_warm_result = {
+            "ok": False,
+            "ref": ref,
+            "stage": "load",
+            "error": f"{type(exc).__name__}: {exc}",
+            "elapsed_ms": int((time.monotonic() - started) * 1000),
+            "at": _now_iso(),
+        }
+        return _krio_warm_result
+
+    load_ms = int((time.monotonic() - started) * 1000)
+    decode_started = time.monotonic()
+    text = _run_local_model(
+        model,
+        "warm:krio",
+        _silent_wav(),
+        "silence.wav",
+        None,
+        settings.KRIO_STT_PROMPT or None,
+    )
+    _krio_warm_result = {
+        "ok": True,
+        "ref": ref,
+        "load_ms": load_ms,
+        "decode_ms": int((time.monotonic() - decode_started) * 1000),
+        "silence_chars": len(text or ""),
+        "at": _now_iso(),
+    }
+    return _krio_warm_result
+
+
 def _transcribe_krio_local(audio_bytes: bytes, filename: str) -> str | None:
-    global _krio_model_failed
+    global _krio_model_failed, _krio_last_result
     if _krio_model_failed:
         return None
+    started = time.monotonic()
     try:
         model = _get_krio_model()
     except Exception as exc:  # noqa: BLE001 - voice is best-effort
         _krio_model_failed = True
         logger.exception("Krio Whisper model failed to load")
         _record_error("transcribe:krio", f"{type(exc).__name__}: {exc}")
+        _krio_last_result = {
+            "ok": False,
+            "stage": "load",
+            "error": f"{type(exc).__name__}: {exc}",
+            "elapsed_ms": int((time.monotonic() - started) * 1000),
+            "at": _now_iso(),
+        }
         return None
-    return _run_local_model(
+    text = _run_local_model(
         model,
         "transcribe:krio",
         audio_bytes,
@@ -309,6 +403,14 @@ def _transcribe_krio_local(audio_bytes: bytes, filename: str) -> str | None:
         None,
         settings.KRIO_STT_PROMPT or None,
     )
+    _krio_last_result = {
+        "ok": True,
+        "chars": len(text or ""),
+        "empty": not text,
+        "elapsed_ms": int((time.monotonic() - started) * 1000),
+        "at": _now_iso(),
+    }
+    return text
 
 
 def _transcribe_krio(

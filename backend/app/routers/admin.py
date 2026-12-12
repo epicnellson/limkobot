@@ -272,6 +272,12 @@ def voice_diagnostics(_admin: User = Depends(require_admin)) -> dict:
     return voice_service.diagnostics()
 
 
+@router.post("/diagnostics/voice/warm", response_model=dict)
+def warm_krio_voice(_admin: User = Depends(require_admin)) -> dict:
+    """Load the local Krio model and run one silent decode, reporting timing."""
+    return voice_service.warm_krio()
+
+
 @router.get("/analytics/feedback", response_model=dict)
 def feedback_analytics(
     _admin: User = Depends(require_admin), db: Session = Depends(get_db)
