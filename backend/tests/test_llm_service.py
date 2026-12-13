@@ -97,6 +97,17 @@ def test_system_prompt_forbids_extra_sentences_on_missing_info():
     assert "Reply a number:" in prompt
 
 
+def test_language_rule_keeps_the_whole_reply_in_one_language():
+    for prompt in (llm_service.SYSTEM_PROMPT, llm_service.GENERAL_SYSTEM_PROMPT):
+        assert "write your ENTIRE reply" in prompt
+        assert "Never switch to English partway through the reply" in prompt
+        assert "If mixed, mirror the mix" not in prompt
+
+    assert "in the same language the student used" in (
+        llm_service.GENERAL_SYSTEM_PROMPT
+    )
+
+
 def test_answer_without_context_uses_general_prompt(monkeypatch):
     monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
     ok = _FakeResponse(200, {"choices": [{"message": {"content": "Four."}}]})

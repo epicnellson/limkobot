@@ -46,6 +46,36 @@ def test_transcribe_falls_back_to_openai(monkeypatch):
     assert calls == ["groq", "openai"]
 
 
+def test_transcribe_biases_cloud_whisper_with_krio_prompt(monkeypatch):
+    captured = {}
+
+    def fake_transcribe(provider, *args, **kwargs):
+        captured["extra"] = kwargs.get("extra_data")
+        return "transcript"
+
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    monkeypatch.setattr(settings, "KRIO_STT_PROMPT", "Kushɛ, aw di body?")
+    monkeypatch.setattr(voice_service, "_transcribe_with", fake_transcribe)
+
+    assert voice_service.transcribe(b"fake-audio") == "transcript"
+    assert captured["extra"] == {"prompt": "Kushɛ, aw di body?"}
+
+
+def test_transcribe_omits_prompt_when_krio_prompt_is_empty(monkeypatch):
+    captured = {}
+
+    def fake_transcribe(provider, *args, **kwargs):
+        captured["extra"] = kwargs.get("extra_data")
+        return "transcript"
+
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    monkeypatch.setattr(settings, "KRIO_STT_PROMPT", "")
+    monkeypatch.setattr(voice_service, "_transcribe_with", fake_transcribe)
+
+    assert voice_service.transcribe(b"fake-audio") == "transcript"
+    assert captured["extra"] is None
+
+
 def test_local_transcribe_retries_without_vad_for_short_clip(monkeypatch):
     calls = []
 

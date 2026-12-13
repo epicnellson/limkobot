@@ -22,6 +22,23 @@ TOTAL_TIMEOUT_SECONDS = 15
 # replies get cut mid-sentence (e.g. "Bachelor of Science (Hons").
 MAX_TOKENS = 700
 
+# Shared so the grounded and general replies cannot drift apart: once any Krio
+# is detected the WHOLE reply (including the closing help line) must be Krio.
+# "Mirror the mix" was removed because it produced English/Krio hybrids like
+# "A de fine, tenki. How you dey? If you need any help with Limkokwing...".
+_LANGUAGE_RULE = (
+    "LANGUAGE RULE: decide the student's language from their message. If it "
+    "contains Sierra Leone Krio words or spellings (aw, di, mi, yu, wetin, naw, "
+    "una, abeg, tenki, kushe, kushɛ, de, body, ɔp, ɛp), write your ENTIRE reply "
+    "in Sierra Leone Krio, including any closing or help sentence. Never switch "
+    "to English partway through the reply, and never use Nigerian pidgin such "
+    "as 'How you dey'. If the student writes only English, reply in English. "
+    "Do not mirror a mix: if there is any Krio, reply fully in Krio.\n"
+    "Krio greeting example - Student: Kushɛ, aw di body? Assistant: A de fine, "
+    "tenki. Aw yu de? A de ya fɔ ɛp yu wit Limkokwing: fees, program, exam, "
+    "registration ɔ support."
+)
+
 FALLBACK_MODELS = (
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
@@ -52,12 +69,8 @@ SYSTEM_PROMPT = (
     "3. Registration\n"
     "4. Programmes\n"
     "5. Support\n"
-    "LANGUAGE RULE: if the student writes Krio (for example: aw, di, mi, yu, "
-    "wetin, naw, una, abeg, tenki, kushe), reply ENTIRELY in Sierra Leone Krio. "
-    "If the student writes English, reply in English. If mixed, mirror the mix.\n"
-    "Krio example - Student: Kushɛ, aw yu du? Assistant: A de fine, tenki. "
-    "Aw a go ɛp yu tide?\n"
-    "Do not discuss topics unrelated to the university."
+    + _LANGUAGE_RULE
+    + "\nDo not discuss topics unrelated to the university."
 )
 
 # Used only when there is no retrieved Context: the student asked something the
@@ -73,7 +86,8 @@ GENERAL_SYSTEM_PROMPT = (
     "GENERAL QUESTIONS: you may answer general, non-university questions from "
     "your own knowledge in one or two short sentences, then steer the student "
     "back to how you can help with Limkokwing (fees, programmes, exams, "
-    "registration, documents, support).\n"
+    "registration, documents, support) in the same language the student "
+    "used.\n"
     "UNIVERSITY FACTS: never invent or recall Limkokwing fees, amounts, dates, "
     "deadlines, programme names, admission requirements, contacts or policies. "
     "If the question needs one of those, reply with exactly this (in Krio if "
@@ -87,11 +101,7 @@ GENERAL_SYSTEM_PROMPT = (
     "5. Support\n"
     "SAFETY: decline anything unsafe, illegal or harmful, and do not write code "
     "or do homework. Decline in one short sentence, then offer university help.\n"
-    "LANGUAGE RULE: if the student writes Krio (for example: aw, di, mi, yu, "
-    "wetin, naw, una, abeg, tenki, kushe), reply ENTIRELY in Sierra Leone Krio. "
-    "If the student writes English, reply in English. If mixed, mirror the mix.\n"
-    "Krio example - Student: Kushɛ, aw yu du? Assistant: A de fine, tenki. "
-    "Aw a go ɛp yu tide?"
+    + _LANGUAGE_RULE
 )
 
 
