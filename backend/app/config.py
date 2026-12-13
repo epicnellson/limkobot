@@ -72,7 +72,16 @@ class Settings:
     # Leave empty to download the original transformers model via the HF API.
     KRIO_STT_CT2_MODEL = os.getenv("KRIO_STT_CT2_MODEL", "")
     KRIO_STT_FIRST = os.getenv("KRIO_STT_FIRST", "true").lower() == "true"
-    KRIO_STT_PROMPT = os.getenv("KRIO_STT_PROMPT", "")
+    # Decoder prompt that biases Whisper toward Sierra Leone Krio spelling.
+    # Sent to the local model and the cloud providers (Groq/OpenAI) so Krio
+    # speech is written as Krio instead of garbled English. Kept short: Whisper
+    # only conditions style/vocabulary on it and ignores roughly the last 224
+    # tokens. Set to an empty string to disable the bias entirely.
+    KRIO_STT_PROMPT = os.getenv(
+        "KRIO_STT_PROMPT",
+        "Sierra Leone Krio and English. Kushɛ, aw di body? A de fine, tenki. "
+        "Aw yu de? A want fɔ ask bɔt Limkokwing fees, program, exam ɔ registration.",
+    )
     # CPU threads for the local Krio model. Keep low on a 512 MB host: fewer
     # threads means lower peak memory during load and decode.
     KRIO_STT_CPU_THREADS = int(os.getenv("KRIO_STT_CPU_THREADS", "1"))
@@ -100,6 +109,9 @@ class Settings:
     EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
     EMAIL_USER = os.getenv("EMAIL_USER", "")
     EMAIL_PASSWORD = os.getenv("EMAIL_PASSWORD", "")
+    # Comma-separated staff addresses notified of a new WhatsApp support request.
+    # Falls back to ADMIN_EMAIL when unset.
+    SUPPORT_NOTIFY_EMAILS = os.getenv("SUPPORT_NOTIFY_EMAILS", "")
 
     FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
     BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")

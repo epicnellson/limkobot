@@ -4,7 +4,14 @@ from datetime import datetime, timezone
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    UploadFile,
+    status,
+)
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -18,13 +25,15 @@ from app.schemas.support import (
     SupportTicketDetail,
     SupportTicketOut,
 )
-from app.services import support_service, whatsapp_service
+from app.services import support_service, voice_service, whatsapp_service
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["support"])
 
 OPEN_STATES = ("waiting", "assigned")
+MAX_VOICE_BYTES = 16 * 1024 * 1024
+VOICE_BODY = "[voice note]"
 
 
 def _now() -> datetime:
@@ -56,6 +65,7 @@ def _message_dict(message: Message) -> dict:
         "id": message.id,
         "sender": message.sender,
         "body": message.body,
+        "message_type": message.message_type or "text",
         "sender_user_id": (
             str(message.sender_user_id) if message.sender_user_id else None
         ),
@@ -79,6 +89,54 @@ def _get_conversation(db: Session, ticket: SupportTicket) -> Conversation:
             status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found"
         )
     return conversation
+
+
+def _replyable_ticket(
+    db: Session, ticket_id: UUID, admin: User
+) -> tuple[SupportTicket, User]:
+    """Load a ticket the admin is allowed to reply to, plus its student."""
+    ticket = _get_ticket(db, ticket_id)
+    if ticket.status == "resolved":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This ticket is already resolved",
+        )
+    if ticket.assigned_user_id != admin.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Claim this ticket before replying",
+        )
+
+    user = db.get(User, ticket.user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Student not found"
+        )
+    return ticket, user
+
+
+def _store_agent_message(
+    db: Session,
+    ticket: SupportTicket,
+    admin: User,
+    body: str,
+    message_type: str,
+) -> Message:
+    message = Message(
+        conversation_id=ticket.conversation_id,
+        sender="agent",
+        body=body,
+        message_type=message_type,
+        sender_user_id=admin.id,
+    )
+    db.add(message)
+    now = _now()
+    ticket.last_activity_at = now
+    conversation = _get_conversation(db, ticket)
+    conversation.last_message_at = now
+    db.commit()
+    db.refresh(message)
+    return message
 
 
 @router.get("/admin/support/tickets", response_model=list[SupportTicketOut])
@@ -160,17 +218,7 @@ def reply_to_ticket(
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    ticket = _get_ticket(db, ticket_id)
-    if ticket.status == "resolved":
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This ticket is already resolved",
-        )
-    if ticket.assigned_user_id != admin.id:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Claim this ticket before replying",
-        )
+    ticket, user = _replyable_ticket(db, ticket_id, admin)
 
     body = payload.body.strip()
     if not body:
@@ -179,29 +227,57 @@ def reply_to_ticket(
             detail="Reply cannot be empty",
         )
 
-    user = db.get(User, ticket.user_id)
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Student not found"
-        )
-
     if not whatsapp_service.send_message(user.phone, body):
         logger.warning("WhatsApp reply could not be delivered to %s", user.phone)
 
-    message = Message(
-        conversation_id=ticket.conversation_id,
-        sender="agent",
-        body=body,
-        message_type="text",
-        sender_user_id=admin.id,
+    message = _store_agent_message(db, ticket, admin, body, "text")
+    return _message_dict(message)
+
+
+@router.post(
+    "/admin/support/tickets/{ticket_id}/voice",
+    response_model=SupportMessageOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def reply_with_voice(
+    ticket_id: UUID,
+    audio: UploadFile = File(...),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    ticket, user = _replyable_ticket(db, ticket_id, admin)
+
+    data = await audio.read()
+    if not data:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Voice note is empty",
+        )
+    if len(data) > MAX_VOICE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Voice note is too large (16 MB limit)",
+        )
+
+    voice = voice_service.transcode_for_whatsapp(data)
+    if not voice:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Could not read that audio file",
+        )
+
+    media_id = whatsapp_service.upload_media(
+        voice, mime_type="audio/ogg", filename="voice.ogg"
     )
-    db.add(message)
-    now = _now()
-    ticket.last_activity_at = now
-    conversation = _get_conversation(db, ticket)
-    conversation.last_message_at = now
-    db.commit()
-    db.refresh(message)
+    delivered = whatsapp_service.send_audio(user.phone, media_id) if media_id else None
+    if not delivered:
+        logger.warning("WhatsApp voice note could not be delivered to %s", user.phone)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="WhatsApp could not deliver the voice note; please retry",
+        )
+
+    message = _store_agent_message(db, ticket, admin, VOICE_BODY, "audio")
     return _message_dict(message)
 
 

@@ -23,6 +23,7 @@ class SupportMessageOut(BaseModel):
     id: int
     sender: str
     body: str
+    message_type: str = "text"
     sender_user_id: str | None = None
     created_at: datetime | None = None
 

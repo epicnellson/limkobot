@@ -596,6 +596,11 @@ def transcribe(
     if not audio_bytes:
         return None
 
+    # Bias cloud Whisper toward Krio spelling; without this it writes Krio
+    # speech as garbled English (e.g. "Kusho, Aldi body.").
+    stt_prompt = settings.KRIO_STT_PROMPT or None
+    cloud_extra = {"prompt": stt_prompt} if stt_prompt else None
+
     for provider in _stt_providers():
         if provider == "groq":
             text = _transcribe_with(
@@ -606,6 +611,7 @@ def transcribe(
                 audio_bytes,
                 filename,
                 content_type,
+                extra_data=cloud_extra,
             )
         elif provider == "openai":
             text = _transcribe_with(
@@ -616,6 +622,7 @@ def transcribe(
                 audio_bytes,
                 filename,
                 content_type,
+                extra_data=cloud_extra,
             )
         elif provider == "local":
             text = _transcribe_local(audio_bytes, filename)
@@ -631,6 +638,52 @@ def transcribe(
             "or install faster-whisper)",
         )
     return None
+
+
+def transcode_for_whatsapp(audio_bytes: bytes) -> bytes | None:
+    """Re-encode captured/uploaded audio into the OGG/Opus WhatsApp accepts.
+
+    Browsers record WebM or MP4, which Meta's Cloud API rejects as voice notes.
+    PyAV (already bundled with faster-whisper) decodes any of them and encodes
+    mono 48 kHz Opus in OGG, so the reply arrives as a real WhatsApp voice note.
+    """
+    if not audio_bytes:
+        return None
+
+    try:
+        import av
+    except ImportError:
+        _record_error("transcode", "PyAV is not installed")
+        return None
+
+    output = io.BytesIO()
+    try:
+        with av.open(io.BytesIO(audio_bytes)) as source:
+            audio_stream = next(
+                (stream for stream in source.streams if stream.type == "audio"), None
+            )
+            if audio_stream is None:
+                _record_error("transcode", "input has no audio stream")
+                return None
+
+            resampler = av.AudioResampler(format="s16", layout="mono", rate=48000)
+            with av.open(output, mode="w", format="ogg") as target:
+                target_stream = target.add_stream("libopus", rate=48000)
+                target_stream.layout = "mono"
+
+                for frame in source.decode(audio_stream):
+                    frame.pts = None
+                    for converted in resampler.resample(frame):
+                        for packet in target_stream.encode(converted):
+                            target.mux(packet)
+                for packet in target_stream.encode(None):
+                    target.mux(packet)
+    except Exception as exc:  # noqa: BLE001 - voice is best-effort
+        logger.exception("Voice-note transcode failed")
+        _record_error("transcode", f"{type(exc).__name__}: {exc}")
+        return None
+
+    return output.getvalue() or None
 
 
 def _synthesize_edge(text: str) -> bytes | None:

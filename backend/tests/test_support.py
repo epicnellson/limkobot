@@ -230,3 +230,83 @@ def test_ticket_serialization_helpers():
     payload = support._ticket_dict(ticket, student)
     assert payload["id"] == str(ticket.id)
     assert payload["student_name"] == student.full_name
+
+
+def test_voice_reply(monkeypatch):
+    ticket, student, admin, _, session = _fixture("assigned")
+    _use_db(session)
+    _as_admin(admin)
+
+    sent = []
+    monkeypatch.setattr(
+        support.voice_service,
+        "transcode_for_whatsapp",
+        lambda data: b"OggS-transcoded",
+    )
+    monkeypatch.setattr(
+        support.whatsapp_service, "upload_media", lambda *a, **k: "media-123"
+    )
+    monkeypatch.setattr(
+        support.whatsapp_service,
+        "send_audio",
+        lambda to, media_id: sent.append((to, media_id)) or {"id": "wamid"},
+    )
+
+    response = client.post(
+        f"/admin/support/tickets/{ticket.id}/voice",
+        files={"audio": ("voice.webm", b"raw-browser-audio", "audio/webm")},
+    )
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["message_type"] == "audio"
+    assert payload["body"] == "[voice note]"
+    assert payload["sender"] == "agent"
+    assert sent == [(student.phone, "media-123")]
+
+
+def test_voice_reply_rejects_unreadable_audio(monkeypatch):
+    ticket, _, admin, _, session = _fixture("assigned")
+    _use_db(session)
+    _as_admin(admin)
+    monkeypatch.setattr(
+        support.voice_service, "transcode_for_whatsapp", lambda data: None
+    )
+
+    response = client.post(
+        f"/admin/support/tickets/{ticket.id}/voice",
+        files={"audio": ("voice.webm", b"not-audio", "audio/webm")},
+    )
+    assert response.status_code == 422
+
+
+def test_voice_transcode_produces_ogg():
+    pytest.importorskip("av")
+    import io
+    import wave
+
+    from app.services.voice_service import transcode_for_whatsapp
+
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"\x00\x01" * 8000)
+
+    audio = transcode_for_whatsapp(buffer.getvalue())
+    assert audio
+    assert audio.startswith(b"OggS")
+
+
+def test_notify_new_ticket_emails_every_recipient(monkeypatch):
+    sent = []
+    monkeypatch.setattr(support_service.settings, "SUPPORT_NOTIFY_EMAILS", "a@x, b@y")
+    monkeypatch.setattr(
+        support_service.email_service,
+        "send_email",
+        lambda to, subject, body: sent.append((to, subject)),
+    )
+
+    support_service._notify_new_ticket(_user(), "I need help")
+
+    assert [to for to, _ in sent] == ["a@x", "b@y"]

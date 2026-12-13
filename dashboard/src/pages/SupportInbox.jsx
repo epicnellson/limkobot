@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from "react"
 import {
+    Bell,
+    BellOff,
     CheckCheck,
     CircleAlert,
     HandHelping,
     Inbox,
     MessageSquareReply,
+    Mic,
     Send,
+    Square,
+    Upload,
+    Volume2,
+    X,
 } from "lucide-react"
 import ErrorState from "@/components/shared/ErrorState"
 import PageHeader from "@/components/layout/PageHeader"
@@ -21,7 +28,9 @@ import { api, getUser } from "@/lib/api"
 import { formatDateTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
-const POLL_MS = 7000
+const POLL_MS = 4000
+const ALERTS_KEY = "limkobot_support_alerts"
+const MAX_RECORD_MS = 60
 
 const filters = [
     { value: "open", label: "Open" },
@@ -44,19 +53,120 @@ function shortId(value) {
     return value ? String(value).slice(0, 8) : "—"
 }
 
+function notifyPermission() {
+    if (typeof Notification === "undefined") return "unsupported"
+    return Notification.permission
+}
+
+function beep() {
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext
+        if (!AudioCtx) return
+        const context = new AudioCtx()
+        const oscillator = context.createOscillator()
+        const gain = context.createGain()
+        oscillator.frequency.value = 880
+        gain.gain.value = 0.06
+        oscillator.connect(gain)
+        gain.connect(context.destination)
+        oscillator.start()
+        oscillator.stop(context.currentTime + 0.18)
+        oscillator.onended = () => context.close()
+    } catch {
+        // Alerts are best-effort.
+    }
+}
+
+function storedAlertsPreference() {
+    try {
+        return localStorage.getItem(ALERTS_KEY) !== "off"
+    } catch {
+        return true
+    }
+}
+
 export default function SupportInbox() {
     const me = getUser()
     const [filter, setFilter] = useState("open")
     const [selectedId, setSelectedId] = useState(null)
+    const [alertsOn, setAlertsOn] = useState(storedAlertsPreference)
+    const [permission, setPermission] = useState(notifyPermission)
+
     const { data, error, isLoading, refetch } = useApiData("/admin/support/tickets", {
         params: { status_filter: filter },
         pollMs: POLL_MS,
     })
+    const { data: openData } = useApiData("/admin/support/tickets", {
+        params: { status_filter: "open" },
+        pollMs: POLL_MS,
+    })
 
     const tickets = data ?? []
-    const openCount = tickets.filter(
-        (ticket) => ticket.status === "waiting" || ticket.status === "assigned"
+    const openTickets = openData ?? []
+    const openCount = openTickets.length
+    const waitingCount = openTickets.filter(
+        (ticket) => ticket.status === "waiting"
     ).length
+
+    const seenWaiting = useRef(null)
+    const baseTitle = useRef(
+        typeof document === "undefined" ? "" : document.title
+    )
+
+    useEffect(() => {
+        if (!openData) return
+        const waiting = openData.filter((ticket) => ticket.status === "waiting")
+        if (seenWaiting.current === null) {
+            seenWaiting.current = new Set(waiting.map((ticket) => ticket.id))
+            return
+        }
+        const previous = seenWaiting.current
+        seenWaiting.current = new Set(waiting.map((ticket) => ticket.id))
+        const fresh = waiting.filter((ticket) => !previous.has(ticket.id))
+        if (!fresh.length) return
+
+        if (!alertsOn) return
+        const latest = fresh[fresh.length - 1]
+        beep()
+        if (notifyPermission() !== "granted") return
+        try {
+            const note = new Notification("New support request", {
+                body: `${latest.student_name || latest.student_phone || "A student"}: ${
+                    latest.subject || "needs help"
+                }`,
+                tag: latest.id,
+            })
+            note.onclick = () => {
+                window.focus()
+                setSelectedId(latest.id)
+                note.close()
+            }
+        } catch {
+            // Some browsers refuse notifications on insecure origins.
+        }
+    }, [openData, alertsOn])
+
+    useEffect(() => {
+        const base = baseTitle.current
+        document.title = waitingCount ? `(${waitingCount}) ${base}` : base
+        return () => {
+            document.title = base
+        }
+    }, [waitingCount])
+
+    async function toggleAlerts() {
+        if (alertsOn) {
+            setAlertsOn(false)
+            localStorage.setItem(ALERTS_KEY, "off")
+            return
+        }
+        if (typeof Notification !== "undefined" && Notification.permission === "default") {
+            const result = await Notification.requestPermission()
+            setPermission(result)
+        }
+        setAlertsOn(true)
+        localStorage.setItem(ALERTS_KEY, "on")
+    }
 
     return (
         <>
@@ -68,7 +178,9 @@ export default function SupportInbox() {
                     ) : (
                         <>
                             Live WhatsApp conversations —{" "}
-                            <span className="tabular-nums">{openCount}</span> open,{" "}
+                            <span className="tabular-nums">{openCount}</span> open (
+                            <span className="tabular-nums">{waitingCount}</span>{" "}
+                            waiting),{" "}
                             <span className="tabular-nums">{tickets.length}</span> total.
                         </>
                     )
@@ -76,25 +188,48 @@ export default function SupportInbox() {
             />
 
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-                <Card className="gap-0 rounded-surface py-0 [--card-spacing:var(--surface-padding)]">
-                    <div className="flex flex-col gap-3 border-b px-(--surface-padding) py-3">
-                        <div
-                            className="flex items-center gap-1"
-                            role="group"
-                            aria-label="Filter tickets"
-                        >
-                            {filters.map((item) => (
-                                <Button
-                                    key={item.value}
-                                    type="button"
-                                    size="sm"
-                                    variant={filter === item.value ? "secondary" : "ghost"}
-                                    aria-pressed={filter === item.value}
-                                    onClick={() => setFilter(item.value)}
-                                >
-                                    {item.label}
-                                </Button>
-                            ))}
+                <Card className="flex h-[75dvh] flex-col gap-0 overflow-hidden rounded-surface py-0 lg:h-[calc(100dvh-12rem)] [--card-spacing:var(--surface-padding)]">
+                    <div className="flex shrink-0 flex-col gap-3 border-b px-(--surface-padding) py-3">
+                        <div className="flex items-center justify-between gap-2">
+                            <div
+                                className="flex items-center gap-1"
+                                role="group"
+                                aria-label="Filter tickets"
+                            >
+                                {filters.map((item) => (
+                                    <Button
+                                        key={item.value}
+                                        type="button"
+                                        size="sm"
+                                        variant={
+                                            filter === item.value ? "secondary" : "ghost"
+                                        }
+                                        aria-pressed={filter === item.value}
+                                        onClick={() => setFilter(item.value)}
+                                    >
+                                        {item.label}
+                                    </Button>
+                                ))}
+                            </div>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={toggleAlerts}
+                                aria-pressed={alertsOn}
+                                title={
+                                    permission === "unsupported"
+                                        ? "Desktop notifications are unavailable here"
+                                        : alertsOn
+                                          ? "Turn support alerts off"
+                                          : "Turn support alerts on"
+                                }
+                            >
+                                {alertsOn ? <Bell /> : <BellOff />}
+                                <span className="sr-only">
+                                    {alertsOn ? "Alerts on" : "Alerts off"}
+                                </span>
+                            </Button>
                         </div>
                         <p className="text-xs text-muted-foreground tabular-nums">
                             {error
@@ -140,7 +275,7 @@ export default function SupportInbox() {
                             </div>
                         </div>
                     ) : (
-                        <ul className="max-h-[36rem] divide-y overflow-y-auto">
+                        <ul className="min-h-0 flex-1 divide-y overflow-y-auto">
                             {tickets.map((ticket) => {
                                 const active = ticket.id === selectedId
                                 return (
@@ -192,8 +327,8 @@ export default function SupportInbox() {
                         onChanged={refetch}
                     />
                 ) : (
-                    <Card className="gap-0 rounded-surface py-0 [--card-spacing:var(--surface-padding)]">
-                        <div className="flex flex-col items-center gap-3 p-12 text-center">
+                    <Card className="flex h-[75dvh] flex-col gap-0 overflow-hidden rounded-surface py-0 lg:h-[calc(100dvh-12rem)] [--card-spacing:var(--surface-padding)]">
+                        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-12 text-center">
                             <span className="grid size-10 place-items-center rounded-nested bg-muted text-muted-foreground">
                                 <MessageSquareReply className="size-4" aria-hidden="true" />
                             </span>
@@ -219,16 +354,23 @@ function TicketPanel({ ticketId, meId, onChanged }) {
     )
     const { data: canned } = useApiData("/support/canned-replies")
     const [reply, setReply] = useState("")
+    const [extra, setExtra] = useState([])
     const [actionError, setActionError] = useState("")
     const [busy, setBusy] = useState("")
-    const messagesEnd = useRef(null)
+    const listRef = useRef(null)
+    const stickToBottom = useRef(true)
 
     const messages = data?.messages ?? []
-    const messageCount = messages.length
+    const merged = [
+        ...messages,
+        ...extra.filter((item) => !messages.some((message) => message.id === item.id)),
+    ]
+    const messageCount = merged.length
 
     useEffect(() => {
-        if (!messageCount) return
-        messagesEnd.current?.scrollIntoView({ block: "end" })
+        const list = listRef.current
+        if (!list || !stickToBottom.current) return
+        list.scrollTop = list.scrollHeight
     }, [messageCount])
 
     const resolved = data?.status === "resolved"
@@ -237,7 +379,15 @@ function TicketPanel({ ticketId, meId, onChanged }) {
         Boolean(data?.assigned_user_id) && data?.assigned_user_id !== meId
     const canClaim = Boolean(data) && !resolved && !data?.assigned_user_id
     const canReply = Boolean(data) && !resolved && claimedByMe
-    const canResolve = Boolean(data) && !resolved && (claimedByMe || !data?.assigned_user_id)
+    const canResolve =
+        Boolean(data) && !resolved && (claimedByMe || !data?.assigned_user_id)
+
+    function onListScroll() {
+        const list = listRef.current
+        if (!list) return
+        stickToBottom.current =
+            list.scrollHeight - list.scrollTop - list.clientHeight < 80
+    }
 
     async function run(action, request, { after } = {}) {
         setBusy(action)
@@ -260,10 +410,9 @@ function TicketPanel({ ticketId, meId, onChanged }) {
         )
     }
 
-    async function send(event) {
-        event?.preventDefault()
+    async function send() {
         const body = reply.trim()
-        if (!body) return
+        if (!body || !canReply || busy === "send") return
         await run(
             "send",
             () =>
@@ -271,8 +420,40 @@ function TicketPanel({ ticketId, meId, onChanged }) {
                     method: "POST",
                     body: { body },
                 }),
-            { after: () => setReply("") }
+            {
+                after: (message) => {
+                    setReply("")
+                    setExtra((current) => [...current, message])
+                },
+            }
         )
+    }
+
+    function onComposerKeyDown(event) {
+        if (event.key !== "Enter" || event.shiftKey) return
+        if (event.nativeEvent.isComposing) return
+        event.preventDefault()
+        send()
+    }
+
+    async function sendVoice(blob) {
+        const form = new FormData()
+        const extension = blob.type.includes("mp4")
+            ? "m4a"
+            : blob.type.includes("ogg")
+              ? "ogg"
+              : blob.type.includes("mpeg")
+                ? "mp3"
+                : "webm"
+        form.append("audio", blob, `voice.${extension}`)
+        const message = await api(`/admin/support/tickets/${ticketId}/voice`, {
+            method: "POST",
+            formData: form,
+        })
+        setExtra((current) => [...current, message])
+        stickToBottom.current = true
+        refetch()
+        onChanged?.()
     }
 
     function resolve() {
@@ -310,8 +491,8 @@ function TicketPanel({ ticketId, meId, onChanged }) {
     }
 
     return (
-        <Card className="gap-0 rounded-surface py-0 [--card-spacing:var(--surface-padding)]">
-            <div className="flex flex-col gap-3 border-b px-(--surface-padding) py-3 sm:flex-row sm:items-start sm:justify-between">
+        <Card className="flex h-[75dvh] flex-col gap-0 overflow-hidden rounded-surface py-0 lg:h-[calc(100dvh-12rem)] [--card-spacing:var(--surface-padding)]">
+            <div className="flex shrink-0 flex-col gap-3 border-b px-(--surface-padding) py-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <h2 className="truncate text-sm font-semibold">
@@ -361,7 +542,7 @@ function TicketPanel({ ticketId, meId, onChanged }) {
             </div>
 
             {claimedByOther ? (
-                <div className="border-b px-(--surface-padding) py-2">
+                <div className="shrink-0 border-b px-(--surface-padding) py-2">
                     <p className="text-xs text-muted-foreground">
                         Another staff member has claimed this ticket. You can watch, but
                         only they can reply.
@@ -369,20 +550,23 @@ function TicketPanel({ ticketId, meId, onChanged }) {
                 </div>
             ) : null}
 
-            <div className="max-h-[28rem] space-y-3 overflow-y-auto px-(--surface-padding) py-4">
-                {messages.length === 0 ? (
+            <div
+                ref={listRef}
+                onScroll={onListScroll}
+                className="min-h-0 flex-1 space-y-3 overflow-y-auto px-(--surface-padding) py-4"
+            >
+                {merged.length === 0 ? (
                     <p className="py-8 text-center text-sm text-muted-foreground">
                         No messages yet.
                     </p>
                 ) : (
-                    messages.map((message) => (
+                    merged.map((message) => (
                         <MessageBubble key={message.id} message={message} />
                     ))
                 )}
-                <div ref={messagesEnd} />
             </div>
 
-            <div className="space-y-3 border-t px-(--surface-padding) py-4">
+            <div className="shrink-0 space-y-3 border-t px-(--surface-padding) py-3">
                 {actionError ? (
                     <Alert variant="destructive" role="alert">
                         <CircleAlert aria-hidden="true" />
@@ -399,7 +583,7 @@ function TicketPanel({ ticketId, meId, onChanged }) {
                 ) : null}
 
                 {canReply && canned?.length ? (
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex max-h-20 flex-wrap gap-1.5 overflow-y-auto">
                         {canned.map((item) => (
                             <Button
                                 key={item.body}
@@ -415,31 +599,46 @@ function TicketPanel({ ticketId, meId, onChanged }) {
                     </div>
                 ) : null}
 
-                <form onSubmit={send} aria-busy={busy === "send"} className="space-y-2">
+                <form
+                    onSubmit={(event) => {
+                        event.preventDefault()
+                        send()
+                    }}
+                    aria-busy={busy === "send"}
+                    className="space-y-2"
+                >
                     <Textarea
                         value={reply}
                         onChange={(event) => setReply(event.target.value)}
+                        onKeyDown={onComposerKeyDown}
                         placeholder={
                             canReply
-                                ? "Write a reply — it is sent to the student on WhatsApp…"
+                                ? "Write a reply — Enter sends, Shift+Enter adds a line…"
                                 : "Claim the ticket to reply…"
                         }
-                        className="min-h-24 resize-y"
+                        className="min-h-20 resize-none"
                         maxLength={4096}
                         disabled={!canReply || busy === "send"}
                     />
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs text-muted-foreground tabular-nums">
                             {reply.length.toLocaleString()} / 4,096
                         </span>
-                        <Button
-                            type="submit"
-                            size="sm"
-                            disabled={!canReply || !reply.trim() || busy === "send"}
-                        >
-                            {busy === "send" ? <Spinner /> : <Send />}
-                            Send to WhatsApp
-                        </Button>
+                        <div className="flex items-center gap-2">
+                            <VoiceControls
+                                disabled={!canReply || Boolean(busy)}
+                                onRecorded={sendVoice}
+                                onError={setActionError}
+                            />
+                            <Button
+                                type="submit"
+                                size="sm"
+                                disabled={!canReply || !reply.trim() || busy === "send"}
+                            >
+                                {busy === "send" ? <Spinner /> : <Send />}
+                                Send
+                            </Button>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -447,10 +646,184 @@ function TicketPanel({ ticketId, meId, onChanged }) {
     )
 }
 
+function VoiceControls({ disabled, onRecorded, onError }) {
+    const [recording, setRecording] = useState(false)
+    const [elapsed, setElapsed] = useState(0)
+    const [sending, setSending] = useState(false)
+    const recorderRef = useRef(null)
+    const chunksRef = useRef([])
+    const streamRef = useRef(null)
+    const timerRef = useRef(null)
+    const elapsedRef = useRef(0)
+    const fileRef = useRef(null)
+
+    function releaseMicrophone() {
+        if (timerRef.current) {
+            clearInterval(timerRef.current)
+            timerRef.current = null
+        }
+        streamRef.current?.getTracks().forEach((track) => track.stop())
+        streamRef.current = null
+    }
+
+    useEffect(() => releaseMicrophone, [])
+
+    async function deliver(blob) {
+        if (!blob.size) return
+        setSending(true)
+        try {
+            await onRecorded(blob)
+        } catch (raised) {
+            onError(raised.message)
+        } finally {
+            setSending(false)
+        }
+    }
+
+    async function start() {
+        if (disabled || recording || sending) return
+        if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+            onError("This browser cannot record audio. Upload a voice file instead.")
+            return
+        }
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+            streamRef.current = stream
+            const mimeType = [
+                "audio/ogg;codecs=opus",
+                "audio/webm;codecs=opus",
+                "audio/webm",
+                "audio/mp4",
+            ].find(
+                (candidate) =>
+                    MediaRecorder.isTypeSupported?.(candidate) ?? false
+            )
+            const recorder = new MediaRecorder(
+                stream,
+                mimeType ? { mimeType } : undefined
+            )
+            chunksRef.current = []
+            recorder.ondataavailable = (event) => {
+                if (event.data.size) chunksRef.current.push(event.data)
+            }
+            recorder.onstop = () => {
+                const blob = new Blob(chunksRef.current, {
+                    type: recorder.mimeType || mimeType || "audio/webm",
+                })
+                chunksRef.current = []
+                releaseMicrophone()
+                setRecording(false)
+                setElapsed(0)
+                deliver(blob)
+            }
+            recorderRef.current = recorder
+            recorder.start()
+            setRecording(true)
+            elapsedRef.current = 0
+            setElapsed(0)
+            timerRef.current = setInterval(() => {
+                elapsedRef.current += 1
+                setElapsed(elapsedRef.current)
+                if (elapsedRef.current >= MAX_RECORD_MS) stopAndSend()
+            }, 1000)
+        } catch {
+            releaseMicrophone()
+            onError("Microphone access was blocked. Upload a voice file instead.")
+        }
+    }
+
+    function stopAndSend() {
+        if (recorderRef.current?.state === "recording") {
+            recorderRef.current.stop()
+        }
+    }
+
+    function cancel() {
+        const recorder = recorderRef.current
+        if (recorder) {
+            recorder.onstop = null
+            if (recorder.state !== "inactive") recorder.stop()
+        }
+        chunksRef.current = []
+        releaseMicrophone()
+        setRecording(false)
+        setElapsed(0)
+    }
+
+    function upload(event) {
+        const file = event.target.files?.[0]
+        event.target.value = ""
+        if (file) deliver(file)
+    }
+
+    return (
+        <div className="flex items-center gap-1.5">
+            <input
+                ref={fileRef}
+                type="file"
+                accept="audio/*"
+                className="sr-only"
+                onChange={upload}
+                tabIndex={-1}
+            />
+            {recording ? (
+                <>
+                    <span className="flex items-center gap-1.5 text-xs font-medium text-destructive tabular-nums">
+                        <span className="size-2 animate-pulse rounded-full bg-destructive" />
+                        {Math.floor(elapsed / 60)}:
+                        {String(elapsed % 60).padStart(2, "0")}
+                    </span>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={cancel}
+                        title="Discard voice note"
+                    >
+                        <X />
+                        <span className="sr-only">Discard</span>
+                    </Button>
+                    <Button type="button" size="sm" onClick={stopAndSend}>
+                        <Square />
+                        Send voice
+                    </Button>
+                </>
+            ) : (
+                <>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={start}
+                        disabled={disabled || sending}
+                        title="Record a voice note"
+                    >
+                        {sending ? <Spinner /> : <Mic />}
+                        <span className="sr-only">Record voice note</span>
+                    </Button>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => fileRef.current?.click()}
+                        disabled={disabled || sending}
+                        title="Upload an audio file"
+                    >
+                        <Upload />
+                        <span className="sr-only">Upload audio</span>
+                    </Button>
+                </>
+            )}
+        </div>
+    )
+}
+
 function MessageBubble({ message }) {
     const outgoing = message.sender !== "user"
     const who =
         message.sender === "agent" ? "Staff" : message.sender === "bot" ? "Assistant" : "Student"
+    const isVoice = message.message_type === "audio"
+    const hasTranscript = isVoice && message.body && message.body !== "[voice note]"
 
     return (
         <div className={cn("flex", outgoing ? "justify-end" : "justify-start")}>
@@ -471,7 +844,21 @@ function MessageBubble({ message }) {
                     <span className="font-medium">{who}</span>
                     <span className="tabular-nums">{formatDateTime(message.created_at)}</span>
                 </div>
-                <p className="whitespace-pre-wrap text-pretty">{message.body}</p>
+                {isVoice ? (
+                    <span className="flex items-center gap-1.5 font-medium">
+                        <Volume2 className="size-4" aria-hidden="true" />
+                        Voice note
+                    </span>
+                ) : null}
+                {isVoice ? (
+                    hasTranscript ? (
+                        <p className="whitespace-pre-wrap text-pretty text-xs opacity-80">
+                            “{message.body}”
+                        </p>
+                    ) : null
+                ) : (
+                    <p className="whitespace-pre-wrap text-pretty">{message.body}</p>
+                )}
             </div>
         </div>
     )

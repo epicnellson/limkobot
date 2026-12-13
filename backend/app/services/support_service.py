@@ -135,18 +135,30 @@ def open_support_ticket(phone_number: str, message_text: str) -> str | None:
         db.close()
 
 
+def _notify_recipients() -> list[str]:
+    """Staff addresses that get a new-ticket email (comma or semicolon list)."""
+    raw = settings.SUPPORT_NOTIFY_EMAILS or settings.ADMIN_EMAIL or ""
+    addresses = raw.replace(";", ",").split(",")
+    return [address.strip() for address in addresses if address.strip()]
+
+
 def _notify_new_ticket(user: User, message_text: str) -> None:
-    recipient = (settings.ADMIN_EMAIL or "").strip()
-    if not recipient:
+    recipients = _notify_recipients()
+    if not recipients:
+        logger.info("No support notification address configured; skipping email")
         return
-    try:
-        email_service.send_email(
-            recipient,
-            "New WhatsApp support request",
-            "A student asked for human support on WhatsApp.\n\n"
-            f"Phone: {user.phone}\n"
-            f"Message: {message_text}\n\n"
-            "Open the Support Inbox in the dashboard to claim it.",
-        )
-    except Exception:  # noqa: BLE001 - notification is best-effort
-        logger.exception("Support notification email failed")
+
+    name = user.full_name or "A student"
+    subject = f"New WhatsApp support request from {name}"
+    body = (
+        "A student asked for human support on WhatsApp.\n\n"
+        f"Name: {name}\n"
+        f"Phone: {user.phone}\n"
+        f"Message: {message_text}\n\n"
+        "Open the Support Inbox in the dashboard to claim it."
+    )
+    for recipient in recipients:
+        try:
+            email_service.send_email(recipient, subject, body)
+        except Exception:  # noqa: BLE001 - notification is best-effort
+            logger.exception("Support notification email to %s failed", recipient)
