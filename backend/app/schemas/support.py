@@ -38,3 +38,9 @@ class SupportReplyIn(BaseModel):
 
 class CannedReplyOut(BaseModel):
     body: str
+
+
+class SupportNotificationsOut(BaseModel):
+    email_configured: bool
+    recipients: int
+    uses_admin_email: bool

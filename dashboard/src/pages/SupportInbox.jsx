@@ -10,6 +10,7 @@ import {
     Mic,
     Send,
     Square,
+    TriangleAlert,
     Upload,
     Volume2,
     X,
@@ -100,6 +101,7 @@ export default function SupportInbox() {
         params: { status_filter: "open" },
         pollMs: POLL_MS,
     })
+    const { data: notifications } = useApiData("/admin/support/notifications")
 
     const tickets = data ?? []
     const openTickets = openData ?? []
@@ -186,6 +188,19 @@ export default function SupportInbox() {
                     )
                 }
             />
+
+            {notifications && !notifications.email_configured ? (
+                <Alert className="mb-4">
+                    <TriangleAlert aria-hidden="true" />
+                    <AlertDescription>
+                        Email alerts are not set up yet. Add{" "}
+                        <code className="font-mono text-xs">EMAIL_USER</code>,{" "}
+                        <code className="font-mono text-xs">EMAIL_PASSWORD</code> and{" "}
+                        <code className="font-mono text-xs">SUPPORT_NOTIFY_EMAILS</code>{" "}
+                        on Render so staff are emailed when a student asks for support.
+                    </AlertDescription>
+                </Alert>
+            ) : null}
 
             <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
                 <Card className="flex h-[75dvh] flex-col gap-0 overflow-hidden rounded-surface py-0 lg:h-[calc(100dvh-12rem)] [--card-spacing:var(--surface-padding)]">

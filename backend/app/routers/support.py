@@ -21,6 +21,7 @@ from app.schemas.auth import UserOut
 from app.schemas.support import (
     CannedReplyOut,
     SupportMessageOut,
+    SupportNotificationsOut,
     SupportReplyIn,
     SupportTicketDetail,
     SupportTicketOut,
@@ -316,3 +317,10 @@ def canned_replies(
     _account: UserOut = Depends(get_current_account),
 ) -> list[dict]:
     return [{"body": body} for body in support_service.CANNED_REPLIES]
+
+
+@router.get("/admin/support/notifications", response_model=SupportNotificationsOut)
+def notification_status(
+    _admin: User = Depends(require_admin),
+) -> dict:
+    return support_service.notification_status()

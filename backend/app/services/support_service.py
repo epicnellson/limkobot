@@ -162,3 +162,15 @@ def _notify_new_ticket(user: User, message_text: str) -> None:
             email_service.send_email(recipient, subject, body)
         except Exception:  # noqa: BLE001 - notification is best-effort
             logger.exception("Support notification email to %s failed", recipient)
+
+
+def notification_status() -> dict:
+    """Whether the dashboard should warn that email alerts are not wired up."""
+    recipients = _notify_recipients()
+    return {
+        "email_configured": bool(recipients)
+        and bool(settings.EMAIL_USER and settings.EMAIL_PASSWORD),
+        "recipients": len(recipients),
+        "uses_admin_email": not settings.SUPPORT_NOTIFY_EMAILS
+        and bool(settings.ADMIN_EMAIL),
+    }

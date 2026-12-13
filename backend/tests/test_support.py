@@ -310,3 +310,28 @@ def test_notify_new_ticket_emails_every_recipient(monkeypatch):
     support_service._notify_new_ticket(_user(), "I need help")
 
     assert [to for to, _ in sent] == ["a@x", "b@y"]
+
+
+def test_notification_status_flags_missing_credentials(monkeypatch):
+    monkeypatch.setattr(support_service.settings, "SUPPORT_NOTIFY_EMAILS", "a@x")
+    monkeypatch.setattr(support_service.settings, "EMAIL_USER", "bot@x")
+    monkeypatch.setattr(support_service.settings, "EMAIL_PASSWORD", "")
+
+    status = support_service.notification_status()
+
+    assert status["email_configured"] is False
+    assert status["recipients"] == 1
+    assert status["uses_admin_email"] is False
+
+
+def test_notification_status_ready_with_admin_fallback(monkeypatch):
+    monkeypatch.setattr(support_service.settings, "SUPPORT_NOTIFY_EMAILS", "")
+    monkeypatch.setattr(support_service.settings, "ADMIN_EMAIL", "admin@x")
+    monkeypatch.setattr(support_service.settings, "EMAIL_USER", "bot@x")
+    monkeypatch.setattr(support_service.settings, "EMAIL_PASSWORD", "secret")
+
+    status = support_service.notification_status()
+
+    assert status["email_configured"] is True
+    assert status["recipients"] == 1
+    assert status["uses_admin_email"] is True
