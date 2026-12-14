@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from app.models import Document
+from app.models import Document, User
 from app.services import class_lists, onboarding
 
 _CLASS_QUESTION_RE = re.compile(
@@ -164,6 +164,27 @@ def _apply_profile(student, info: dict) -> None:
         student.semester = semester[:10]
 
 
+def _mark_verified(db, student) -> None:
+    """A roster match verifies the student for the dashboard.
+
+    The ID being present in an uploaded class list is the only proof of
+    identity this system has, so it flips ``students.otp_verified`` and the
+    matching ``users.is_verified`` row the dashboard reads. Best effort: a
+    lookup failure must never block the reply.
+    """
+    if getattr(student, "otp_verified", None) is not True:
+        student.otp_verified = True
+    phone = (getattr(student, "phone_number", None) or "").strip()
+    if not phone:
+        return
+    try:
+        user = db.query(User).filter(User.phone == phone).one_or_none()
+    except Exception:  # noqa: BLE001 - verification must not break the reply
+        return
+    if user is not None and not user.is_verified:
+        user.is_verified = True
+
+
 def resolve_identity(db, student) -> dict | None:
     """Look the saved student ID up in the class lists and fill the profile.
 
@@ -180,6 +201,7 @@ def resolve_identity(db, student) -> dict | None:
             continue
         info["title"] = doc.title
         _apply_profile(student, info)
+        _mark_verified(db, student)
         return info
     return None
 
@@ -230,6 +252,7 @@ def answer(db, student) -> tuple[str, str, str] | None:
         return _NOT_FOUND.format(student_id=student_id), "class_lookup", "class"
 
     student.pending_intent = None
+    _mark_verified(db, student)
     for info in found:
         _apply_profile(student, info)
     programme = next((item["programme"] for item in found if item["programme"]), None)

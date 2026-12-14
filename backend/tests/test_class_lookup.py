@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+from app.models import User
 from app.services import class_lookup, onboarding
 
 SAMPLE = """[Auto-detected metadata]
@@ -30,12 +31,18 @@ class _Query:
     def all(self):
         return self._docs
 
+    def one_or_none(self):
+        return self._docs[0] if self._docs else None
+
 
 class _Db:
-    def __init__(self, docs):
+    def __init__(self, docs, users=None):
         self._docs = docs
+        self._users = users or []
 
-    def query(self, *args, **kwargs):
+    def query(self, model=None, *args, **kwargs):
+        if model is User:
+            return _Query(self._users)
         return _Query(self._docs)
 
 
@@ -44,7 +51,13 @@ def _doc(content=SAMPLE, title="BICT-SEM-1 UPDATED LIST"):
 
 
 def _student(**overrides):
-    values = {"id_number": None, "programme": None, "onboarding_state": "skipped"}
+    values = {
+        "id_number": None,
+        "programme": None,
+        "onboarding_state": "skipped",
+        "phone_number": "23225000000",
+        "otp_verified": False,
+    }
     values.update(overrides)
     return SimpleNamespace(**values)
 
@@ -128,6 +141,35 @@ def test_resolve_identity_does_not_overwrite_a_real_name():
     class_lookup.resolve_identity(_Db([_doc()]), student)
 
     assert student.full_name == "Mary Mahoi"
+
+
+def test_roster_match_verifies_the_student_and_dashboard_user():
+    student = _student(id_number="905004466")
+    user = SimpleNamespace(phone="23225000000", is_verified=False)
+
+    class_lookup.resolve_identity(_Db([_doc()], [user]), student)
+
+    assert student.otp_verified is True
+    assert user.is_verified is True
+
+
+def test_roster_match_verifies_when_answering_a_class_question():
+    student = _student(id_number="905004466")
+    user = SimpleNamespace(phone="23225000000", is_verified=False)
+
+    class_lookup.answer(_Db([_doc()], [user]), student)
+
+    assert student.otp_verified is True
+    assert user.is_verified is True
+
+
+def test_unmatched_id_does_not_verify_the_student():
+    student = _student(id_number="111111111")
+    user = SimpleNamespace(phone="23225000000", is_verified=False)
+
+    assert class_lookup.resolve_identity(_Db([_doc()], [user]), student) is None
+    assert student.otp_verified is False
+    assert user.is_verified is False
 
 
 def test_saved_id_resumes_the_pending_class_question():
