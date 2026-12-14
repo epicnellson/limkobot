@@ -63,3 +63,70 @@ def test_search_without_database_returns_empty():
 
 def test_search_blank_query_returns_empty():
     assert retrieval.search(None, "   ") == []
+
+
+def _chunk(chunk_id, document_id, content, score=0.5, chunk_index=None):
+    return retrieval.RetrievedChunk(
+        chunk_id=chunk_id,
+        document_id=document_id,
+        title="Fee Schedule",
+        category="Fees",
+        content=content,
+        score=score,
+        chunk_index=chunk_index,
+    )
+
+
+def test_cap_per_document_keeps_best_two_chunks():
+    chunks = [
+        _chunk("a", "doc-1", "one", score=0.9),
+        _chunk("b", "doc-1", "two", score=0.8),
+        _chunk("c", "doc-1", "three", score=0.7),
+        _chunk("d", "doc-2", "four", score=0.6),
+    ]
+
+    kept = retrieval._cap_per_document(chunks)
+
+    assert [chunk.chunk_id for chunk in kept] == ["a", "b", "d"]
+
+
+def test_merge_adjacent_rejoins_consecutive_chunks():
+    later = _chunk("b", "doc-1", "USD 900 | Semester 2", chunk_index=4)
+    first = _chunk("a", "doc-1", "Semester 1 |", chunk_index=3)
+    other = _chunk("c", "doc-2", "Elsewhere", chunk_index=0)
+
+    merged = retrieval._merge_adjacent([later, first, other])
+
+    by_doc = {str(chunk.document_id): chunk for chunk in merged}
+    assert len(merged) == 2
+    text = by_doc["doc-1"].content
+    assert text.index("Semester 1") < text.index("USD 900")
+    assert by_doc["doc-1"].score == 0.5
+
+
+def test_merge_adjacent_keeps_non_consecutive_chunks_apart():
+    first = _chunk("a", "doc-1", "part one", chunk_index=1)
+    third = _chunk("c", "doc-1", "part three", chunk_index=3)
+
+    merged = retrieval._merge_adjacent([first, third])
+
+    assert len(merged) == 2
+
+
+def test_dedupe_chunks_drops_repeated_fee_text():
+    original = _chunk("a", "doc-1", "Tuition is USD 1000 per semester.")
+    duplicate = _chunk("b", "doc-2", "Tuition is USD 1000 per semester.")
+    different = _chunk("c", "doc-3", "Registration opens on 1 September.")
+
+    kept = retrieval._dedupe_chunks([original, duplicate, different])
+
+    assert [chunk.chunk_id for chunk in kept] == ["a", "c"]
+
+
+def test_exact_code_boost_rewards_matching_programme_code():
+    match = _chunk("a", "doc-1", "BICT Year 1 tuition is USD 1200.")
+    miss = _chunk("b", "doc-1", "Diploma in Business tuition is USD 900.")
+
+    assert retrieval._exact_code_bonus("fees for BICT", match) > 0
+    assert retrieval._exact_code_bonus("fees for BICT", miss) == 0
+    assert retrieval._exact_code_bonus("fees for bict", match) == 0

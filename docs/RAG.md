@@ -24,8 +24,9 @@ webhook → chat_store (personal) → reply_engine.select_reply
   2. Krio hint → Groq LLM
   3. keyword rules (fees, exam, registration, ...)
   4. RAG (rag_service.try_answer)          ← only if score ≥ RAG_MIN_SCORE
-  5. general Groq LLM
-  6. static fallback text
+  5. optional JSON intent router (LLM_ROUTER_ENABLED, off by default)
+  6. general Groq LLM
+  7. static fallback text
 ```
 
 `rag_service.try_answer` returns `None` (never raises) on disabled RAG, no
@@ -34,6 +35,25 @@ old `(query, conversation_id) -> str` contract and returns the static fallback.
 
 If retrieval hits but the LLM is unavailable, RAG still returns a short
 extractive snippet so the user is not left without an answer.
+
+## Retrieval quality safeguards
+
+Applied in `retrieval.search` before the prompt is built:
+
+- **Two chunks per document.** One long fee schedule can no longer crowd out
+  every other source.
+- **Adjacent chunks are rejoined** (up to 1600 chars) using
+  `chunks.metadata->>'chunk_index'`, so exam/fee tables split mid-row arrive
+  readable.
+- **Exact programme codes win ties.** A typed `BICT`/`DIT` gets +0.12 when the
+  chunk actually contains that code.
+- **Near-identical chunks are dropped** (same normalised text or ≥0.93
+  similarity), which removes re-ingested duplicate fee documents.
+
+`rag_service` also refuses to answer from unrelated text when the question's
+own words are missing: off-vocabulary words need one match, while
+university-vocabulary-only questions ("deadline for registration") require
+every specific word to appear in the retrieved chunks.
 
 ## Schema migration
 

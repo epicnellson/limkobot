@@ -229,6 +229,13 @@ _GENERIC_TERMS = frozenset(
 
 
 def _stem(word: str) -> str:
+    """Crude stem: fold simple plurals, then compare the first five letters."""
+    word = (word or "").lower()
+    if len(word) > 3 and word.endswith("s") and not word.endswith("ss"):
+        word = word[:-1]
+    # "exam" and "examination" share a topic but not a five-letter prefix.
+    if word.startswith("exam"):
+        return "exam"
     return word[:5]
 
 
@@ -256,6 +263,83 @@ def _guard_terms(query: str) -> set[str]:
     }
 
 
+# Filler that says nothing about which page answers the question. Everything
+# else ("deadline", "registration", "semester", "BICT") must actually appear in
+# the retrieved text before a generic-sounding query is answered.
+_FILLER_TERMS = frozenset(
+    {
+        "limkokwing",
+        "university",
+        "school",
+        "student",
+        "students",
+        "information",
+        "info",
+        "detail",
+        "details",
+        "tell",
+        "about",
+        "need",
+        "want",
+        "know",
+        "please",
+        "help",
+        "support",
+        "give",
+        "show",
+        "much",
+        "many",
+        "available",
+        "offer",
+        "offered",
+        "offering",
+        "list",
+        "explain",
+        "describe",
+        "year",
+        "years",
+    }
+)
+
+
+def _specific_terms(query: str) -> set[str]:
+    """Topical query words that must be grounded when there is no rare guard."""
+    words = _words(query)
+    return {
+        _stem(word)
+        for word in words
+        if len(word) >= 3
+        and word not in retrieval._TITLE_STOPWORDS
+        and word not in _FILLER_TERMS
+    }
+
+
+def _chunk_blob(chunks: list[retrieval.RetrievedChunk], limit: int | None = None) -> str:
+    selected = chunks if limit is None else chunks[:limit]
+    return " ".join(
+        _compact(f"{chunk.title} {chunk.content}") for chunk in selected
+    )
+
+
+def _is_off_topic(query: str, chunks: list[retrieval.RetrievedChunk]) -> bool:
+    """True when the retrieved text does not support the question's own words.
+
+    Off-vocabulary words (``noun``) only need one match, because the rest of the
+    sentence is filler. A query made entirely of university vocabulary
+    ("deadline for registration") gets no such guard, so every specific word
+    must be present; otherwise unrelated fee text at 0.42 would be answered as
+    though it were the registration deadline.
+    """
+    if not chunks:
+        return True
+    guard = _guard_terms(query)
+    blob = _chunk_blob(chunks)
+    if guard:
+        return not _contains_any(blob, guard)
+    specific = _specific_terms(query)
+    return bool(specific) and not _covers_guard(blob, specific)
+
+
 def _contains_any(blob: str, stems: set[str]) -> bool:
     if not stems:
         return False
@@ -276,9 +360,7 @@ def _extractive_answer(
     if not chunks:
         return None
 
-    blob = " ".join(_compact(chunk.content).lower() for chunk in chunks[:3])
-    guard = _guard_terms(query)
-    if guard and not _covers_guard(blob, guard):
+    if _is_off_topic(query, chunks[:3]):
         logger.info("Extractive answer rejected as off-topic query=%r", query)
         return None
 
@@ -391,18 +473,13 @@ def _run_pipeline(
             return None
 
         # Loose fuzzy matches can clear MIN_SCORE for an unrelated question
-        # ("What is a noun" matching an admissions page). If none of the
-        # query's off-vocabulary words appear in the retrieved text, treat the
-        # query as off-topic and let the caller answer it generally instead of
-        # handing the model context that will make it refuse.
-        guard = _guard_terms(query)
-        if guard:
-            blob = " ".join(
-                _compact(f"{chunk.title} {chunk.content}") for chunk in chunks
-            )
-            if not _contains_any(blob, guard):
-                logger.info("RAG skipped off-topic query=%r", query)
-                return None
+        # ("What is a noun" matching an admissions page). If the retrieved text
+        # does not contain the question's own words, treat it as off-topic and
+        # let the caller answer generally instead of handing the model context
+        # that will make it refuse.
+        if _is_off_topic(query, chunks):
+            logger.info("RAG skipped off-topic query=%r", query)
+            return None
 
         # Bound the LLM synthesis to whatever remains of the outer RAG budget so
         # the worker finishes (and falls back to the extractive answer) instead

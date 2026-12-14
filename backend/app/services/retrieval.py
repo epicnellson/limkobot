@@ -13,6 +13,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Any
 
 from sqlalchemy import text
@@ -30,6 +31,18 @@ _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 STATEMENT_TIMEOUT_MS = 2000
 CANDIDATE_LIMIT = 60
 VECTOR_CANDIDATE_LIMIT = 200
+
+# At most this many chunks per document reach the answer prompt. Without the cap
+# a single fee schedule with many short chunks crowds out every other source.
+MAX_CHUNKS_PER_DOCUMENT = 2
+# Consecutive chunks from one document are rejoined up to this length, so a
+# table split mid-row ("... Semester 1 | Semester 2 |" / "... USD 900 | ...")
+# arrives as one readable block.
+MAX_MERGED_CHARS = 1600
+# Exact programme codes (BICT, DIT, BBM) are strong signals that fuzzy scoring
+# otherwise dilutes against long programme lists.
+_PROGRAMME_CODE_RE = re.compile(r"\b[A-Z]{2,6}\d{0,3}\b")
+EXACT_CODE_BOOST = 0.12
 
 # Attendance sheets and class lists hold student names, IDs and registration
 # numbers. Their documents stay available to the structured lookups, but their
@@ -83,6 +96,7 @@ class RetrievedChunk:
     category: str | None
     content: str
     score: float
+    chunk_index: int | None = None
 
 
 _cache: dict[tuple, tuple[float, list[RetrievedChunk]]] = {}
@@ -280,7 +294,130 @@ def category_boosts(query: str) -> dict[str, float]:
 
 
 def _rank_score(query: str, chunk: RetrievedChunk, boosts: dict[str, float]) -> float:
-    return chunk.score + boosts.get(str(chunk.category or ""), 0.0)
+    return (
+        chunk.score
+        + boosts.get(str(chunk.category or ""), 0.0)
+        + _exact_code_bonus(query, chunk)
+    )
+
+
+def _query_codes(query: str) -> set[str]:
+    """Uppercase programme codes typed by the student, ignoring stopwords."""
+    codes: set[str] = set()
+    for match in _PROGRAMME_CODE_RE.finditer(query or ""):
+        code = match.group(0).lower()
+        if len(code) < 3 or code in _TITLE_STOPWORDS:
+            continue
+        codes.add(code)
+    return codes
+
+
+def _exact_code_bonus(query: str, chunk: RetrievedChunk) -> float:
+    codes = _query_codes(query)
+    if not codes:
+        return 0.0
+    words = set(re.findall(r"[a-z0-9]+", f"{chunk.title} {chunk.content}".lower()))
+    return EXACT_CODE_BOOST if codes & words else 0.0
+
+
+def _cap_per_document(
+    chunks: list[RetrievedChunk], limit: int = MAX_CHUNKS_PER_DOCUMENT
+) -> list[RetrievedChunk]:
+    """Keep only the best ``limit`` chunks per document, preserving order."""
+    counts: dict[str, int] = {}
+    kept: list[RetrievedChunk] = []
+    for chunk in chunks:
+        key = str(chunk.document_id)
+        if counts.get(key, 0) >= limit:
+            continue
+        counts[key] = counts.get(key, 0) + 1
+        kept.append(chunk)
+    return kept
+
+
+def _merge_adjacent(
+    chunks: list[RetrievedChunk], max_chars: int = MAX_MERGED_CHARS
+) -> list[RetrievedChunk]:
+    """Rejoin runs of consecutive chunks from the same document."""
+    if len(chunks) < 2:
+        return chunks
+
+    by_document: dict[str, list[RetrievedChunk]] = {}
+    for chunk in chunks:
+        by_document.setdefault(str(chunk.document_id), []).append(chunk)
+
+    merged: list[RetrievedChunk] = []
+    for group in by_document.values():
+        ordered = sorted(
+            group,
+            key=lambda c: (c.chunk_index is None, c.chunk_index or 0),
+        )
+        runs: list[list[RetrievedChunk]] = []
+        for chunk in ordered:
+            previous = runs[-1][-1] if runs and runs[-1] else None
+            if (
+                previous is not None
+                and chunk.chunk_index is not None
+                and previous.chunk_index is not None
+                and chunk.chunk_index == previous.chunk_index + 1
+            ):
+                runs[-1].append(chunk)
+            else:
+                runs.append([chunk])
+
+        for run in runs:
+            if len(run) == 1:
+                merged.append(run[0])
+                continue
+            base = max(run, key=lambda c: c.score)
+            bodies: list[str] = []
+            seen: set[str] = set()
+            for chunk in run:
+                body = str(chunk.content or "").strip()
+                if not body or body in seen:
+                    continue
+                seen.add(body)
+                bodies.append(body)
+            content = "\n".join(bodies)[:max_chars].strip()
+            if not content:
+                merged.append(base)
+                continue
+            merged.append(
+                RetrievedChunk(
+                    chunk_id=base.chunk_id,
+                    document_id=base.document_id,
+                    title=base.title,
+                    category=base.category,
+                    content=content,
+                    score=max(chunk.score for chunk in run),
+                    chunk_index=run[0].chunk_index,
+                )
+            )
+    return merged
+
+
+def _normalise_content(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
+
+
+def _dedupe_chunks(
+    chunks: list[RetrievedChunk], threshold: float = 0.93
+) -> list[RetrievedChunk]:
+    """Drop chunks whose text repeats one already selected (re-ingested docs)."""
+    kept: list[RetrievedChunk] = []
+    keys: list[str] = []
+    for chunk in chunks:
+        key = _normalise_content(chunk.content)
+        if not key:
+            continue
+        if any(
+            key == seen or SequenceMatcher(None, key, seen).ratio() >= threshold
+            for seen in keys
+        ):
+            continue
+        kept.append(chunk)
+        keys.append(key)
+    return kept
 
 
 def _cache_get(key: tuple, ttl: int) -> list[RetrievedChunk] | None:
@@ -373,6 +510,8 @@ def _keyword_search(
                d.title AS title,
                d.category AS category,
                c.content AS content,
+               CASE WHEN c.metadata->>'chunk_index' ~ '^[0-9]+$'
+                    THEN (c.metadata->>'chunk_index')::int END AS chunk_index,
                ts_rank_cd(c.content_tsv, plainto_tsquery('simple', :query)) AS ts_rank,
                similarity(c.content, :query) AS trgm,
                GREATEST(
@@ -443,10 +582,19 @@ def _keyword_search(
                 category=_row_value(row, "category"),
                 content=content[:MAX_SNIPPET_CHARS],
                 score=score,
+                chunk_index=_row_value(row, "chunk_index"),
             )
         )
 
     boosts = category_boosts(query)
+    chunks.sort(
+        key=lambda chunk: (
+            -_rank_score(query, chunk, boosts),
+            -chunk.score,
+            str(chunk.chunk_id),
+        )
+    )
+    chunks = _cap_per_document(_merge_adjacent(chunks))
     chunks.sort(
         key=lambda chunk: (
             -_rank_score(query, chunk, boosts),
@@ -475,6 +623,9 @@ def _vector_search(db, *, query: str, top_k: int) -> list[RetrievedChunk]:
                        d.title AS title,
                        d.category AS category,
                        c.content AS content,
+                       CASE WHEN c.metadata->>'chunk_index' ~ '^[0-9]+$'
+                            THEN (c.metadata->>'chunk_index')::int END
+                            AS chunk_index,
                        c.embedding_vec AS embedding_vec
                 FROM chunks c
                 JOIN documents d ON d.id = c.document_id
@@ -507,6 +658,7 @@ def _vector_search(db, *, query: str, top_k: int) -> list[RetrievedChunk]:
                 category=_row_value(row, "category"),
                 content=str(_row_value(row, "content", "") or "")[:MAX_SNIPPET_CHARS],
                 score=score,
+                chunk_index=_row_value(row, "chunk_index"),
             )
         )
 
@@ -551,6 +703,7 @@ def search(
         logger.warning("Keyword retrieval failed; returning no chunks", exc_info=True)
         return []
 
+    chunks = _dedupe_chunks(chunks)
     vector_chunks = _vector_search(db, query=normalized, top_k=top_k)
     if vector_chunks:
         by_id: dict[str, RetrievedChunk] = {str(chunk.chunk_id): chunk for chunk in chunks}
@@ -568,6 +721,7 @@ def search(
                 str(chunk.chunk_id),
             )
         )
+        merged = _dedupe_chunks(_cap_per_document(_merge_adjacent(merged)))
         chunks = merged[:top_k]
 
     _cache_set(cache_key, chunks)

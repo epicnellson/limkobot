@@ -203,3 +203,50 @@ def test_format_context_never_cuts_a_word_in_half(monkeypatch):
 
     assert not context.endswith("wor")
     assert context.split()[-1] in {"word", "3:00pm"}
+
+
+def test_pipeline_skips_generic_query_without_grounding_terms(monkeypatch):
+    called = {}
+
+    def fake_llm(*args, **kwargs):
+        called["ran"] = True
+        return "should not run"
+
+    monkeypatch.setattr(
+        rag_service.retrieval, "search", lambda db, q, **kw: [_chunk(score=0.42)]
+    )
+    monkeypatch.setattr(rag_service, "llm_answer", fake_llm)
+
+    assert (
+        rag_service._run_pipeline(
+            "What is the deadline for registration", None, object()
+        )
+        is None
+    )
+    assert "ran" not in called
+
+
+def test_pipeline_answers_generic_query_when_terms_grounded(monkeypatch):
+    chunk = retrieval.RetrievedChunk(
+        chunk_id="chunk-3",
+        document_id="doc-3",
+        title="Registration",
+        category="registration",
+        content="Registration deadline for semester 1 is 30 September.",
+        score=0.45,
+    )
+    monkeypatch.setattr(
+        rag_service.retrieval, "search", lambda db, q, **kw: [chunk]
+    )
+    monkeypatch.setattr(rag_service, "llm_answer", lambda *a, **k: "Grounded")
+
+    assert (
+        rag_service._run_pipeline(
+            "What is the deadline for registration", None, object()
+        )
+        == "Grounded"
+    )
+
+
+def test_specific_terms_fold_plurals():
+    assert rag_service._specific_terms("fees") == {"fee"}
