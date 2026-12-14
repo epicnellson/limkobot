@@ -20,7 +20,10 @@ _CLASS_QUESTION_RE = re.compile(
     r"my semester|what programme am i|which programme am i|"
     r"what program am i|which program am i|what(?:'s| is) my (?:programme|program)|"
     r"my (?:programme|program)|my (?:class )?timetable|"
-    r"my exam (?:schedule|timetable)|when (?:is|are) my exams?"
+    r"my exam (?:schedule|timetable)|when (?:is|are) my exams?|"
+    r"mi (?:class|semester|programme|program)|"
+    r"wetin (?:na )?mi (?:class|semester|programme|program)|"
+    r"(?:which|what) class i dey"
     r")\b"
 )
 _CLASS_LINE_RE = re.compile(r"(?im)^\s*CLASS:\s*(.+)$")

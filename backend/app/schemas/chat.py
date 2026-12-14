@@ -38,6 +38,7 @@ class ChatReply(BaseModel):
         "llm",
         "followup",
         "fallback",
+        "clarify",
         "welcome",
         "onboarding",
         "personal",

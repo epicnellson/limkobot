@@ -53,6 +53,8 @@ def test_detects_personal_class_questions():
     assert class_lookup.is_class_question("What class am I in?")
     assert class_lookup.is_class_question("which semester am i")
     assert class_lookup.is_class_question("Can you tell me my exam schedule")
+    assert class_lookup.is_class_question("mi class")
+    assert class_lookup.is_class_question("wetin na mi semester")
     assert not class_lookup.is_class_question("How much are the fees?")
 
 

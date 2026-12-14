@@ -63,8 +63,9 @@ def test_menu_help():
 
 def test_menu_digits_outside_menu_get_guidance():
     payload = _ask("12")
-    assert payload["routing"] == "fallback"
+    assert payload["routing"] == "clarify"
     assert payload["bot_message"]["intent_type"] is None
+    assert "1 to 5" in payload["bot_message"]["message_text"]
 
 
 def test_menu_still_runs_rule_keywords():

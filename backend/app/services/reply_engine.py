@@ -20,6 +20,11 @@ WELCOME_TEXT = (
 
 MENU_HINT = menu_block()
 
+CLARIFY_TEXT = (
+    "Sorry, I didn't catch that. Reply a number from 1 to 5 to pick a topic, "
+    "or type your question (for example, \"How much are the fees?\")."
+)
+
 IDENTITY_TEXT = (
     "I'm LimkoBot, Limkokwing University's WhatsApp assistant. I can help with "
     "fees, admissions, programmes, exams, registration, documents, campus "
@@ -491,7 +496,7 @@ def select_reply(
             return rule.get("reply") or FALLBACK_TEXT, name, "rule"
 
     if _is_low_information(text):
-        return FALLBACK_TEXT, None, "fallback"
+        return CLARIFY_TEXT, None, "clarify"
 
     if not rag_attempted:
         rag_reply = _rag(message_text, student)

@@ -187,9 +187,9 @@ def test_low_information_message_skips_llm(monkeypatch):
 
     for junk in ("A", "@", "90500)))))"):
         reply, intent, routing = reply_engine.select_reply(junk)
-        assert reply == reply_engine.FALLBACK_TEXT
+        assert reply == reply_engine.CLARIFY_TEXT
         assert intent is None
-        assert routing == "fallback"
+        assert routing == "clarify"
 
     assert calls == []
 
