@@ -1,4 +1,4 @@
-import json
+﻿import json
 
 from app.config import settings
 from app.services import llm_service
@@ -85,27 +85,25 @@ def test_system_prompt_is_grounded_and_has_no_wrong_fee():
 
     assert "USD 100" not in prompt
     assert "NLE 250" not in prompt
-    assert "ONLY the facts in the Context" in prompt
-    assert "Never add, rename or guess a programme" in prompt
+    assert "use ONLY it for university facts" in prompt
+    assert "Never convert currencies" in prompt
+    assert "Never invent fees" in prompt
     assert "list at most five" not in prompt
 
 
 def test_system_prompt_forbids_extra_sentences_on_missing_info():
     prompt = llm_service.SYSTEM_PROMPT
 
-    assert "do not add any other sentence" in prompt
+    assert "I don't have that detail yet." in prompt
     assert "Reply a number:" in prompt
 
 
 def test_language_rule_keeps_the_whole_reply_in_one_language():
-    for prompt in (llm_service.SYSTEM_PROMPT, llm_service.GENERAL_SYSTEM_PROMPT):
-        assert "write your ENTIRE reply" in prompt
-        assert "Never switch to English partway through the reply" in prompt
-        assert "If mixed, mirror the mix" not in prompt
+    prompt = llm_service.SYSTEM_PROMPT
 
-    assert "in the same language the student used" in (
-        llm_service.GENERAL_SYSTEM_PROMPT
-    )
+    assert "write your ENTIRE reply" in prompt
+    assert "Never switch to English partway through the reply" in prompt
+    assert "If mixed, mirror the mix" not in prompt
 
 
 def test_answer_without_context_uses_general_prompt(monkeypatch):
@@ -133,7 +131,25 @@ def test_answer_with_context_keeps_the_grounded_prompt(monkeypatch):
 def test_general_prompt_never_invents_university_facts():
     prompt = llm_service.GENERAL_SYSTEM_PROMPT
 
-    assert "never invent" in prompt
+    assert "Never invent" in prompt
     assert "NLE 250" not in prompt
     assert "1. Fees" in prompt
-    assert "steer the student back" in prompt
+    assert "steer back to how you can help" in prompt
+
+
+def test_answer_injects_verified_profile_and_pending_intent(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    ok = _FakeResponse(200, {"choices": [{"message": {"content": "Your class."}}]})
+    fake = _FakeClient([ok])
+    monkeypatch.setattr(llm_service.httpx, "Client", lambda timeout: fake)
+
+    llm_service.answer(
+        "what class am i in",
+        student_profile="Name: Mary; Programme: BICT; Semester: 1",
+        pending_intent="my_class",
+    )
+    user = fake.payloads[0]["messages"][1]["content"]
+
+    assert "Name: Mary; Programme: BICT; Semester: 1" in user
+    assert "Pending intent/state: my_class" in user
+    assert "Current date/time:" in user

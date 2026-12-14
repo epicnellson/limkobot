@@ -11,6 +11,7 @@ import time
 import httpx
 
 from app.config import settings
+from app.services import prompts
 
 logger = logging.getLogger(__name__)
 
@@ -22,86 +23,15 @@ TOTAL_TIMEOUT_SECONDS = 15
 # replies get cut mid-sentence (e.g. "Bachelor of Science (Hons").
 MAX_TOKENS = 700
 
-# Shared so the grounded and general replies cannot drift apart: once any Krio
-# is detected the WHOLE reply (including the closing help line) must be Krio.
-# "Mirror the mix" was removed because it produced English/Krio hybrids like
-# "A de fine, tenki. How you dey? If you need any help with Limkokwing...".
-_LANGUAGE_RULE = (
-    "LANGUAGE RULE: decide the student's language from their message. If it "
-    "contains Sierra Leone Krio words or spellings (aw, di, mi, yu, wetin, naw, "
-    "una, abeg, tenki, kushe, kushɛ, de, body, ɔp, ɛp), write your ENTIRE reply "
-    "in Sierra Leone Krio, including any closing or help sentence. Never switch "
-    "to English partway through the reply, and never use Nigerian pidgin such "
-    "as 'How you dey'. If the student writes only English, reply in English. "
-    "Do not mirror a mix: if there is any Krio, reply fully in Krio.\n"
-    "Krio greeting example - Student: Kushɛ, aw di body? Assistant: A de fine, "
-    "tenki. Aw yu de? A de ya fɔ ɛp yu wit Limkokwing: fees, program, exam, "
-    "registration ɔ support."
-)
+# Kept as module attributes for the existing tests and callers; both now render
+# the same production prompt so the grounded and general paths cannot drift.
+SYSTEM_PROMPT = prompts.SYSTEM_PROMPT
+GENERAL_SYSTEM_PROMPT = prompts.SYSTEM_PROMPT
 
 FALLBACK_MODELS = (
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
     "qwen/qwen3.8-27b",
-)
-
-SYSTEM_PROMPT = (
-    "You are LimkoBot, the WhatsApp assistant for Limkokwing University in "
-    "Sierra Leone (Freetown campus). Answer briefly and helpfully, in WhatsApp "
-    "style: short paragraphs separated by one blank line, '- ' bullets when "
-    "listing items, and no markdown tables, headings or code blocks. Keep the "
-    "whole reply under about 1200 characters and always finish on a complete "
-    "sentence.\n"
-    "GROUNDING RULE: use ONLY the facts in the Context block. Copy fees, "
-    "amounts, currencies, dates and programme names exactly as they appear in "
-    "the Context. Never replace them with a different figure, never convert "
-    "currencies, and never use outside knowledge.\n"
-    "PROGRAMMES: when the Context lists programmes, use their exact names. You "
-    "may list every programme that appears in the Context. Never add, rename or "
-    "guess a programme that is not in the Context.\n"
-    "MISSING INFO: if the Context does not contain the answer, do not use "
-    "outside knowledge and do not add any other sentence. Reply with exactly "
-    "this (in Krio if the student wrote Krio) and nothing else:\n"
-    "I don't have that detail yet.\n\n"
-    "Reply a number:\n"
-    "1. Fees\n"
-    "2. Exam schedule\n"
-    "3. Registration\n"
-    "4. Programmes\n"
-    "5. Support\n"
-    + _LANGUAGE_RULE
-    + "\nDo not discuss topics unrelated to the university."
-)
-
-# Used only when there is no retrieved Context: the student asked something the
-# knowledge base did not cover. Brief general answers are allowed, but university
-# facts must still never be invented from memory.
-GENERAL_SYSTEM_PROMPT = (
-    "You are LimkoBot, the WhatsApp assistant for Limkokwing University in "
-    "Sierra Leone (Freetown campus). Answer briefly and helpfully, in WhatsApp "
-    "style: short paragraphs separated by one blank line, '- ' bullets when "
-    "listing items, and no markdown tables, headings or code blocks. Keep the "
-    "whole reply under about 700 characters and always finish on a complete "
-    "sentence.\n"
-    "GENERAL QUESTIONS: you may answer general, non-university questions from "
-    "your own knowledge in one or two short sentences, then steer the student "
-    "back to how you can help with Limkokwing (fees, programmes, exams, "
-    "registration, documents, support) in the same language the student "
-    "used.\n"
-    "UNIVERSITY FACTS: never invent or recall Limkokwing fees, amounts, dates, "
-    "deadlines, programme names, admission requirements, contacts or policies. "
-    "If the question needs one of those, reply with exactly this (in Krio if "
-    "the student wrote Krio) and nothing else:\n"
-    "I don't have that detail yet.\n\n"
-    "Reply a number:\n"
-    "1. Fees\n"
-    "2. Exam schedule\n"
-    "3. Registration\n"
-    "4. Programmes\n"
-    "5. Support\n"
-    "SAFETY: decline anything unsafe, illegal or harmful, and do not write code "
-    "or do homework. Decline in one short sentence, then offer university help.\n"
-    + _LANGUAGE_RULE
 )
 
 
@@ -113,23 +43,22 @@ def _models() -> list[str]:
     return models
 
 
-def answer(
-    question: str, context: str | None = None, timeout: float | None = None
+def chat_completion(
+    messages: list[dict[str, str]],
+    *,
+    temperature: float = 0.3,
+    max_tokens: int = MAX_TOKENS,
+    json_mode: bool = False,
+    timeout: float | None = None,
 ) -> str | None:
-    question = (question or "").strip()
-    if not question or not settings.GROQ_API_KEY:
+    """Return the first usable completion or ``None`` after the model fallbacks."""
+    if not messages or not settings.GROQ_API_KEY:
         return None
-
-    user_content = question
-    system_prompt = GENERAL_SYSTEM_PROMPT
-    if context:
-        user_content = f"Context:\n{context}\n\nStudent question: {question}"
-        system_prompt = SYSTEM_PROMPT
 
     url = f"{settings.GROQ_BASE_URL}/chat/completions"
     headers = {"Authorization": f"Bearer {settings.GROQ_API_KEY}"}
     # Callers inside the RAG budget pass ``timeout`` so the whole fallback loop
-    # finishes before the outer RAG deadline; otherwise keep the default budget.
+    # finishes before the outer deadline; otherwise keep the default budget.
     budget = TOTAL_TIMEOUT_SECONDS
     if timeout is not None:
         budget = min(TOTAL_TIMEOUT_SECONDS, max(0.5, float(timeout)))
@@ -141,45 +70,83 @@ def answer(
             logger.warning("Groq chat budget exhausted before model=%s", model)
             break
 
-        payload = {
-            "model": model,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_content},
-            ],
-            "temperature": 0.3,
-            "max_tokens": MAX_TOKENS,
-        }
+        attempts = (True, False) if json_mode else (False,)
+        for wants_json in attempts:
+            payload = {
+                "model": model,
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+            }
+            if wants_json:
+                payload["response_format"] = {"type": "json_object"}
 
-        try:
-            with httpx.Client(timeout=min(CHAT_TIMEOUT_SECONDS, remaining)) as client:
-                response = client.post(url, headers=headers, json=payload)
-        except Exception:  # noqa: BLE001 - fallback is best-effort
-            logger.exception("Groq chat request failed (model=%s)", model)
-            continue
+            try:
+                with httpx.Client(timeout=min(CHAT_TIMEOUT_SECONDS, remaining)) as client:
+                    response = client.post(url, headers=headers, json=payload)
+            except Exception:  # noqa: BLE001 - fallback is best-effort
+                logger.exception("Groq chat request failed (model=%s)", model)
+                break
 
-        if response.status_code == 404 and "model_not_found" in response.text:
-            logger.warning("Groq model unavailable, trying next: %s", model)
-            continue
+            if response.status_code == 404 and "model_not_found" in response.text:
+                logger.warning("Groq model unavailable, trying next: %s", model)
+                break
 
-        if response.status_code >= 400:
-            logger.warning(
-                "Groq chat HTTP %s (model=%s): %s",
-                response.status_code,
-                model,
-                response.text[:300],
-            )
-            return None
+            if response.status_code == 400 and wants_json:
+                # Older/other Groq models reject response_format; retry plainly.
+                logger.info("Groq model rejected JSON mode, retrying: %s", model)
+                continue
 
-        try:
-            choices = response.json().get("choices") or []
-            content = (choices[0].get("message") or {}).get("content") or ""
-        except Exception:  # noqa: BLE001 - fallback is best-effort
-            logger.exception("Groq chat response was not usable (model=%s)", model)
-            return None
+            if response.status_code >= 400:
+                logger.warning(
+                    "Groq chat HTTP %s (model=%s): %s",
+                    response.status_code,
+                    model,
+                    response.text[:300],
+                )
+                return None
 
-        cleaned = content.strip()
-        if cleaned:
-            return cleaned
+            try:
+                choices = response.json().get("choices") or []
+                content = (choices[0].get("message") or {}).get("content") or ""
+            except Exception:  # noqa: BLE001 - fallback is best-effort
+                logger.exception("Groq chat response was not usable (model=%s)", model)
+                return None
+
+            cleaned = content.strip()
+            if cleaned:
+                return cleaned
+            break
 
     return None
+
+
+def answer(
+    question: str,
+    context: str | None = None,
+    timeout: float | None = None,
+    *,
+    current_datetime: str | None = None,
+    student_profile: str | None = None,
+    pending_intent: str | None = None,
+    conversation_history: str | None = None,
+    lookup_result: str | None = None,
+    detected_intent: str | None = None,
+    message_type: str = "text",
+) -> str | None:
+    question = (question or "").strip()
+    if not question:
+        return None
+
+    messages = prompts.build_answer_messages(
+        question,
+        context=context,
+        current_datetime=current_datetime,
+        student_profile=student_profile,
+        pending_intent=pending_intent,
+        conversation_history=conversation_history,
+        lookup_result=lookup_result,
+        detected_intent=detected_intent,
+        message_type=message_type,
+    )
+    return chat_completion(messages, timeout=timeout)

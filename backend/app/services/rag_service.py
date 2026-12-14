@@ -324,16 +324,21 @@ def _extractive_answer(
 
 
 def _synthesize(
-    query: str, chunks: list[retrieval.RetrievedChunk], timeout: float | None = None
+    query: str,
+    chunks: list[retrieval.RetrievedChunk],
+    timeout: float | None = None,
+    profile: str | None = None,
 ) -> str | None:
     context = _format_context(chunks)
     if not context:
         return None
 
     if timeout is None:
-        generated = llm_answer(query, context=context)
+        generated = llm_answer(query, context=context, student_profile=profile)
     else:
-        generated = llm_answer(query, context=context, timeout=timeout)
+        generated = llm_answer(
+            query, context=context, timeout=timeout, student_profile=profile
+        )
     if generated:
         return generated
     return _extractive_answer(query, chunks)
@@ -345,6 +350,7 @@ def _run_pipeline(
     db,
     programme: str | None = None,
     deadline: float | None = None,
+    profile: str | None = None,
 ) -> str | None:
     if not settings.RAG_ENABLED:
         return None
@@ -402,7 +408,7 @@ def _run_pipeline(
         # the worker finishes (and falls back to the extractive answer) instead
         # of overrunning the timeout and triggering a second, redundant LLM call.
         llm_timeout = None if deadline is None else max(0.5, deadline - time.monotonic())
-        answer = _synthesize(query, chunks, timeout=llm_timeout)
+        answer = _synthesize(query, chunks, timeout=llm_timeout, profile=profile)
         if answer:
             answer_cache.put(query, answer, programme=programme)
         logger.info(
@@ -422,12 +428,17 @@ def _run_pipeline(
 
 
 def _run_with_timeout(
-    query: str, conversation_id: str | None, programme: str | None = None
+    query: str,
+    conversation_id: str | None,
+    programme: str | None = None,
+    profile: str | None = None,
 ) -> str | None:
     """Bound the whole pipeline (retrieval + LLM) by RAG_TIMEOUT_SECONDS."""
     timeout = float(settings.RAG_TIMEOUT_SECONDS)
     if timeout <= 0:
-        return _run_pipeline(query, conversation_id, None, programme=programme)
+        return _run_pipeline(
+            query, conversation_id, None, programme=programme, profile=profile
+        )
 
     if not _MAX_CONCURRENT.acquire(blocking=False):
         logger.warning("RAG concurrency limit reached; skipping query=%r", query)
@@ -444,7 +455,12 @@ def _run_with_timeout(
         try:
             results.put(
                 _run_pipeline(
-                    query, conversation_id, None, programme=programme, deadline=deadline
+                    query,
+                    conversation_id,
+                    None,
+                    programme=programme,
+                    deadline=deadline,
+                    profile=profile,
                 )
             )
         except Exception:  # noqa: BLE001 - never leak from the worker thread
@@ -472,6 +488,28 @@ def _run_with_timeout(
         return None
 
 
+def _profile_text(student) -> str | None:
+    """One-line verified profile for the answer prompt; placeholders skipped."""
+    if student is None:
+        return None
+    name = (getattr(student, "full_name", None) or "").strip()
+    if not name or name.lower().startswith("whatsapp "):
+        name = ""
+    parts: list[str] = []
+    if name:
+        parts.append(f"Name: {name}")
+    programme = (getattr(student, "programme", None) or "").strip()
+    if programme:
+        parts.append(f"Programme: {programme}")
+    semester = str(getattr(student, "semester", None) or "").strip()
+    if semester:
+        parts.append(f"Semester: {semester}")
+    student_id = (getattr(student, "id_number", None) or "").strip()
+    if student_id:
+        parts.append(f"Student ID: {student_id}")
+    return "; ".join(parts) or None
+
+
 def try_answer(
     query: str,
     conversation_id: str | None = None,
@@ -487,12 +525,17 @@ def try_answer(
         return None
 
     programme = (getattr(student, "programme", None) or "").strip() or None
+    profile = _profile_text(student)
 
     if db is not None:
-        return _run_pipeline(query, conversation_id, db, programme=programme)
+        return _run_pipeline(
+            query, conversation_id, db, programme=programme, profile=profile
+        )
     if SessionLocal is None:
         return None
-    return _run_with_timeout(query, conversation_id, programme=programme)
+    return _run_with_timeout(
+        query, conversation_id, programme=programme, profile=profile
+    )
 
 
 def answer(query: str, conversation_id: str | None = None) -> str:

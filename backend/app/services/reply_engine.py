@@ -8,6 +8,7 @@ retrieval, then the free Groq LLM, then the static fallback.
 import re
 from difflib import SequenceMatcher
 
+from app.services import router_service
 from app.services.llm_service import answer as llm_answer
 from app.services.rag_service import FALLBACK_TEXT, try_answer as rag_try_answer
 from app.services.reply_format import menu_block
@@ -23,6 +24,22 @@ MENU_HINT = menu_block()
 CLARIFY_TEXT = (
     "Sorry, I didn't catch that. Reply a number from 1 to 5 to pick a topic, "
     "or type your question (for example, \"How much are the fees?\")."
+)
+
+ASK_ID_TEXT = (
+    "I can check that for you. Please send your student ID number "
+    "(for example 905004466) so I can confirm it."
+)
+
+DISTRESS_TEXT = (
+    "Sorry to hear that. I can help with a Limkokwing issue if you tell me "
+    "what happened. If you'd like to speak with a staff member, reply 5 for "
+    "Support."
+)
+
+UNSUPPORTED_TEXT = (
+    "I can read text and voice notes right now. Please type your question or "
+    "send a voice note."
 )
 
 IDENTITY_TEXT = (
@@ -441,6 +458,67 @@ def menu_intent(message_text: str) -> str | None:
     return option["intent"] if option else None
 
 
+_ROUTER_RAG_INTENTS = frozenset(
+    {
+        "fees",
+        "exam_schedule",
+        "timetable",
+        "registration",
+        "documents",
+        "limkokwing_faq",
+    }
+)
+_ROUTER_PERSONAL_INTENTS = frozenset(
+    {"my_name", "my_class", "my_programme", "my_semester"}
+)
+
+
+def _router_reply(
+    message_text: str, student
+) -> tuple[str, str | None, str] | None:
+    """Optional LLM router; ``None`` keeps the normal fallback path."""
+    decision = router_service.classify(
+        message_text,
+        student_profile=getattr(student, "full_name", None),
+        pending_intent=getattr(student, "pending_intent", None),
+    )
+    if decision is None or decision.confidence < 0.5:
+        return None
+
+    intent = decision.intent
+    if decision.is_correction:
+        return (
+            "Got it. I won't change your record by guessing. Please send the "
+            "correct student ID so I can confirm it.",
+            "correction",
+            "clarify",
+        )
+    if decision.needs_clarification and decision.clarifying_question:
+        return decision.clarifying_question, intent, "clarify"
+    if intent == "unclear":
+        return CLARIFY_TEXT, None, "clarify"
+    if intent == "unsupported_message":
+        return UNSUPPORTED_TEXT, intent, "rule"
+    if intent == "complaint_or_distress" or decision.sentiment == "distressed":
+        return DISTRESS_TEXT, "support", "rule"
+    if intent == "support_human":
+        return _support_reply(student), "support", "rule"
+    if decision.needs_student_id or intent in _ROUTER_PERSONAL_INTENTS:
+        return ASK_ID_TEXT, intent, "clarify"
+    if intent in _ROUTER_RAG_INTENTS:
+        query = decision.entities.topic or message_text
+        reply = _rag(query, student)
+        if reply:
+            return reply, intent, "rag"
+        return None
+    if intent == "greeting":
+        welcome = (
+            KRIO_WELCOME_TEXT if _is_krio(message_text.lower()) else WELCOME_TEXT
+        )
+        return welcome, "greeting", "rule"
+    return None
+
+
 def select_reply(
     message_text: str, last_intent: str | None = None, student=None
 ) -> tuple[str, str | None, str]:
@@ -523,6 +601,9 @@ def select_reply(
             return rag_reply, None, "rag"
 
     if not llm_attempted:
+        routed = _router_reply(message_text, student)
+        if routed is not None:
+            return routed
         generated = llm_answer(message_text)
         if generated:
             return generated, None, "llm"

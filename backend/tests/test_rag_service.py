@@ -31,7 +31,9 @@ def test_try_answer_uses_synthesized_llm_reply(monkeypatch):
         rag_service.retrieval, "search", lambda db, q, **kw: [_chunk()]
     )
     monkeypatch.setattr(
-        rag_service, "llm_answer", lambda query, context=None: "Grounded answer"
+        rag_service,
+        "llm_answer",
+        lambda query, context=None, **kwargs: "Grounded answer",
     )
 
     assert rag_service.try_answer("fees", db=object()) == "Grounded answer"
@@ -87,7 +89,7 @@ def test_pipeline_bounds_llm_timeout_to_deadline(monkeypatch):
         rag_service.retrieval, "search", lambda db, q, **kw: [_chunk()]
     )
 
-    def fake_llm(query, context=None, timeout=None):
+    def fake_llm(query, context=None, timeout=None, **kwargs):
         captured["timeout"] = timeout
         return "Grounded answer"
 
@@ -107,7 +109,7 @@ def test_pipeline_without_deadline_uses_default_llm_timeout(monkeypatch):
         rag_service.retrieval, "search", lambda db, q, **kw: [_chunk()]
     )
 
-    def fake_llm(query, context=None, timeout=None):
+    def fake_llm(query, context=None, timeout=None, **kwargs):
         captured["timeout"] = timeout
         return "Grounded answer"
 
