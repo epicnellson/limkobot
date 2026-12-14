@@ -381,6 +381,24 @@ def _fuzzy_word_match(words: list[str], keyword: str) -> bool:
     return False
 
 
+_SHORTHAND = {
+    "hw": "how",
+    "wat": "what",
+    "u": "you",
+    "ur": "your",
+    "pls": "please",
+    "plz": "please",
+}
+_SHORTHAND_RE = re.compile(
+    r"\b(?:" + "|".join(sorted(_SHORTHAND, key=len, reverse=True)) + r")\b"
+)
+
+
+def _normalise_for_matching(text: str) -> str:
+    """Expand common SMS shorthand before keyword matching."""
+    return _SHORTHAND_RE.sub(lambda match: _SHORTHAND[match.group(0)], text)
+
+
 def _matches(text: str, keyword: str) -> bool:
     if keyword in BOUNDARY_WORDS:
         return re.search(rf"\b{re.escape(keyword)}\b", text) is not None
@@ -435,6 +453,7 @@ def select_reply(
     are narrowed to that student's programme tier.
     """
     text = message_text.lower().strip()
+    match_text = _normalise_for_matching(text)
 
     menu_option = _menu_option(text)
     if menu_option:
@@ -482,7 +501,7 @@ def select_reply(
             return generated, None, "llm"
 
     for name, rule in RULE_INTENTS.items():
-        if any(_matches(text, keyword) for keyword in rule["keywords"]):
+        if any(_matches(match_text, keyword) for keyword in rule["keywords"]):
             if name == "greeting" and _is_krio(text):
                 return KRIO_WELCOME_TEXT, name, "rule"
             if name == "support":

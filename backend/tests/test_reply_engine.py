@@ -165,6 +165,15 @@ def test_registration_topic_tolerates_typo(monkeypatch):
     assert intent == "registration"
 
 
+def test_sms_shorthand_is_expanded_for_matching(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: "Fee answer")
+
+    reply, intent, _ = reply_engine.select_reply("hw much are d fees")
+
+    assert intent == "fees"
+    assert reply == "Fee answer"
+
+
 def test_unrelated_short_message_is_not_fuzzy_matched():
     _, _, routing = reply_engine.select_reply("this is fine")
 
