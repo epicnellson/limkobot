@@ -388,6 +388,40 @@ def test_process_audio_replies_with_voice_and_text(monkeypatch):
     assert sent["audio"] == "out-media-1"
 
 
+def test_process_audio_does_not_read_generic_fallback_aloud(monkeypatch):
+    sent = {"audio": None, "text": None}
+
+    def fake_quick_reply(phone_number, message_text):
+        return webhook.reply_engine.FALLBACK_TEXT, None, "rag"
+
+    monkeypatch.setattr(webhook.chat_store, "quick_reply", fake_quick_reply)
+    monkeypatch.setattr(webhook.chat_store, "record_exchange", lambda *a, **k: None)
+    monkeypatch.setattr(
+        webhook.whatsapp_service, "download_media", lambda _id: (b"audio", "audio/ogg")
+    )
+    monkeypatch.setattr(webhook.voice_service, "transcribe", lambda *a, **k: "wetin yu sabi")
+    monkeypatch.setattr(
+        webhook.voice_service,
+        "synthesize",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("TTS should not run")),
+    )
+    monkeypatch.setattr(
+        webhook.whatsapp_service,
+        "send_message",
+        lambda to_number, text: sent.update(text=text),
+    )
+    monkeypatch.setattr(
+        webhook.whatsapp_service,
+        "send_audio",
+        lambda to_number, media_id: sent.update(audio=media_id),
+    )
+
+    webhook.process_audio_message("155501234567", "media-123")
+
+    assert webhook.reply_engine.is_generic_fallback(sent["text"])
+    assert sent["audio"] is None
+
+
 def test_process_audio_skips_voice_reply_when_disabled(monkeypatch):
     sent = {"audio": None}
 
@@ -639,3 +673,28 @@ def test_process_text_replies_when_claim_granted(monkeypatch):
     webhook._process_text("155501234567", "Hi", "wamid.x")
 
     assert len(called) == 1
+
+
+def test_as_text_unwraps_a_leaked_tuple():
+    from app.services import whatsapp_service
+
+    leaked = ("You are in BICT.", "class_lookup", "class")
+    assert whatsapp_service._as_text(leaked) == "You are in BICT."
+    assert whatsapp_service._as_text(None) == ""
+
+
+def test_answer_and_persist_unwraps_a_tuple_reply(monkeypatch):
+    sent = []
+    leaked = (("You are in BICT.", "class_lookup", "class"), "class_lookup", "class")
+    monkeypatch.setattr(webhook.chat_store, "quick_reply", lambda *a, **k: leaked)
+    monkeypatch.setattr(webhook.chat_store, "record_exchange", lambda *a, **k: None)
+
+    def fake_send(to, text):
+        sent.append(text)
+
+    monkeypatch.setattr(webhook.whatsapp_service, "send_message", fake_send)
+    monkeypatch.setattr(webhook.support_service, "bot_is_paused", lambda *a, **k: False)
+
+    webhook._answer_and_persist("155501234567", "what class am i in")
+
+    assert sent == ["You are in BICT."]

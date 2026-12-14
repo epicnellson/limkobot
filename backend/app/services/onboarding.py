@@ -45,7 +45,7 @@ NEED_ID = (
 )
 
 _SKIP_WORDS = {"skip", "no", "nope", "no thanks", "later", "not now", "prefer not"}
-_ID_RE = re.compile(r"(?<!\d)(\d{6,15})(?!\d)")
+_ID_RE = re.compile(r"(?<!\d)(\d{5,15})(?!\d)")
 _NOISE_RE = re.compile(
     r"(?i)\b(?:my name is|my name's|my full name is|name is|name's|"
     r"my student id is|my id number is|my id is|student id number|"
@@ -125,6 +125,72 @@ def _reply(text: str) -> tuple[str, str, str]:
     return text, "onboarding", "onboarding"
 
 
+_QUESTION_WORDS = frozenset(
+    {
+        "class",
+        "semester",
+        "fee",
+        "fees",
+        "exam",
+        "timetable",
+        "programme",
+        "program",
+        "course",
+        "registration",
+        "register",
+        "result",
+        "results",
+    }
+)
+
+
+def _looks_like_question(body: str) -> bool:
+    """True when the text asks something instead of stating a name."""
+    lowered = (body or "").strip().lower()
+    if _QUESTION_START.match(lowered):
+        return True
+    return any(
+        re.search(rf"\b{re.escape(word)}\b", lowered) for word in _QUESTION_WORDS
+    )
+
+
+def _resolve(db, student) -> dict | None:
+    """Fill name/programme from the class list after an ID is saved."""
+    if db is None:
+        return None
+    from app.services import class_lookup
+
+    return class_lookup.resolve_identity(db, student)
+
+
+def _saved_reply(student, student_id: str) -> tuple[str, str, str]:
+    if _has_real_name(getattr(student, "full_name", None)):
+        return _reply(
+            _DONE.format(name=student.full_name, student_id=student_id)
+        )
+    return _reply(
+        _SAVED_ID.format(
+            suffix=_name_suffix(getattr(student, "full_name", None)),
+            student_id=student_id,
+        )
+    )
+
+
+def _resume_pending(db, student) -> tuple[str, str, str] | None:
+    """Answer the personal question that asked for the ID, now that it is saved."""
+    pending = (getattr(student, "pending_intent", None) or "").strip()
+    if not pending:
+        return None
+    student.pending_intent = None
+    if pending == "class_lookup" and db is not None:
+        from app.services import class_lookup
+
+        answer = class_lookup.answer(db, student)
+        if answer is not None:
+            return _reply(answer[0])
+    return None
+
+
 def _bare_id(body: str) -> bool:
     """True when the message is essentially just a student ID number."""
     match = _ID_RE.search(body)
@@ -177,11 +243,14 @@ def _volunteered_name(body: str, name: str | None) -> bool:
     return len(tokens) >= 2 and capitalized
 
 
-def step(student, message_text: str) -> tuple[str, str, str] | None:
+def step(student, message_text: str, db=None) -> tuple[str, str, str] | None:
     """Advance identity capture; return a reply or None to continue.
 
     A new student is never prompted. Identity is saved only when they volunteer
-    it or when a personal lookup has set ``ID_ONLY``/``AWAITING_NAME``.
+    it or when a personal lookup has set ``ID_ONLY``/``AWAITING_NAME``. ``db`` is
+    optional: when supplied, a captured ID is resolved against the class list so
+    the reply can use the student's real name, and a pending personal question
+    is answered immediately.
     """
     state = (getattr(student, "onboarding_state", None) or NEW).strip().lower()
     if state in (COMPLETE, SKIPPED):
@@ -194,8 +263,11 @@ def step(student, message_text: str) -> tuple[str, str, str] | None:
 
     if state == AWAITING_NAME:
         name = _clean_name(body)
-        if name is None:
-            return _reply("Please reply with your full name, or reply SKIP.")
+        if name is None or _looks_like_question(body):
+            return _reply(
+                "Please reply with your full name (for example, Moses Bangura), "
+                "or reply SKIP."
+            )
         student.full_name = name
         student.onboarding_state = COMPLETE
         return _reply(
@@ -208,16 +280,11 @@ def step(student, message_text: str) -> tuple[str, str, str] | None:
             return _reply(NEED_ID)
         student.id_number = student_id
         student.onboarding_state = COMPLETE
-        if _has_real_name(getattr(student, "full_name", None)):
-            return _reply(
-                _DONE.format(name=student.full_name, student_id=student_id)
-            )
-        return _reply(
-            _SAVED_ID.format(
-                suffix=_name_suffix(getattr(student, "full_name", None)),
-                student_id=student_id,
-            )
-        )
+        _resolve(db, student)
+        resumed = _resume_pending(db, student)
+        if resumed is not None:
+            return resumed
+        return _saved_reply(student, student_id)
 
     name, student_id = parse_identity(body)
 
@@ -229,16 +296,11 @@ def step(student, message_text: str) -> tuple[str, str, str] | None:
         if name:
             student.full_name = name
         student.onboarding_state = COMPLETE
-        if _has_real_name(getattr(student, "full_name", None)):
-            return _reply(
-                _DONE.format(name=student.full_name, student_id=student_id)
-            )
-        return _reply(
-            _SAVED_ID.format(
-                suffix=_name_suffix(getattr(student, "full_name", None)),
-                student_id=student_id,
-            )
-        )
+        _resolve(db, student)
+        resumed = _resume_pending(db, student)
+        if resumed is not None:
+            return resumed
+        return _saved_reply(student, student_id)
 
     # A new student may volunteer their name without an ID; save it so later
     # personal questions can use it. Only clear introductions count, so a

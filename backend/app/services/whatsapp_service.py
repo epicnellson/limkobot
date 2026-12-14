@@ -106,8 +106,22 @@ def mark_read_with_typing(message_id: str) -> dict | None:
         return None
 
 
+def _as_text(text) -> str:
+    """Return a sendable string; never expose a leaked tuple/object to a student."""
+    if isinstance(text, str):
+        return text
+    if isinstance(text, (tuple, list)) and text:
+        logger.warning("Coerced a %s reply to its first text element", type(text).__name__)
+        return _as_text(text[0])
+    return "" if text is None else str(text)
+
+
 def send_message(to_number: str, text: str) -> dict | None:
     """Send a WhatsApp text message via Meta's Graph API."""
+    text = _as_text(text)
+    if not text.strip():
+        logger.warning("Refusing to send an empty message to %s", to_number)
+        return None
     phone_number_id, access_token = _credentials()
 
     if not phone_number_id or not access_token:

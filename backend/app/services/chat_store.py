@@ -140,6 +140,9 @@ def _personal_reply(
     ``("You are in ...", "class_lookup", "class")`` to students as literal text.
     """
     low = " ".join((message_text or "").lower().split())
+    corrected = class_lookup.apply_correction(db, student, message_text)
+    if corrected is not None:
+        return corrected
     full_name = (getattr(student, "full_name", None) or "").strip()
     if any(phrase in low for phrase in _NAME_QUESTIONS):
         if full_name and not full_name.lower().startswith("whatsapp "):
@@ -249,7 +252,7 @@ def _database_quick_reply(
         student, _ = _get_or_create_student(db, phone_number)
         _capture_programme(student, message_text)
         last_intent = _last_intent(db, phone_number)
-        reply = onboarding.step(student, message_text)
+        reply = onboarding.step(student, message_text, db)
         if reply is None:
             reply = _personal_reply(db, student, message_text, last_intent)
         if reply is None:
@@ -385,7 +388,7 @@ def _answer_in_db(
         reply, intent_type, routing = reply_engine.WELCOME_TEXT, "welcome", "welcome"
     else:
         last_intent = _last_intent(db, phone_number)
-        reply = onboarding.step(student, message_text)
+        reply = onboarding.step(student, message_text, db)
         if reply is None:
             reply = _personal_reply(db, student, message_text, last_intent)
         if reply is None:

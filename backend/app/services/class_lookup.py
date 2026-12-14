@@ -24,9 +24,17 @@ _CLASS_QUESTION_RE = re.compile(
     r")\b"
 )
 _CLASS_LINE_RE = re.compile(r"(?im)^\s*CLASS:\s*(.+)$")
-_SEMESTER_RE = re.compile(r"(?i)(?:semester|sem)[\s-]*(\d{1,2})")
-_HEADER_SEMESTER_RE = re.compile(r"(?im)^Semester\(s\):\s*(\d+)\s*$")
+_SEMESTER_RE = re.compile(r"(?i)\b(?:semester|sem)[\s.:#/()\-]*([1-8])(?!\d)")
+_HEADER_SEMESTER_RE = re.compile(r"(?im)^Semester\(s\):\s*([1-8])\b")
 _HEADER_PROGRAMME_RE = re.compile(r"(?im)^Programme\(s\):\s*(.+)$")
+_CORRECTION_RE = re.compile(
+    r"(?i)^\s*(?:no|nope|not|actually|sorry|wrong|correction)\b[^\n]*?"
+    r"\bsem(?:ester)?\b[\s.:#/()\-]*([1-8])(?!\d)"
+)
+_SELF_SEMESTER_RE = re.compile(
+    r"(?i)\bi\s*(?:am|'m)\s*(?:now\s*)?in\s+sem(?:ester)?\b"
+    r"[\s.:#/()\-]*([1-8])(?!\d)"
+)
 
 _NOT_FOUND = (
     "I could not find student ID {student_id} in the class lists I have right "
@@ -54,6 +62,30 @@ def _header_programme(content: str) -> str | None:
         return None
     value = match.group(1).strip()
     return None if ";" in value else (value or None)
+
+
+def semester_correction(message_text: str) -> str | None:
+    """Return the semester from a short self-correction, or None."""
+    for pattern in (_CORRECTION_RE, _SELF_SEMESTER_RE):
+        match = pattern.search(message_text or "")
+        if match:
+            return match.group(1)
+    return None
+
+
+def apply_correction(db, student, message_text: str) -> tuple[str, str, str] | None:
+    """Store a semester self-correction and confirm it, or return None."""
+    value = semester_correction(message_text)
+    if value is None:
+        return None
+    student.semester = value
+    student.pending_intent = None
+    return (
+        f"Thanks, I have noted that you are in Semester {value}. If that is "
+        "still not right, tell a staff member so the class list can be fixed.",
+        "class_lookup",
+        "class",
+    )
 
 
 def _programme_after_class(before: str, class_line: re.Match[str] | None) -> str | None:
@@ -85,7 +117,7 @@ def _extract(content: str, student_id: str) -> dict | None:
     class_name = ""
     if class_line is not None:
         value = re.split(r"\bNO\.?\s*OF\b", class_line.group(1), maxsplit=1)[0]
-        class_name = " ".join(value.split()).strip(" -:|")
+        class_name = " ".join(value.split()).strip(" -:|/")
 
     semester = _semester(class_name) or _header_semester(content)
     programme = _programme_after_class(before, class_line) or _header_programme(content)
@@ -98,22 +130,66 @@ def _extract(content: str, student_id: str) -> dict | None:
     }
 
 
+def _documents_for(db, student_id: str) -> list[Document]:
+    if db is None:
+        return []
+    try:
+        return (
+            db.query(Document)
+            .filter(
+                Document.category == "Academics",
+                Document.content.like(f"%{student_id}%"),
+            )
+            .limit(8)
+            .all()
+        )
+    except Exception:  # noqa: BLE001 - lookups are best effort
+        return []
+
+
+def _apply_profile(student, info: dict) -> None:
+    """Fill name/programme from a matched row without overwriting real values."""
+    name = (info.get("name") or "").strip()
+    current_name = (getattr(student, "full_name", None) or "").strip()
+    if name and (not current_name or current_name.lower().startswith("whatsapp ")):
+        student.full_name = name[:150]
+    programme = (info.get("programme") or "").strip()
+    if programme and not (getattr(student, "programme", None) or "").strip():
+        student.programme = programme[:100]
+    semester = (info.get("semester") or "").strip()
+    if semester and not (getattr(student, "semester", None) or "").strip():
+        student.semester = semester[:10]
+
+
+def resolve_identity(db, student) -> dict | None:
+    """Look the saved student ID up in the class lists and fill the profile.
+
+    Called right after an ID is captured so the bot can greet the student by
+    name and answer class/semester questions without asking for the ID again.
+    Returns the matched info (with ``title``) or ``None``.
+    """
+    student_id = (getattr(student, "id_number", None) or "").strip()
+    if not student_id:
+        return None
+    for doc in _documents_for(db, student_id):
+        info = _extract(doc.content or "", student_id)
+        if info is None:
+            continue
+        info["title"] = doc.title
+        _apply_profile(student, info)
+        return info
+    return None
+
+
 def answer(db, student) -> tuple[str, str, str] | None:
     """Return (reply, intent, routing) for a class question, or None if not one."""
     student_id = (getattr(student, "id_number", None) or "").strip()
     if not student_id:
         student.onboarding_state = onboarding.ID_ONLY
+        student.pending_intent = "class_lookup"
         return onboarding.NEED_ID, "class_lookup", "class"
 
-    docs = (
-        db.query(Document)
-        .filter(
-            Document.category == "Academics",
-            Document.content.like(f"%{student_id}%"),
-        )
-        .limit(8)
-        .all()
-    )
+    docs = _documents_for(db, student_id)
 
     found: list[dict] = []
     seen: set[str] = set()
@@ -131,14 +207,19 @@ def answer(db, student) -> tuple[str, str, str] | None:
             break
 
     if not found:
+        student.pending_intent = None
         return _NOT_FOUND.format(student_id=student_id), "class_lookup", "class"
 
+    student.pending_intent = None
+    for info in found:
+        _apply_profile(student, info)
     programme = next((item["programme"] for item in found if item["programme"]), None)
     if programme and not (getattr(student, "programme", None) or "").strip():
         student.programme = programme[:100]
 
     if len(found) == 1:
         info = found[0]
+        semester = (getattr(student, "semester", None) or "").strip() or info["semester"]
         lines = [
             (
                 f"You are in {info['class_name']}."
@@ -148,8 +229,8 @@ def answer(db, student) -> tuple[str, str, str] | None:
         ]
         if info["programme"]:
             lines.append(f"Programme: {info['programme']}")
-        if info["semester"]:
-            lines.append(f"Semester: {info['semester']}")
+        if semester:
+            lines.append(f"Semester: {semester}")
         lines.append("")
         lines.append("If this is not you, reply with the correct student ID.")
         return "\n".join(lines), "class_lookup", "class"
@@ -160,8 +241,9 @@ def answer(db, student) -> tuple[str, str, str] | None:
         detail = []
         if info["programme"]:
             detail.append(info["programme"])
-        if info["semester"]:
-            detail.append(f"Semester {info['semester']}")
+        semester = (getattr(student, "semester", None) or "").strip() or info["semester"]
+        if semester:
+            detail.append(f"Semester {semester}")
         suffix = f" ({', '.join(detail)})" if detail else ""
         lines.append(f"- {label}{suffix}")
     lines.append("")

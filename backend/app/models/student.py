@@ -25,6 +25,8 @@ class Student(Base):
         String(20), server_default=text("'new'")
     )
     programme: Mapped[str | None] = mapped_column(String(100))
+    semester: Mapped[str | None] = mapped_column(String(10))
+    pending_intent: Mapped[str | None] = mapped_column(String(30))
     otp_verified: Mapped[bool | None] = mapped_column(
         Boolean, server_default=text("false")
     )

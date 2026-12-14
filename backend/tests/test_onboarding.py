@@ -124,3 +124,18 @@ def test_name_without_id_is_saved_without_blocking():
     assert student.onboarding_state == onboarding.COMPLETE
     assert "Thanks, John" in reply
     assert "student ID" in reply
+
+
+def test_awaiting_name_does_not_save_a_question_as_a_name():
+    student = _student(onboarding_state=onboarding.AWAITING_NAME)
+
+    reply, _, _ = onboarding.step(student, "What class am I in")
+
+    assert student.full_name == "WhatsApp 23225000000"
+    assert student.onboarding_state == onboarding.AWAITING_NAME
+    assert "full name" in reply
+
+
+def test_parse_identity_strips_trailing_punctuation():
+    _, student_id = onboarding.parse_identity("90500)))))")
+    assert student_id == "90500"

@@ -67,10 +67,22 @@ def _format_context(chunks: list[retrieval.RetrievedChunk]) -> str:
             continue
         block = f"{_source_line(index, chunk.title, chunk.category)}\n{body}"
         if used + len(block) > MAX_CONTEXT_CHARS:
-            remaining = max(0, MAX_CONTEXT_CHARS - used)
-            if remaining < 120:
+            remaining = MAX_CONTEXT_CHARS - used
+            if remaining < 200:
                 break
-            block = block[:remaining]
+            # Keep whole lines and whole words: cutting mid-token produced
+            # answers like "10:00am to 3:" straight from a truncated context.
+            clipped = block[:remaining]
+            newline = clipped.rfind("\n")
+            if newline >= 120:
+                clipped = clipped[:newline]
+            else:
+                space = clipped.rfind(" ")
+                if space >= 120:
+                    clipped = clipped[:space]
+            block = clipped.rstrip()
+        if not block:
+            break
         blocks.append(block)
         used += len(block)
         if used >= MAX_CONTEXT_CHARS:

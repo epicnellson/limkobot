@@ -69,6 +69,13 @@ def test_claim_outbound_new_allows_send(monkeypatch):
     assert dedupe.claim_outbound("wamid.x", "1555") is True
 
 
+def test_claim_outbound_dedupes_in_memory_after_db_failure(monkeypatch):
+    monkeypatch.setattr(dedupe, "SessionLocal", lambda: _FakeSession("boom"))
+
+    assert dedupe.claim_outbound("wamid.z", "1555") is True
+    assert dedupe.claim_outbound("wamid.z", "1555") is False
+
+
 def test_claim_without_message_id_allows(monkeypatch):
     monkeypatch.setattr(dedupe, "SessionLocal", None)
 

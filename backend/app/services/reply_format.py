@@ -68,7 +68,12 @@ def _cap(
     )
     if boundary >= max_chars // 2:
         return cut[: boundary + 1].rstrip()
-    return cut.rstrip() + "…"
+    # No sentence boundary: cut on a word and drop a dangling colon/comma so a
+    # truncated answer never ends like "10:00am to 3:".
+    space = cut.rfind(" ")
+    if space >= max_chars // 2:
+        cut = cut[:space]
+    return cut.rstrip(" \t:;,.-–—") + "…"
 
 
 def format_reply(

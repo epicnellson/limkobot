@@ -30,6 +30,13 @@ _SEEN_TTL_SECONDS = 600
 _seen: dict[str, float] = {}
 _seen_lock = threading.Lock()
 
+# In-process guard for the outbound claim. The database table is authoritative
+# across workers, but when that write fails we allow the send; remembering it
+# here stops a retry storm from sending the same reply several times.
+_outbound: dict[str, float] = {}
+_outbound_lock = threading.Lock()
+_OUTBOUND_TTL_SECONDS = 600
+
 # Meta retries for up to seven days; keep rows a little longer before pruning.
 _RETENTION_DAYS = 8
 _PRUNE_INTERVAL_SECONDS = 3600
@@ -40,6 +47,8 @@ _prune_lock = threading.Lock()
 def reset_dedupe() -> None:
     with _seen_lock:
         _seen.clear()
+    with _outbound_lock:
+        _outbound.clear()
 
 
 def _remember(message_id: str) -> None:
@@ -98,6 +107,27 @@ def _claim(model, message_id: str, phone_number: str | None) -> bool:
     return True
 
 
+def _remember_outbound(message_id: str) -> None:
+    now = time.monotonic()
+    with _outbound_lock:
+        stale = [k for k, at in _outbound.items() if now - at > _OUTBOUND_TTL_SECONDS]
+        for key in stale:
+            _outbound.pop(key, None)
+        _outbound[message_id] = now
+
+
+def _outbound_recently(message_id: str) -> bool:
+    now = time.monotonic()
+    with _outbound_lock:
+        at = _outbound.get(message_id)
+        if at is None:
+            return False
+        if now - at > _OUTBOUND_TTL_SECONDS:
+            _outbound.pop(message_id, None)
+            return False
+        return True
+
+
 def claim_inbound(message_id: str, phone_number: str | None = None) -> bool:
     """Claim an inbound message id once. Returns False for a duplicate delivery."""
     if not message_id:
@@ -113,4 +143,9 @@ def claim_outbound(message_id: str, phone_number: str | None = None) -> bool:
     """Claim the reply for an inbound message id before sending. False = already sent."""
     if not message_id:
         return True
-    return _claim(OutboundReply, message_id, phone_number)
+    if _outbound_recently(message_id):
+        return False
+    claimed = _claim(OutboundReply, message_id, phone_number)
+    if claimed:
+        _remember_outbound(message_id)
+    return claimed

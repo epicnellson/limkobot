@@ -71,6 +71,9 @@ def _answer_and_persist(
         return None
 
     reply, intent_type, routing = chat_store.quick_reply(from_number, message_text)
+    if isinstance(reply, (tuple, list)):
+        logger.error("Reply engine returned a %s; using its first element", type(reply).__name__)
+        reply = reply[0] if reply else ""
     reply = reply_format.format_for_routing(reply, routing)
     whatsapp_service.send_message(from_number, reply)
     chat_store.record_exchange(
@@ -146,6 +149,11 @@ def process_audio_message(from_number: str, media_id: str) -> None:
     reply, routing = answer
 
     if not settings.VOICE_REPLIES_ENABLED:
+        return
+
+    # Do not read a useless "still learning" message aloud; it sounds worse
+    # than leaving the text reply on screen.
+    if routing == "fallback" or reply_engine.is_generic_fallback(reply):
         return
 
     # A timetable is text-shaped (tables and line breaks); TTS reads it badly.

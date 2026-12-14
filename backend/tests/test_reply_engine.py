@@ -82,6 +82,29 @@ def test_krio_question_prefers_knowledge_base(monkeypatch):
     assert "NLE 250" in reply
 
 
+def test_krio_message_does_not_call_rag_and_llm_twice(monkeypatch):
+    rag_calls = []
+    llm_calls = []
+
+    def fake_rag(query, student=None):
+        rag_calls.append(query)
+        return None
+
+    def fake_llm(text, **kwargs):
+        llm_calls.append(text)
+        return None
+
+    monkeypatch.setattr(reply_engine, "rag_try_answer", fake_rag)
+    monkeypatch.setattr(reply_engine, "llm_answer", fake_llm)
+
+    reply, _intent, routing = reply_engine.select_reply("wetin yu sabi")
+
+    assert reply == reply_engine.FALLBACK_TEXT
+    assert routing == "rag"
+    assert len(rag_calls) == 1
+    assert len(llm_calls) == 1
+
+
 def test_unknown_message_falls_back_to_rag():
     reply, intent, routing = reply_engine.select_reply("tell me a joke")
 

@@ -464,10 +464,14 @@ def select_reply(
                 "followup",
             )
 
+    rag_attempted = False
+    llm_attempted = False
     if _looks_krio(text):
+        rag_attempted = True
         rag_reply = _rag(message_text, student)
         if rag_reply:
             return rag_reply, None, "rag"
+        llm_attempted = True
         generated = llm_answer(message_text)
         if generated:
             return generated, None, "llm"
@@ -489,13 +493,15 @@ def select_reply(
     if _is_low_information(text):
         return FALLBACK_TEXT, None, "fallback"
 
-    rag_reply = _rag(message_text, student)
-    if rag_reply:
-        return rag_reply, None, "rag"
+    if not rag_attempted:
+        rag_reply = _rag(message_text, student)
+        if rag_reply:
+            return rag_reply, None, "rag"
 
-    generated = llm_answer(message_text)
-    if generated:
-        return generated, None, "llm"
+    if not llm_attempted:
+        generated = llm_answer(message_text)
+        if generated:
+            return generated, None, "llm"
 
     return FALLBACK_TEXT, None, "rag"
 
@@ -503,3 +509,9 @@ def select_reply(
 def is_negative(message_text: str) -> bool:
     text = message_text.lower()
     return any(word in text for word in NEGATIVE_WORDS)
+
+
+def is_generic_fallback(reply: str) -> bool:
+    """True when a reply is only the static "still learning" fallback."""
+    head = FALLBACK_TEXT.split("\n", 1)[0].strip()
+    return bool(head) and (reply or "").strip().startswith(head)

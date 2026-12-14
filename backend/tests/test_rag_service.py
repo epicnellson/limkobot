@@ -183,3 +183,21 @@ def test_pipeline_keeps_on_topic_query_with_matching_term(monkeypatch):
         rag_service._run_pipeline("who is the vice chancellor", None, object())
         == "Grounded"
     )
+
+
+def test_format_context_never_cuts_a_word_in_half(monkeypatch):
+    monkeypatch.setattr(rag_service, "MAX_CONTEXT_CHARS", 260)
+    long_line = "Tuition 10:00am to 3:00pm " + ("word " * 100)
+    chunk = retrieval.RetrievedChunk(
+        chunk_id="c",
+        document_id="d",
+        title="Hours",
+        category=None,
+        content=long_line,
+        score=0.9,
+    )
+
+    context = rag_service._format_context([chunk])
+
+    assert not context.endswith("wor")
+    assert context.split()[-1] in {"word", "3:00pm"}

@@ -106,3 +106,98 @@ def test_answer_explains_when_id_is_missing_from_lists():
     reply, _, _ = class_lookup.answer(_Db([]), student)
 
     assert "could not find student ID 905004466" in reply
+
+
+def test_resolve_identity_fills_name_and_programme_from_the_roster():
+    student = _student(id_number="905004466")
+    student.full_name = "WhatsApp 23225000000"
+
+    info = class_lookup.resolve_identity(_Db([_doc()]), student)
+
+    assert info is not None
+    assert student.full_name == "Mary Rashidatu Maiteh Mahoi"
+    assert student.programme.startswith("Bachelor of Science")
+
+
+def test_resolve_identity_does_not_overwrite_a_real_name():
+    student = _student(id_number="905004466")
+    student.full_name = "Mary Mahoi"
+
+    class_lookup.resolve_identity(_Db([_doc()]), student)
+
+    assert student.full_name == "Mary Mahoi"
+
+
+def test_saved_id_resumes_the_pending_class_question():
+    student = _student(onboarding_state=onboarding.ID_ONLY)
+    student.full_name = "WhatsApp 23225000000"
+    student.pending_intent = "class_lookup"
+
+    reply, _, _ = onboarding.step(student, "905004466))", _Db([_doc()]))
+
+    assert student.id_number == "905004466"
+    assert student.full_name == "Mary Rashidatu Maiteh Mahoi"
+    assert "BICT 1101F/ Semester 1" in reply
+    assert student.pending_intent is None
+
+
+def test_asking_for_class_without_an_id_sets_a_pending_intent():
+    student = _student()
+
+    class_lookup.answer(_Db([]), student)
+
+    assert student.pending_intent == "class_lookup"
+
+
+GARBAGE_HEADER = """[Auto-detected metadata]
+Semester(s): 2
+Programme(s): Bachelor of Science in Environmental Management
+[/Auto-detected metadata]
+
+CLASS:  BSEM 3101/ NO. OF CANDIDATES PRESENT:
+Bachelor of Science in Environmental Management
+ATTENDANCE LIST
+1 905007000 John Bangura Male REG-700001
+"""
+
+
+def test_semester_is_not_read_from_inside_a_class_code():
+    info = class_lookup._extract(GARBAGE_HEADER, "905007000")
+
+    assert info is not None
+    assert info["class_name"] == "BSEM 3101"
+    assert info["semester"] == "2"
+
+
+def test_semester_self_correction_is_noticed_and_saved():
+    student = _student(id_number="905004466")
+
+    reply, intent, routing = class_lookup.apply_correction(
+        _Db([]), student, "No I am in semester 2"
+    )
+
+    assert reply is not None
+    assert "Semester 2" in reply
+    assert intent == "class_lookup"
+    assert routing == "class"
+    assert student.semester == "2"
+
+
+def test_bare_i_am_in_semester_is_a_correction():
+    student = _student(id_number="905004466")
+
+    result = class_lookup.apply_correction(_Db([]), student, "i am in semester 3")
+
+    assert result is not None
+    assert student.semester == "3"
+
+
+def test_a_question_about_semester_is_not_a_correction():
+    student = _student(id_number="905004466")
+
+    assert class_lookup.apply_correction(
+        _Db([]), student, "what semester am i"
+    ) is None
+    assert class_lookup.apply_correction(
+        _Db([]), student, "which semester am i in?"
+    ) is None

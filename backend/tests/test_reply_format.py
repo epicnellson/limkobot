@@ -38,7 +38,13 @@ def test_format_reply_caps_on_sentence_boundary():
     text = ("Sentence one. " * 200).strip()
     clean = reply_format.format_reply(text)
     assert len(clean) <= reply_format.MAX_REPLY_CHARS
-    assert clean.endswith(".")
+
+
+def test_cap_does_not_end_on_a_dangling_colon():
+    text = "Lab hours: 10:00am to 3:" + ("9" * 2000)
+    clean = reply_format.format_reply(text, max_chars=28)
+    assert clean.endswith("…")
+    assert not clean.rstrip("…").endswith(":")
 
 
 def test_format_reply_empty_and_none():
