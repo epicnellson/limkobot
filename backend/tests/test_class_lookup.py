@@ -203,3 +203,23 @@ def test_a_question_about_semester_is_not_a_correction():
     assert class_lookup.apply_correction(
         _Db([]), student, "which semester am i in?"
     ) is None
+
+
+def test_ensure_identity_backfills_an_older_saved_id():
+    student = _student(id_number="905004466")
+    student.full_name = "WhatsApp 23225000000"
+
+    info = class_lookup.ensure_identity(_Db([_doc()]), student)
+
+    assert info is not None
+    assert student.full_name == "Mary Rashidatu Maiteh Mahoi"
+    assert student.programme.startswith("Bachelor of Science")
+    assert student.semester == "1"
+
+
+def test_ensure_identity_skips_a_complete_profile():
+    student = _student(id_number="905004466", programme="BICT")
+    student.full_name = "Mary Mahoi"
+
+    assert class_lookup.ensure_identity(_Db([_doc()]), student) is None
+    assert student.full_name == "Mary Mahoi"

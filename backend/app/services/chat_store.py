@@ -140,6 +140,7 @@ def _personal_reply(
     ``("You are in ...", "class_lookup", "class")`` to students as literal text.
     """
     low = " ".join((message_text or "").lower().split())
+    class_lookup.ensure_identity(db, student)
     corrected = class_lookup.apply_correction(db, student, message_text)
     if corrected is not None:
         return corrected

@@ -184,6 +184,22 @@ def resolve_identity(db, student) -> dict | None:
     return None
 
 
+def _needs_identity(student) -> bool:
+    name = (getattr(student, "full_name", None) or "").strip()
+    programme = (getattr(student, "programme", None) or "").strip()
+    placeholder = not name or name.lower().startswith("whatsapp ")
+    return placeholder or not programme
+
+
+def ensure_identity(db, student) -> dict | None:
+    """Backfill name/programme for a saved ID that onboarding never resolved."""
+    if not (getattr(student, "id_number", None) or "").strip():
+        return None
+    if not _needs_identity(student):
+        return None
+    return resolve_identity(db, student)
+
+
 def answer(db, student) -> tuple[str, str, str] | None:
     """Return (reply, intent, routing) for a class question, or None if not one."""
     student_id = (getattr(student, "id_number", None) or "").strip()
