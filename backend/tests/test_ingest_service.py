@@ -94,7 +94,7 @@ def test_rechunk_clears_retrieval_and_answer_caches(monkeypatch):
     assert calls == ["retrieval", "answers"]
 
 
-def test_rechunk_skips_student_records():
+def test_rechunk_indexes_class_lists():
     db = _FakeDB()
     document = SimpleNamespace(
         id=uuid4(),
@@ -105,14 +105,15 @@ def test_rechunk_skips_student_records():
             "NO. ID NUMBER FULL NAME GENDER CODE DATE SIGNATURE\n"
             "1 905005840 Victoria Sally Sesay Female REG-877693"
         ),
-        chunked=True,
+        chunked=False,
     )
 
     count = ingest_service.rechunk_document(db, document)
 
-    assert count == 0
-    assert document.chunked is False
-    assert db.added == []
+    assert count >= 1
+    assert document.chunked is True
+    assert db.added
+    assert all(chunk.document_id == document.id for chunk in db.added)
     assert db.executed == []
 
 

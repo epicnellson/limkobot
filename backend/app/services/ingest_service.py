@@ -41,22 +41,12 @@ def _invalidate_knowledge_caches() -> None:
 def rechunk_document(db, document: Document) -> int:
     """Replace a document's chunks with a fresh deterministic chunk set.
 
-    Student records (attendance sheets and class lists) are deliberately not
-    indexed: they stay available to the structured lookups through
-    ``Document.content`` but can never be retrieved into an LLM answer.
+    Class lists and other academic records are indexed like any other
+    document so they are searchable from the knowledge base.
     """
     db.query(Chunk).filter(Chunk.document_id == document.id).delete(
         synchronize_session=False
     )
-
-    if class_lists.is_student_record(document.content, title=document.title):
-        document.chunked = False
-        db.commit()
-        _invalidate_knowledge_caches()
-        logger.info(
-            "Skipped retrieval indexing for student-record document %s", document.id
-        )
-        return 0
 
     pieces = chunk_text(document.content or "")
     chunks: list[Chunk] = []
