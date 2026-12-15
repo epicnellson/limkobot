@@ -82,6 +82,18 @@ def test_rechunk_empty_content_creates_no_chunks():
     assert document.chunked is True
 
 
+def test_rechunk_clears_retrieval_and_answer_caches(monkeypatch):
+    from app.services import answer_cache, retrieval
+
+    calls = []
+    monkeypatch.setattr(retrieval, "clear_cache", lambda: calls.append("retrieval"))
+    monkeypatch.setattr(answer_cache, "clear", lambda: calls.append("answers"))
+
+    ingest_service.rechunk_document(_FakeDB(), _document())
+
+    assert calls == ["retrieval", "answers"]
+
+
 def test_rechunk_skips_student_records():
     db = _FakeDB()
     document = SimpleNamespace(

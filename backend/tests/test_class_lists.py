@@ -29,6 +29,17 @@ def test_detects_multiple_semesters():
     assert class_lists.detect_semesters(body) == (1, 3, 5)
 
 
+def test_ambiguous_two_digit_semester_is_ignored():
+    assert class_lists.detect_semesters("Semester: 31") == ()
+    assert class_lists.detect_semesters("Semester(s): 31") == ()
+    assert class_lists.detect_semesters("Semester: 13") == ()
+
+
+def test_unambiguous_semester_values_are_parsed():
+    assert class_lists.detect_semesters("Semester: 2") == (2,)
+    assert class_lists.detect_semesters("Semester(s): 12") == (12,)
+
+
 def test_deduplicates_repeated_programme_names():
     body = (
         "BSc Information Technology\n"

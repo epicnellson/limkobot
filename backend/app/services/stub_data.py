@@ -1,5 +1,7 @@
+import hmac
 import logging
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -18,9 +20,18 @@ _conversation_logs = {}
 _document_requests = {}
 _sentiment_flags = {}
 _otps = {}
+_otp_requests = {}
 _last_intents = {}
 
 OTP_TTL_SECONDS = 5 * 60
+OTP_MAX_ATTEMPTS = 5
+OTP_REQUEST_WINDOW_SECONDS = 60
+OTP_REQUEST_MAX_PER_WINDOW = 3
+
+
+class OTPRequestRateLimited(Exception):
+    """Raised when a phone asks for verification codes faster than allowed."""
+
 
 DOC_TYPES = (
     "prospectus",
@@ -54,6 +65,7 @@ def reset() -> None:
         _document_requests.clear()
         _sentiment_flags.clear()
         _otps.clear()
+        _otp_requests.clear()
         _last_intents.clear()
 
 
@@ -81,11 +93,26 @@ def get_student_by_id(student_id: str) -> dict | None:
     return None
 
 
+def _check_otp_request_rate(phone_number: str) -> None:
+    """Allow at most OTP_REQUEST_MAX_PER_WINDOW codes per phone per window."""
+    now = time.monotonic()
+    cutoff = now - OTP_REQUEST_WINDOW_SECONDS
+    with _lock:
+        recent = [t for t in _otp_requests.get(phone_number, []) if t > cutoff]
+        if len(recent) >= OTP_REQUEST_MAX_PER_WINDOW:
+            _otp_requests[phone_number] = recent
+            raise OTPRequestRateLimited(phone_number)
+        recent.append(now)
+        _otp_requests[phone_number] = recent
+
+
 def request_otp(phone_number: str) -> dict:
     """Create/fetch the student and store a fresh 6-digit code (5-min expiry).
 
+    Raises OTPRequestRateLimited when the phone requests codes too quickly.
     Returns {"student": ..., "code": ...} so the router can deliver the code.
     """
+    _check_otp_request_rate(phone_number)
     student = get_or_create_student(phone_number)
     now = datetime.now(timezone.utc)
     code = generate_otp()
@@ -94,6 +121,7 @@ def request_otp(phone_number: str) -> dict:
             "code": code,
             "expires_at": (now + timedelta(seconds=OTP_TTL_SECONDS)).isoformat(),
             "used": False,
+            "attempts": 0,
             "created_at": now.isoformat(),
         }
     return {"student": student, "code": code}
@@ -102,6 +130,9 @@ def request_otp(phone_number: str) -> dict:
 def verify_otp(phone_number: str, code: str) -> dict | None:
     """Validate an unexpired, unused OTP. On success marks it used and sets
     students.otp_verified=True, returning the student. Returns None otherwise.
+
+    Wrong guesses are counted; the code is burned after OTP_MAX_ATTEMPTS so a
+    6-digit code cannot be brute-forced within its lifetime.
     """
     student = _students.get(phone_number)
     if student is None:
@@ -111,7 +142,12 @@ def verify_otp(phone_number: str, code: str) -> dict | None:
         if otp is None:
             return None
         expires_at = datetime.fromisoformat(otp["expires_at"])
-        if otp["used"] or otp["code"] != code or expires_at < datetime.now(timezone.utc):
+        if otp["used"] or expires_at < datetime.now(timezone.utc):
+            return None
+        if not hmac.compare_digest(str(otp["code"]), str(code)):
+            otp["attempts"] = otp.get("attempts", 0) + 1
+            if otp["attempts"] >= OTP_MAX_ATTEMPTS:
+                otp["used"] = True
             return None
         otp["used"] = True
     student["otp_verified"] = True

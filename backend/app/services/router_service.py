@@ -50,5 +50,5 @@ def classify(
     )
     decision = prompts.parse_router_decision(raw)
     if decision is None:
-        logger.info("Router returned no usable decision for %r", text[:80])
+        logger.info("Router returned no usable decision text_chars=%d", len(text))
     return decision

@@ -36,8 +36,19 @@ from app.services import (
 
 logger = logging.getLogger(__name__)
 
+# Postgres rejects NUL and other C0 control bytes in text columns. Strip them
+# before persisting so one odd WhatsApp payload cannot lose the whole exchange.
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+MAX_STORED_TEXT_CHARS = 4096
+
 _known_numbers: set[str] = set()
 _known_lock = threading.Lock()
+
+
+def clean_text(value: str | None, limit: int = MAX_STORED_TEXT_CHARS) -> str:
+    """Return text safe for Postgres, keeping newlines and tabs."""
+    return _CONTROL_CHARS.sub("", value or "")[:limit]
+
 
 # Topic memory for the no-database fallback path. The database path reads the
 # last bot intent from the messages table instead.
@@ -180,6 +191,11 @@ def _personal_reply(
         reply = timetable_lookup.answer(db, student, message_text)
         if reply is not None:
             return reply
+        # No programme or ID yet. Ask for the ID and remember the question so it
+        # is answered as soon as the ID is saved.
+        student.onboarding_state = onboarding.ID_ONLY
+        student.pending_intent = "timetable_lookup"
+        return onboarding.NEED_ID, "timetable", "timetable"
     if class_lookup.is_class_question(message_text):
         return class_lookup.answer(db, student)
     return None
@@ -298,7 +314,7 @@ def record_user_message(
             Message(
                 conversation_id=conversation.id,
                 sender="user",
-                body=message_text,
+                body=clean_text(message_text),
                 message_type=input_type,
             )
         )
@@ -424,6 +440,9 @@ def _persist_exchange(
     user, user_created = _get_or_create_user(db, phone_number)
     student, student_created = _get_or_create_student(db, phone_number)
     conversation = _active_conversation(db, user)
+
+    message_text = clean_text(message_text)
+    reply = clean_text(reply)
 
     user_message = Message(
         conversation_id=conversation.id,

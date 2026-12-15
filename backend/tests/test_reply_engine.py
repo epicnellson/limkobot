@@ -1,3 +1,5 @@
+import pytest
+
 from app.services import reply_engine
 
 
@@ -321,6 +323,23 @@ def test_affirmative_followup_without_kb_hit_has_no_hardcoded_topic(monkeypatch)
     assert "still learning" in reply
 
 
+@pytest.mark.parametrize("text", ["the others", "the rest", "more", "others please"])
+def test_continue_phrase_repeats_last_topic(monkeypatch, text):
+    seen = []
+    monkeypatch.setattr(
+        reply_engine,
+        "rag_try_answer",
+        lambda query: seen.append(query) or "Full list of programmes.",
+    )
+
+    reply, intent, routing = reply_engine.select_reply(text, last_intent="programmes")
+
+    assert routing == "followup"
+    assert intent == "programmes"
+    assert reply == "Full list of programmes."
+    assert seen
+
+
 def test_negative_acknowledges_last_topic():
     reply, intent, routing = reply_engine.select_reply("no thanks", last_intent="fees")
 
@@ -338,3 +357,49 @@ def test_affirmative_with_extra_question_is_not_continuation(monkeypatch):
 
     assert routing == "rule"
     assert intent == "fees"
+
+
+# --- Regression: whole-word routing (no substring topic hijacks) ---
+
+
+def test_coffee_is_not_a_fee_question(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+    monkeypatch.setattr(reply_engine, "llm_answer", lambda _text: None)
+
+    _, intent, _ = reply_engine.select_reply("I need a coffee")
+
+    assert intent != "fees"
+
+
+def test_costume_is_not_a_cost_question(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+    monkeypatch.setattr(reply_engine, "llm_answer", lambda _text: None)
+
+    _, intent, _ = reply_engine.select_reply("I need a costume for the play")
+
+    assert intent != "fees"
+
+
+def test_badge_is_not_distress():
+    assert reply_engine.is_negative("I lost my badge") is False
+    assert reply_engine.is_negative("This is a bad service") is True
+
+
+def test_greeting_with_a_real_topic_answers_the_topic(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: "Fee answer")
+
+    reply, intent, routing = reply_engine.select_reply(
+        "Hello, how much are the fees?"
+    )
+
+    assert intent == "fees"
+    assert routing == "rule"
+    assert reply == "Fee answer"
+
+
+def test_plural_topic_matches_its_rule(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: "Docs")
+
+    _, intent, _ = reply_engine.select_reply("Where are the documents?")
+
+    assert intent == "documents"

@@ -118,16 +118,43 @@ RULE_INTENTS = {
         ),
     },
     "admissions": {
-        "keywords": ("admission", "apply", "enrol", "enroll", "application", "entry"),
+        "keywords": (
+            "admission",
+            "apply",
+            "applying",
+            "applied",
+            "enrol",
+            "enroll",
+            "enrolled",
+            "application",
+            "entry",
+        ),
     },
     "programmes": {
-        "keywords": ("programme", "program", "course", "degree", "diploma", "faculty", "study"),
+        "keywords": (
+            "programme",
+            "program",
+            "course",
+            "degree",
+            "diploma",
+            "faculty",
+            "study",
+            "studying",
+        ),
     },
     "exam_schedule": {
         "keywords": ("exam", "timetable", "test schedule"),
     },
     "registration": {
-        "keywords": ("register", "registration", "semester", "enrolment", "enrollment"),
+        "keywords": (
+            "register",
+            "registering",
+            "registered",
+            "registration",
+            "semester",
+            "enrolment",
+            "enrollment",
+        ),
     },
     "documents": {
         "keywords": ("document", "transcript", "prospectus", "certificate", "letter"),
@@ -159,7 +186,17 @@ RULE_INTENTS = {
     },
 }
 
-NEGATIVE_WORDS = ("bad", "anger", "complaint", "disappointed", "annoyed", "refund", "terrible")
+NEGATIVE_WORDS = (
+    "bad",
+    "anger",
+    "complaint",
+    "complaints",
+    "disappointed",
+    "annoyed",
+    "refund",
+    "refunds",
+    "terrible",
+)
 
 NEGATIVE_SCORE = -0.8
 FLAG_SEVERITY = "high"
@@ -271,6 +308,24 @@ _AFFIRMATIVE_FILLER = _AFFIRMATIVE_CORE | {
 
 _NEGATIVE_CORE = frozenset({"no", "nope", "nah", "n", "cancel", "stop", "not"})
 _NEGATIVE_FILLER = _NEGATIVE_CORE | {"thanks", "thank", "you", "now", "please", "the", "info"}
+
+_CONTINUE_PHRASES = frozenset(
+    {
+        "others",
+        "the others",
+        "others please",
+        "the others please",
+        "rest",
+        "the rest",
+        "the rest of them",
+        "more",
+        "more please",
+    }
+)
+
+
+def _is_continue_phrase(text: str) -> bool:
+    return " ".join(re.findall(r"[a-z]+", text)) in _CONTINUE_PHRASES
 
 
 def _reply_words(text: str) -> list[str]:
@@ -387,6 +442,7 @@ def _looks_krio(text: str) -> bool:
 # ordinary conversation is not pulled into a topic by accident.
 _FUZZY_MIN_KEYWORD_LEN = 4
 _FUZZY_THRESHOLD = 0.82
+_KEYWORD_FORMS: dict[str, tuple[str, ...]] = {}
 
 
 def _fuzzy_word_match(words: list[str], keyword: str) -> bool:
@@ -416,11 +472,34 @@ def _normalise_for_matching(text: str) -> str:
     return _SHORTHAND_RE.sub(lambda match: _SHORTHAND[match.group(0)], text)
 
 
+def _keyword_forms(keyword: str) -> tuple[str, ...]:
+    """Return the keyword plus its common plural, for whole-word matching.
+
+    Matching whole words only is essential: a bare substring test made
+    "coffee" match "fee" and "costume" match "cost", so ordinary messages were
+    routed to the fees topic.
+    """
+    cached = _KEYWORD_FORMS.get(keyword)
+    if cached is not None:
+        return cached
+    forms = {keyword}
+    if " " not in keyword:
+        if keyword.endswith("y") and len(keyword) > 1:
+            forms.add(keyword[:-1] + "ies")
+        elif keyword.endswith(("s", "x", "z", "ch", "sh")):
+            forms.add(keyword + "es")
+        else:
+            forms.add(keyword + "s")
+    _KEYWORD_FORMS[keyword] = tuple(forms)
+    return _KEYWORD_FORMS[keyword]
+
+
 def _matches(text: str, keyword: str) -> bool:
     if keyword in BOUNDARY_WORDS:
         return re.search(rf"\b{re.escape(keyword)}\b", text) is not None
-    if keyword in text:
-        return True
+    for form in _keyword_forms(keyword):
+        if re.search(rf"\b{re.escape(form)}\b", text):
+            return True
     if " " not in keyword and len(keyword) >= _FUZZY_MIN_KEYWORD_LEN:
         words = re.findall(r"[a-zɛɔã]+", text)
         return _fuzzy_word_match(words, keyword)
@@ -557,6 +636,8 @@ def select_reply(
         )
 
     if last_intent:
+        if _is_continue_phrase(text):
+            return _continue_intent(last_intent, student=student)
         if _is_affirmative(text):
             return _continue_intent(last_intent, student=student)
         if _is_negative_reply(text):
@@ -578,19 +659,29 @@ def select_reply(
         if generated:
             return generated, None, "llm"
 
-    for name, rule in RULE_INTENTS.items():
-        if any(_matches(match_text, keyword) for keyword in rule["keywords"]):
-            if name == "greeting" and _is_krio(text):
-                return KRIO_WELCOME_TEXT, name, "rule"
-            if name == "support":
-                return _support_reply(student), name, "rule"
-            if name in RAG_FIRST_INTENTS:
-                return (
-                    _rag(message_text, student) or FALLBACK_TEXT,
-                    name,
-                    "rule",
-                )
-            return rule.get("reply") or FALLBACK_TEXT, name, "rule"
+    matched = [
+        name
+        for name, rule in RULE_INTENTS.items()
+        if any(_matches(match_text, keyword) for keyword in rule["keywords"])
+    ]
+    if matched:
+        chosen = matched[0]
+        # "Hi, what are the fees?" contains a greeting and a real topic. The
+        # topic must win so the student is not shown the welcome menu again.
+        topics = [
+            name
+            for name in matched
+            if name in RAG_FIRST_INTENTS or name == "support"
+        ]
+        if chosen in ("greeting", "identity") and topics:
+            chosen = topics[0]
+        if chosen == "greeting" and _is_krio(text):
+            return KRIO_WELCOME_TEXT, chosen, "rule"
+        if chosen == "support":
+            return _support_reply(student), chosen, "rule"
+        if chosen in RAG_FIRST_INTENTS:
+            return _rag(message_text, student) or FALLBACK_TEXT, chosen, "rule"
+        return RULE_INTENTS[chosen].get("reply") or FALLBACK_TEXT, chosen, "rule"
 
     if _is_low_information(text):
         return CLARIFY_TEXT, None, "clarify"
@@ -611,9 +702,12 @@ def select_reply(
     return FALLBACK_TEXT, None, "rag"
 
 
+_NEGATIVE_RE = re.compile(r"\b(?:" + "|".join(NEGATIVE_WORDS) + r")\b")
+
+
 def is_negative(message_text: str) -> bool:
-    text = message_text.lower()
-    return any(word in text for word in NEGATIVE_WORDS)
+    # Whole-word matching only: a substring test flagged "badge" as distress.
+    return _NEGATIVE_RE.search((message_text or "").lower()) is not None
 
 
 def is_generic_fallback(reply: str) -> bool:

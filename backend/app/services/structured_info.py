@@ -113,6 +113,43 @@ _GENERIC_PROGRAMME_WORDS = frozenset(
         "help",
         "please",
         "tell",
+        "different",
+        "full",
+        "entire",
+        "complete",
+        "whole",
+        "various",
+        "currently",
+        "current",
+        "latest",
+        "recent",
+        "types",
+        "type",
+        "kinds",
+        "kind",
+        "limkokwing",
+        "limkokwings",
+        "university",
+        "uni",
+        "college",
+        "campus",
+        "sierra",
+        "leone",
+        "offers",
+        "offering",
+        "provide",
+        "provides",
+        "run",
+        "runs",
+        "catalogue",
+        "catalog",
+        "directory",
+        "faculties",
+        "give",
+        "show",
+        "find",
+        "see",
+        "explore",
     }
 )
 
@@ -122,6 +159,7 @@ def _names_specific_programme(query: str) -> bool:
     return any(
         len(word) >= 4 and word not in _GENERIC_PROGRAMME_WORDS for word in words
     )
+
 
 DOC_TITLES = ("Programme Tuition", "Tuition Fees", "Academic Programmes")
 
@@ -199,13 +237,21 @@ def _fee_lines(text: str) -> list[str]:
     return picked
 
 
+def _programme_title(line: str) -> str:
+    """Drop the description some catalogue lines append after the programme name."""
+    name = line.split(". ", 1)[0].strip()
+    return name.rstrip(".").strip()
+
+
 def _programme_lines(text: str) -> list[str]:
     picked: list[str] = []
     for line in _lines(text):
         if line.startswith("- "):
-            picked.append(line[2:].strip())
+            picked.append(_programme_title(line[2:].strip()))
         elif _NUMBERED_LINE.match(line):
-            picked.append(_NUMBERED_LINE.sub("", line, count=1).strip())
+            picked.append(
+                _programme_title(_NUMBERED_LINE.sub("", line, count=1).strip())
+            )
     return picked
 
 
@@ -286,7 +332,7 @@ def answer(db, query: str, programme: str | None = None) -> str | None:
     try:
         documents = _load_documents(db, DOC_TITLES)
     except Exception:  # noqa: BLE001 - structured lookup must never break RAG
-        logger.exception("Structured lookup query failed for query=%r", query)
+        logger.exception("Structured lookup query failed for query_chars=%d", len(query))
         return None
     if not documents:
         return None

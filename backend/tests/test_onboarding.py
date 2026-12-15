@@ -139,3 +139,57 @@ def test_awaiting_name_does_not_save_a_question_as_a_name():
 def test_parse_identity_strips_trailing_punctuation():
     _, student_id = onboarding.parse_identity("90500)))))")
     assert student_id == "90500"
+
+
+# --- Regression: messy IDs, corrections and pass-through ---
+
+
+def test_messy_id_with_trailing_punctuation_is_saved():
+    student = _student()
+
+    reply, _, _ = onboarding.step(student, "90500)))))")
+
+    assert student.id_number == "90500"
+    assert student.onboarding_state == onboarding.COMPLETE
+    assert "90500" in reply
+
+
+def test_id_only_question_passes_through_instead_of_being_swallowed():
+    student = _student(onboarding_state=onboarding.ID_ONLY)
+
+    assert onboarding.step(student, "What class am I in?") is None
+    assert student.onboarding_state == onboarding.ID_ONLY
+
+
+def test_complete_student_can_correct_the_saved_id():
+    student = _student(
+        onboarding_state=onboarding.COMPLETE,
+        id_number="905004466",
+        full_name="John Bangura",
+    )
+
+    reply, _, _ = onboarding.step(student, "my student id is 905004467")
+
+    assert student.id_number == "905004467"
+    assert "905004467" in reply
+
+
+def test_complete_student_phone_number_is_not_saved_as_id():
+    student = _student(
+        onboarding_state=onboarding.COMPLETE,
+        id_number="905004466",
+        full_name="John Bangura",
+    )
+
+    assert onboarding.step(student, "call me on 076123456") is None
+    assert student.id_number == "905004466"
+
+
+def test_complete_student_same_id_is_ignored():
+    student = _student(
+        onboarding_state=onboarding.COMPLETE,
+        id_number="905004466",
+        full_name="John Bangura",
+    )
+
+    assert onboarding.step(student, "905004466") is None

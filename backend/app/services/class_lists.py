@@ -91,9 +91,10 @@ _CLASS_LIST_HINTS = (
 )
 
 _SEMESTER_GROUP_RE = re.compile(r"(?i)\bsemesters?\b([^\n.;]{0,30})")
-_SINGLE_DIGIT_RE = re.compile(r"(?<!\d)([1-8])(?!\d)")
+_SEMESTER_VALUE = r"(?:1[0-2]|[1-9])"
+_SINGLE_DIGIT_RE = re.compile(rf"(?<!\d)({_SEMESTER_VALUE})(?!\d)")
 _SEMESTER_ORDINAL_RE = re.compile(
-    r"(?i)\b([1-8])(?:st|nd|rd|th)\s+semester\b"
+    rf"(?i)\b({_SEMESTER_VALUE})(?:st|nd|rd|th)\s+semester\b"
 )
 _SEMESTER_WORDS = {
     "first": 1,

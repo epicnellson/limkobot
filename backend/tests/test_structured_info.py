@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.services import structured_info
 
 FEE_TEXT = """
@@ -62,6 +64,54 @@ def test_answer_programmes_from_documents(monkeypatch):
     assert reply is not None
     assert "Diploma in Information Technology" in reply
     assert "BSc (Hons) Software Engineering" in reply
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "full list of programmes and courses offered",
+        "Can I know the different courses Limkokwing offer",
+        "Can I know the different programs Limkokwing offer",
+        "list all the courses offered at Limkokwing University",
+        "show me the programmes available at the university",
+        "what types of courses do you offer",
+    ],
+)
+def test_programme_list_questions_use_structured_list(monkeypatch, query):
+    text = "- Diploma in Information Technology\n- BSc (Hons) Software Engineering"
+    monkeypatch.setattr(
+        structured_info, "_load_documents", lambda db, fragments: [_Doc(text)]
+    )
+    reply = structured_info.answer(object(), query)
+    assert reply is not None
+    assert "Diploma in Information Technology" in reply
+    assert "BSc (Hons) Software Engineering" in reply
+
+
+def test_numbered_programme_catalogue_drops_descriptions():
+    text = (
+        "1. BA (Hons) Broadcasting and Journalism. A practical programme in media.\n"
+        "2. BSc (Hons) Business Information Technology.\n"
+    )
+    lines = structured_info._programme_lines(text)
+    assert lines == [
+        "BA (Hons) Broadcasting and Journalism",
+        "BSc (Hons) Business Information Technology",
+    ]
+
+
+def test_full_programme_list_is_not_truncated(monkeypatch):
+    names = [f"Bachelor of Science (Hons) in Programme {n}" for n in range(1, 25)]
+    text = "\n".join(
+        f"{i}. {name}. A comprehensive programme of study." for i, name in enumerate(names, 1)
+    )
+    monkeypatch.setattr(
+        structured_info, "_load_documents", lambda db, fragments: [_Doc(text)]
+    )
+    reply = structured_info.answer(object(), "full list of programmes and courses offered")
+    assert reply is not None
+    assert all(name in reply for name in names)
+    assert len(reply) <= 1600
 
 
 def test_answer_fee_personalises_degree_tier(monkeypatch):

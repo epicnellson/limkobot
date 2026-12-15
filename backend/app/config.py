@@ -22,6 +22,13 @@ class Settings:
     APP_NAME = "LimkoBot API"
     APP_VERSION = "0.1.2"
     DEBUG = os.getenv("DEBUG", "false").lower() == "true"
+    # "production" enables stricter startup checks (real JWT secret, Meta app
+    # secret). Defaults to development so local runs and tests are unchanged.
+    ENVIRONMENT = os.getenv("ENVIRONMENT", "development").strip().lower()
+
+    # Optional comma-separated browser origins for the dashboard. When unset the
+    # API keeps a permissive (credential-less) CORS policy for public clients.
+    CORS_ORIGINS = os.getenv("CORS_ORIGINS", "").strip()
 
     SUPABASE_URL = os.getenv("SUPABASE_URL", "")
     SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", os.getenv("SUPABASE_KEY", ""))
@@ -135,6 +142,19 @@ class Settings:
     EMBEDDINGS_BASE_URL = os.getenv("EMBEDDINGS_BASE_URL", "")
     EMBEDDINGS_MODEL = os.getenv("EMBEDDINGS_MODEL", "")
     EMBEDDINGS_DIMENSIONS = int(os.getenv("EMBEDDINGS_DIMENSIONS", "384"))
+
+    def cors_origins(self) -> list[str]:
+        """Explicit allowed browser origins, or [] to keep the open policy.
+
+        Bearer-token auth never relies on cookies, so the open policy disables
+        credentials and remains safe for a public API; set CORS_ORIGINS to lock
+        the dashboard down to known origins.
+        """
+        return [
+            origin.strip()
+            for origin in (self.CORS_ORIGINS or "").split(",")
+            if origin.strip()
+        ]
 
 
 settings = Settings()

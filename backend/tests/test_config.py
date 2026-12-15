@@ -1,4 +1,8 @@
 from app import config
+import pytest
+
+from app.config import settings
+from main import _check_production_secrets
 
 
 def test_database_url_normalizes_plain_postgres(monkeypatch):
@@ -23,3 +27,19 @@ def test_database_url_preserves_psycopg_url(monkeypatch):
 def test_database_url_preserves_sqlite(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "sqlite:///./test.db")
     assert config._database_url() == "sqlite:///./test.db"
+
+
+def test_production_requires_jwt_secret(monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "JWT_SECRET_KEY", "change-me-in-production")
+    monkeypatch.setenv("WHATSAPP_APP_SECRET", "abc")
+    with pytest.raises(RuntimeError, match="JWT_SECRET_KEY"):
+        _check_production_secrets()
+
+
+def test_production_requires_whatsapp_app_secret(monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "JWT_SECRET_KEY", "a-strong-secret-value")
+    monkeypatch.delenv("WHATSAPP_APP_SECRET", raising=False)
+    with pytest.raises(RuntimeError, match="WHATSAPP_APP_SECRET"):
+        _check_production_secrets()

@@ -113,6 +113,18 @@ def set_user_role(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
+    if role != "admin" and user.id == _admin.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You cannot remove your own admin role",
+        )
+    if user.role == "admin" and role != "admin":
+        admins = db.query(func.count(User.id)).filter(User.role == "admin").scalar() or 0
+        if admins <= 1:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot demote the last remaining admin",
+            )
     user.role = role
     db.commit()
     db.refresh(user)

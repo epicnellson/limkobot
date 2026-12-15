@@ -361,7 +361,7 @@ def _extractive_answer(
         return None
 
     if _is_off_topic(query, chunks[:3]):
-        logger.info("Extractive answer rejected as off-topic query=%r", query)
+        logger.info("Extractive answer rejected as off-topic query_chars=%d", len(query))
         return None
 
     terms = _selectable_terms(query)
@@ -448,14 +448,18 @@ def _run_pipeline(
         structured = structured_info.answer(db, query, programme=programme)
         if structured:
             logger.info(
-                "Structured answer query=%r conversation=%s", query, conversation_id
+                "Structured answer query_chars=%d conversation=%s",
+                len(query),
+                conversation_id,
             )
             return structured
 
         cached = answer_cache.get(query, programme=programme)
         if cached:
             logger.info(
-                "Answer cache hit query=%r conversation=%s", query, conversation_id
+                "Answer cache hit query_chars=%d conversation=%s",
+                len(query),
+                conversation_id,
             )
             return cached
 
@@ -478,7 +482,7 @@ def _run_pipeline(
         # let the caller answer generally instead of handing the model context
         # that will make it refuse.
         if _is_off_topic(query, chunks):
-            logger.info("RAG skipped off-topic query=%r", query)
+            logger.info("RAG skipped off-topic query_chars=%d", len(query))
             return None
 
         # Bound the LLM synthesis to whatever remains of the outer RAG budget so
@@ -489,8 +493,8 @@ def _run_pipeline(
         if answer:
             answer_cache.put(query, answer, programme=programme)
         logger.info(
-            "RAG answer query=%r conversation=%s chunks=%s score=%.3f",
-            query,
+            "RAG answer query_chars=%d conversation=%s chunks=%s score=%.3f",
+            len(query),
             conversation_id,
             len(chunks),
             best,

@@ -27,16 +27,21 @@ _CLASS_QUESTION_RE = re.compile(
     r")\b"
 )
 _CLASS_LINE_RE = re.compile(r"(?im)^\s*CLASS:\s*(.+)$")
-_SEMESTER_RE = re.compile(r"(?i)\b(?:semester|sem)[\s.:#/()\-]*([1-8])(?!\d)")
-_HEADER_SEMESTER_RE = re.compile(r"(?im)^Semester\(s\):\s*([1-8])\b")
+_SEMESTER_VALUE = r"(?:1[0-2]|[1-9])"
+_SEMESTER_RE = re.compile(
+    rf"(?i)\b(?:semester|sem)[\s.:#/()\-]*(?<!\d)({_SEMESTER_VALUE})(?!\d)"
+)
+_HEADER_SEMESTER_RE = re.compile(
+    rf"(?im)^Semester\(s\):\s*(?<!\d)({_SEMESTER_VALUE})\b"
+)
 _HEADER_PROGRAMME_RE = re.compile(r"(?im)^Programme\(s\):\s*(.+)$")
 _CORRECTION_RE = re.compile(
     r"(?i)^\s*(?:no|nope|not|actually|sorry|wrong|correction)\b[^\n]*?"
-    r"\bsem(?:ester)?\b[\s.:#/()\-]*([1-8])(?!\d)"
+    rf"\bsem(?:ester)?\b[\s.:#/()\-]*(?<!\d)({_SEMESTER_VALUE})(?!\d)"
 )
 _SELF_SEMESTER_RE = re.compile(
     r"(?i)\bi\s*(?:am|'m)\s*(?:now\s*)?in\s+sem(?:ester)?\b"
-    r"[\s.:#/()\-]*([1-8])(?!\d)"
+    rf"[\s.:#/()\-]*(?<!\d)({_SEMESTER_VALUE})(?!\d)"
 )
 
 _NOT_FOUND = (

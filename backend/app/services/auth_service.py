@@ -1,5 +1,5 @@
 import datetime
-import random
+import secrets
 
 import bcrypt
 from jose import JWTError, jwt
@@ -32,7 +32,7 @@ def verify_password(password: str, hashed_password: str | None) -> bool:
 
 
 def generate_otp(length: int = 6) -> str:
-    return "".join(random.choices("0123456789", k=length))
+    return "".join(secrets.choice("0123456789") for _ in range(length))
 
 
 def create_access_token(user_id: str, phone: str, role: str) -> str:

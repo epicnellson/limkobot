@@ -1,4 +1,5 @@
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, status
@@ -23,10 +24,31 @@ from app.routers import (
 
 logger = logging.getLogger(__name__)
 
+_PRODUCTION_ENVIRONMENTS = frozenset({"production", "prod"})
+_DEFAULT_JWT_SECRETS = frozenset(
+    {"", "change-me-in-production", "your_secret_key_here", "secret"}
+)
+
+
+def _check_production_secrets() -> None:
+    """Refuse to boot production with default secrets or unsigned webhooks."""
+    if settings.ENVIRONMENT not in _PRODUCTION_ENVIRONMENTS:
+        return
+    if settings.JWT_SECRET_KEY in _DEFAULT_JWT_SECRETS:
+        raise RuntimeError(
+            "JWT_SECRET_KEY must be set to a strong secret when ENVIRONMENT=production"
+        )
+    if not os.getenv("WHATSAPP_APP_SECRET", "").strip():
+        raise RuntimeError(
+            "WHATSAPP_APP_SECRET must be set when ENVIRONMENT=production so "
+            "WhatsApp webhook signatures are verified"
+        )
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_database()
+    _check_production_secrets()
     if not (settings.OPENAI_API_KEY or settings.GROQ_API_KEY):
         logger.warning(
             "No LLM key configured (OPENAI_API_KEY/GROQ_API_KEY); answers use "
@@ -53,11 +75,13 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS for admin dashboard
+# CORS for the admin dashboard. Auth is bearer-token based, never cookie based,
+# so credentials stay off; set CORS_ORIGINS to restrict the allowed origins.
+_cors_origins = settings.cors_origins()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins or ["*"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

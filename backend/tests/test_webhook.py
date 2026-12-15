@@ -351,6 +351,33 @@ def test_process_audio_without_transcription_falls_back_to_text(monkeypatch):
     assert "type your question" in sent["text"].lower()
 
 
+def test_process_audio_treats_control_only_transcript_as_empty(monkeypatch):
+    sent = {}
+    answered = []
+
+    monkeypatch.setattr(
+        webhook.whatsapp_service, "download_media", lambda _id: (b"audio", "audio/ogg")
+    )
+    monkeypatch.setattr(
+        webhook.voice_service, "transcribe", lambda *a, **k: " \x00\x01\n\t "
+    )
+    monkeypatch.setattr(
+        webhook.whatsapp_service,
+        "send_message",
+        lambda _to, text: sent.update(text=text),
+    )
+    monkeypatch.setattr(
+        webhook,
+        "_answer_and_persist",
+        lambda *a, **k: answered.append(a),
+    )
+
+    webhook.process_audio_message("155501234567", "media-123")
+
+    assert "type your question" in sent["text"].lower()
+    assert answered == []
+
+
 def test_process_audio_replies_with_voice_and_text(monkeypatch):
     sent = {"text": None, "audio": None}
     answered = {}
@@ -698,3 +725,50 @@ def test_answer_and_persist_unwraps_a_tuple_reply(monkeypatch):
     webhook._answer_and_persist("155501234567", "what class am i in")
 
     assert sent == ["You are in BICT."]
+
+
+def test_unsupported_message_reply_is_sent_only_once_per_message_id(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        webhook,
+        "process_unsupported_message",
+        lambda from_number, message_type: calls.append((from_number, message_type)),
+    )
+
+    webhook._process_unsupported("155501234567", "image", "wamid.dedupe.unsupported")
+    webhook._process_unsupported("155501234567", "image", "wamid.dedupe.unsupported")
+
+    assert calls == [("155501234567", "image")]
+
+
+def test_verify_rejects_empty_token_when_configured(monkeypatch):
+    monkeypatch.setenv("WEBHOOK_VERIFY_TOKEN", "test_verify_token")
+    with TestClient(app) as client:
+        response = client.get(
+            "/webhook/whatsapp",
+            params={"hub.mode": "subscribe", "hub.challenge": "12345"},
+        )
+    assert response.status_code == 403
+
+
+def test_webhook_strips_control_bytes_from_inbound_text(monkeypatch):
+    captured = {}
+
+    def fake_process_message(from_number, message_text):
+        captured["text"] = message_text
+
+    payload = json.loads(json.dumps(MESSAGE_PAYLOAD))
+    payload["entry"][0]["changes"][0]["value"]["messages"][0]["text"]["body"] = (
+        "Fees\x00?\x01"
+    )
+    payload["entry"][0]["changes"][0]["value"]["messages"][0]["id"] = (
+        "wamid.control-bytes"
+    )
+
+    monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "123456789012345")
+    monkeypatch.setattr(webhook, "process_message", fake_process_message)
+    with TestClient(app) as client:
+        response = client.post("/webhook/whatsapp", json=payload)
+
+    assert response.status_code == 200
+    assert captured["text"] == "Fees?"

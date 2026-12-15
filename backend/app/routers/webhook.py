@@ -18,6 +18,7 @@ from app.services import (
     voice_service,
     whatsapp_service,
 )
+from app.services.privacy import mask_phone
 
 router = APIRouter(tags=["webhook"])
 
@@ -67,7 +68,7 @@ def _answer_and_persist(
         # A staff member owns this chat; store the message so it shows up in
         # the Support Inbox and stay silent.
         chat_store.record_user_message(from_number, message_text, input_type=input_type)
-        logger.info("Bot paused for %s; message stored for staff", from_number)
+        logger.info("Bot paused for %s; message stored for staff", mask_phone(from_number))
         return None
 
     reply, intent_type, routing = chat_store.quick_reply(from_number, message_text)
@@ -86,16 +87,20 @@ def _answer_and_persist(
 
 def process_message(from_number: str, message_text: str) -> None:
     """Answer an incoming WhatsApp text message with a menu/rule/RAG reply."""
-    logger.info("Received WhatsApp message from=%s body=%r", from_number, message_text)
+    logger.info(
+        "Received WhatsApp message from=%s chars=%d",
+        mask_phone(from_number),
+        len(message_text),
+    )
 
     if not message_text.strip():
-        logger.info("No text content from %s; not replying", from_number)
+        logger.info("No text content from %s; not replying", mask_phone(from_number))
         return
 
     try:
         _answer_and_persist(from_number, message_text)
     except Exception:
-        logger.exception("Failed to reply to %s", from_number)
+        logger.exception("Failed to reply to %s", mask_phone(from_number))
 
 
 def process_audio_message(from_number: str, media_id: str) -> None:
@@ -123,7 +128,11 @@ def process_audio_message(from_number: str, media_id: str) -> None:
 
     audio_bytes, mime_type = media
     filename = _AUDIO_FILENAMES.get(mime_type.split(";")[0].strip(), "voice.ogg")
-    transcript = voice_service.transcribe(audio_bytes, filename=filename, content_type=mime_type)
+    transcript = chat_store.clean_text(
+        voice_service.transcribe(
+            audio_bytes, filename=filename, content_type=mime_type
+        )
+    ).strip()
 
     if not transcript:
         whatsapp_service.send_message(
@@ -135,12 +144,14 @@ def process_audio_message(from_number: str, media_id: str) -> None:
         )
         return
 
-    logger.info("Transcribed voice note from=%s text=%r", from_number, transcript)
+    logger.info(
+        "Transcribed voice note from=%s chars=%d", mask_phone(from_number), len(transcript)
+    )
 
     try:
         answer = _answer_and_persist(from_number, transcript, input_type="audio")
     except Exception:
-        logger.exception("Failed to answer voice note from %s", from_number)
+        logger.exception("Failed to answer voice note from %s", mask_phone(from_number))
         return
 
     if not answer:
@@ -171,6 +182,13 @@ def process_audio_message(from_number: str, media_id: str) -> None:
         whatsapp_service.send_audio(from_number, outbound_media_id)
 
 
+def _process_unsupported(from_number: str, message_type: str, message_id: str) -> None:
+    if not dedupe.claim_outbound(message_id, from_number):
+        logger.info("Reply for message id=%s already sent; skipping", message_id)
+        return
+    process_unsupported_message(from_number, message_type)
+
+
 def process_unsupported_message(from_number: str, message_type: str) -> None:
     if support_service.bot_is_paused(from_number):
         chat_store.record_user_message(from_number, f"[{message_type}]")
@@ -190,10 +208,18 @@ async def verify_webhook(request: Request) -> Response:
     verify_token = query.get("hub.verify_token")
     challenge = query.get("hub.challenge")
 
-    if mode == "subscribe" and verify_token == os.getenv("WEBHOOK_VERIFY_TOKEN"):
+    if mode == "subscribe" and verify_token and _verify_token_matches(verify_token):
         return Response(content=str(challenge), media_type="text/plain")
 
     return Response(status_code=403)
+
+
+def _verify_token_matches(verify_token: str) -> bool:
+    """Constant-time check; an unset token can never authorize a subscription."""
+    expected = os.getenv("WEBHOOK_VERIFY_TOKEN", "").strip()
+    if not expected:
+        return False
+    return hmac.compare_digest(verify_token, expected)
 
 
 def _expected_phone_number_id() -> str:
@@ -260,12 +286,15 @@ async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks) 
 
                 if not rate_limit.allow_inbound(from_number):
                     logger.warning(
-                        "Rate limited inbound message from=%s; dropping", from_number
+                        "Rate limited inbound message from=%s; dropping",
+                        mask_phone(from_number),
                     )
                     continue
 
                 if message_type == "text":
-                    message_text = (message.get("text") or {}).get("body", "")
+                    message_text = chat_store.clean_text(
+                        (message.get("text") or {}).get("body", "")
+                    )
                     background_tasks.add_task(
                         whatsapp_service.mark_read_with_typing, message_id
                     )
@@ -282,7 +311,7 @@ async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks) 
                     )
                 else:
                     background_tasks.add_task(
-                        process_unsupported_message, from_number, message_type
+                        _process_unsupported, from_number, message_type, message_id
                     )
 
     return Response(content="OK", status_code=200)

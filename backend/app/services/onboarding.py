@@ -52,7 +52,7 @@ _NOISE_RE = re.compile(
     r"student id|id number|id no\.?|registration number|reg number|"
     r"reg no\.?|student number|this is|i am|i'm|number|id|reg|and)\b"
 )
-_EDGE = " \t\r\n,;:-/|.*#$"
+_EDGE = " \t\r\n,;:-/|.*#$()[]{}?!'\""
 _QUESTION_START = re.compile(
     r"^(what|who|where|when|why|how|do|does|did|can|could|is|are|will|would|should|may)\b"
 )
@@ -188,6 +188,12 @@ def _resume_pending(db, student) -> tuple[str, str, str] | None:
         answer = class_lookup.answer(db, student)
         if answer is not None:
             return _reply(answer[0])
+    if pending in ("timetable_lookup", "timetable") and db is not None:
+        from app.services import timetable_lookup
+
+        answer = timetable_lookup.answer(db, student)
+        if answer is not None:
+            return _reply(answer[0])
     return None
 
 
@@ -243,6 +249,51 @@ def _volunteered_name(body: str, name: str | None) -> bool:
     return len(tokens) >= 2 and capitalized
 
 
+_ID_CUES = (
+    "my name",
+    "name is",
+    "student id",
+    "my id",
+    "id number",
+    "id no",
+    "i am",
+    "i'm",
+    "this is",
+    "reg number",
+    "reg no",
+    "registration number",
+    "student number",
+)
+
+
+def _has_id_cue(body: str) -> bool:
+    lowered = (body or "").lower()
+    return any(cue in lowered for cue in _ID_CUES)
+
+
+def _correction_reply(db, student, body: str) -> tuple[str, str, str] | None:
+    """A saved student may send a corrected ID later to fix their record."""
+    name, student_id = parse_identity(body)
+    if not student_id or student_id == (getattr(student, "id_number", None) or ""):
+        return None
+    if _bare_id(body):
+        # A bare 5-6 digit number is more likely a fee amount than an ID.
+        if not 7 <= len(student_id) <= 12:
+            return None
+    elif not _has_id_cue(body):
+        return None
+    student.id_number = student_id
+    if (
+        name
+        and not _has_real_name(getattr(student, "full_name", None))
+        and _volunteered_name(body, name)
+    ):
+        student.full_name = name
+    student.onboarding_state = COMPLETE
+    _resolve(db, student)
+    return _saved_reply(student, student_id)
+
+
 def step(student, message_text: str, db=None) -> tuple[str, str, str] | None:
     """Advance identity capture; return a reply or None to continue.
 
@@ -253,10 +304,12 @@ def step(student, message_text: str, db=None) -> tuple[str, str, str] | None:
     is answered immediately.
     """
     state = (getattr(student, "onboarding_state", None) or NEW).strip().lower()
-    if state in (COMPLETE, SKIPPED):
-        return None
-
     body = (message_text or "").strip()
+    if state == SKIPPED:
+        return None
+    if state == COMPLETE:
+        return _correction_reply(db, student, body)
+
     if is_skip(body):
         student.onboarding_state = SKIPPED
         return _reply(_SKIPPED)
@@ -277,6 +330,10 @@ def step(student, message_text: str, db=None) -> tuple[str, str, str] | None:
     if state == ID_ONLY:
         _, student_id = parse_identity(body)
         if not student_id:
+            # A real question while we wait for an ID should be answered, not
+            # swallowed by another "send your student ID" prompt.
+            if _looks_like_question(body):
+                return None
             return _reply(NEED_ID)
         student.id_number = student_id
         student.onboarding_state = COMPLETE

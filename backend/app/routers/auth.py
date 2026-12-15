@@ -25,7 +25,16 @@ OTP_TTL_MINUTES = 5
 
 @router.post("/otp/request", response_model=OTPRequestSent)
 def request_otp(payload: OTPRequest) -> OTPRequestSent:
-    result = stub_data.request_otp(payload.phone_number)
+    try:
+        result = stub_data.request_otp(payload.phone_number)
+    except stub_data.OTPRequestRateLimited:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                "Too many verification requests for this number. "
+                "Please wait a minute and try again."
+            ),
+        )
     student, code = result["student"], result["code"]
 
     message = (

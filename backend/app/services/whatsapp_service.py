@@ -3,6 +3,8 @@ import os
 
 import httpx
 
+from app.services.privacy import mask_phone
+
 logger = logging.getLogger(__name__)
 
 GRAPH_API_BASE = "https://graph.facebook.com"
@@ -120,7 +122,7 @@ def send_message(to_number: str, text: str) -> dict | None:
     """Send a WhatsApp text message via Meta's Graph API."""
     text = _as_text(text)
     if not text.strip():
-        logger.warning("Refusing to send an empty message to %s", to_number)
+        logger.warning("Refusing to send an empty message to %s", mask_phone(to_number))
         return None
     phone_number_id, access_token = _credentials()
 
@@ -128,7 +130,7 @@ def send_message(to_number: str, text: str) -> dict | None:
         logger.info(
             "WHATSAPP_PHONE_NUMBER_ID / WHATSAPP_ACCESS_TOKEN not set; "
             "skipping send to %s",
-            to_number,
+            mask_phone(to_number),
         )
         return None
 
@@ -174,5 +176,5 @@ def send_audio(to_number: str, media_id: str) -> dict | None:
         response.raise_for_status()
         return response.json()
     except Exception:  # noqa: BLE001 - voice reply is best-effort
-        logger.exception("Failed to send audio reply to %s", to_number)
+        logger.exception("Failed to send audio reply to %s", mask_phone(to_number))
         return None

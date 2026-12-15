@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import SessionLocal
+from app.services.privacy import mask_phone
 from app.models import Conversation, SupportTicket, User
 from app.services import chat_store, email_service
 
@@ -74,7 +75,7 @@ def bot_is_paused(phone_number: str) -> bool:
     try:
         return get_state(db, phone_number) == ASSIGNED
     except Exception:  # noqa: BLE001 - never block the webhook on a lookup
-        logger.exception("Support state lookup failed for %s", phone_number)
+        logger.exception("Support state lookup failed for %s", mask_phone(phone_number))
         return False
     finally:
         db.close()
@@ -129,7 +130,7 @@ def open_support_ticket(phone_number: str, message_text: str) -> str | None:
         return str(ticket.id)
     except Exception:  # noqa: BLE001 - the student already got a reply
         db.rollback()
-        logger.exception("Failed to open support ticket for %s", phone_number)
+        logger.exception("Failed to open support ticket for %s", mask_phone(phone_number))
         return None
     finally:
         db.close()
@@ -161,7 +162,7 @@ def _notify_new_ticket(user: User, message_text: str) -> None:
         try:
             email_service.send_email(recipient, subject, body)
         except Exception:  # noqa: BLE001 - notification is best-effort
-            logger.exception("Support notification email to %s failed", recipient)
+            logger.exception("Support notification email to %s failed", mask_phone(recipient))
 
 
 def notification_status() -> dict:

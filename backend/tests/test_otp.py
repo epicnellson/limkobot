@@ -107,3 +107,36 @@ def test_verify_otp_without_request_401():
         )
 
     assert response.status_code == 401
+
+
+def test_request_otp_rate_limited_after_cap(monkeypatch):
+    monkeypatch.setattr(auth, "send_message", lambda _to, _text: None)
+
+    with TestClient(app) as client:
+        for _ in range(stub_data.OTP_REQUEST_MAX_PER_WINDOW):
+            assert client.post(
+                "/auth/otp/request", json={"phone_number": PHONE}
+            ).status_code == 200
+        throttled = client.post("/auth/otp/request", json={"phone_number": PHONE})
+
+    assert throttled.status_code == 429
+
+
+def test_verify_otp_burns_code_after_max_wrong_attempts(monkeypatch):
+    monkeypatch.setattr(auth, "send_message", lambda _to, _text: None)
+
+    with TestClient(app) as client:
+        client.post("/auth/otp/request", json={"phone_number": PHONE})
+        code = stub_data.get_active_otp(PHONE)["code"]
+
+        for _ in range(stub_data.OTP_MAX_ATTEMPTS):
+            wrong = client.post(
+                "/auth/otp/verify", json={"phone_number": PHONE, "code": "000000"}
+            )
+            assert wrong.status_code == 401
+
+        correct_after_lockout = client.post(
+            "/auth/otp/verify", json={"phone_number": PHONE, "code": code}
+        )
+
+    assert correct_after_lockout.status_code == 401

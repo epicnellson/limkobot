@@ -213,6 +213,33 @@ def test_semester_is_not_read_from_inside_a_class_code():
     assert info["semester"] == "2"
 
 
+def test_ambiguous_header_semester_is_not_guessed():
+    assert class_lookup._header_semester("Semester(s): 31\n") is None
+    assert class_lookup._header_semester("Semester(s): 13\n") is None
+    assert class_lookup._header_semester("Semester(s): 2\n") == "2"
+
+
+def test_answer_omits_semester_when_the_header_is_ambiguous():
+    content = (
+        "[Auto-detected metadata]\n"
+        "Semester(s): 31\n"
+        "Programme(s): Business Management\n"
+        "[/Auto-detected metadata]\n\n"
+        "CLASS:  BSEM 3101/ NO. OF CANDIDATES PRESENT:\n"
+        "Business Management\n"
+        "ATTENDANCE LIST\n"
+        "1 905007001 John Bangura Male REG-700002\n"
+    )
+    student = _student(id_number="905007001")
+
+    reply, _intent, _routing = class_lookup.answer(_Db([_doc(content)]), student)
+
+    assert "You are in BSEM 3101." in reply
+    assert "Programme: Business Management" in reply
+    assert "Semester:" not in reply
+    assert getattr(student, "semester", None) is None
+
+
 def test_semester_self_correction_is_noticed_and_saved():
     student = _student(id_number="905004466")
 

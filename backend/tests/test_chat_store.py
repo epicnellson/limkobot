@@ -184,3 +184,13 @@ def test_database_quick_reply_returns_flat_triple_for_class(monkeypatch):
 
     assert last_intent is None
     assert reply == (onboarding.NEED_ID, "class_lookup", "class")
+
+
+def test_clean_text_strips_control_bytes_but_keeps_layout():
+    cleaned = chat_store.clean_text("hello\x00\x01 wor\x02ld\nnext\tline")
+
+    assert cleaned == "hello world\nnext\tline"
+
+
+def test_clean_text_caps_stored_length():
+    assert len(chat_store.clean_text("a" * 5000)) == chat_store.MAX_STORED_TEXT_CHARS
