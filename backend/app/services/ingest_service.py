@@ -31,11 +31,14 @@ def _chunk_metadata(document: Document, index: int) -> dict[str, Any]:
     }
 
 
-def _invalidate_knowledge_caches() -> None:
+def invalidate_knowledge_caches() -> None:
     from app.services import answer_cache, retrieval
 
     retrieval.clear_cache()
     answer_cache.clear()
+
+
+_invalidate_knowledge_caches = invalidate_knowledge_caches
 
 
 def rechunk_document(db, document: Document) -> int:

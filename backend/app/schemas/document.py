@@ -12,6 +12,13 @@ class DocumentCreate(BaseModel):
     content: str
 
 
+class DocumentUpdate(BaseModel):
+    title: str | None = None
+    source_url: str | None = None
+    category: str | None = None
+    content: str | None = None
+
+
 class DocumentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -23,3 +30,7 @@ class DocumentOut(BaseModel):
     chunked: bool
     created_at: datetime
     updated_at: datetime
+
+
+class DocumentDetail(DocumentOut):
+    content: str

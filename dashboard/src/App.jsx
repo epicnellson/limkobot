@@ -3,6 +3,7 @@ import AppShell from "@/components/layout/AppShell"
 import AddKnowledge from "@/pages/AddKnowledge"
 import FlaggedConversations from "@/pages/FlaggedConversations"
 import KnowledgeBase from "@/pages/KnowledgeBase"
+import KnowledgeDocument from "@/pages/KnowledgeDocument"
 import Login from "@/pages/Login"
 import StudentLookup from "@/pages/StudentLookup"
 import SupportInbox from "@/pages/SupportInbox"
@@ -40,6 +41,14 @@ export default function App() {
                     element={
                         <Protected>
                             <AddKnowledge />
+                        </Protected>
+                    }
+                />
+                <Route
+                    path="/knowledge-base/:documentId"
+                    element={
+                        <Protected>
+                            <KnowledgeDocument />
                         </Protected>
                     }
                 />

@@ -1,9 +1,10 @@
 import { useState } from "react"
 import { Link } from "react-router-dom"
-import { FileText, Folder, Plus, SearchX } from "lucide-react"
+import { FileText, Folder, Pencil, Plus, SearchX, Trash2 } from "lucide-react"
 import ErrorState from "@/components/shared/ErrorState"
 import PageHeader from "@/components/layout/PageHeader"
 import SearchField from "@/components/shared/SearchField"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -16,7 +17,7 @@ import {
     TableRow,
 } from "@/components/ui/table"
 import { useApiData } from "@/hooks/use-api-data"
-import { getUser } from "@/lib/api"
+import { api, getUser } from "@/lib/api"
 import { formatDate } from "@/lib/format"
 
 const UNCATEGORIZED = "Uncategorized"
@@ -57,7 +58,7 @@ function groupByCategory(documents) {
     return [...groups.entries()].sort(([a], [b]) => sortCategories(a, b))
 }
 
-function DocumentTable({ documents }) {
+function DocumentTable({ documents, isAdmin, onDelete, deletingId }) {
     return (
         <div className="overflow-hidden rounded-nested border">
             <Table>
@@ -67,6 +68,9 @@ function DocumentTable({ documents }) {
                         <TableHead className="px-3 text-xs">Category</TableHead>
                         <TableHead className="px-3 text-xs">Source</TableHead>
                         <TableHead className="px-3 text-xs">Added</TableHead>
+                        {isAdmin ? (
+                            <TableHead className="px-3 text-right text-xs">Actions</TableHead>
+                        ) : null}
                     </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -78,7 +82,16 @@ function DocumentTable({ documents }) {
                                         className="size-4 shrink-0 text-muted-foreground"
                                         aria-hidden="true"
                                     />
-                                    {document.title || "Untitled"}
+                                    {isAdmin ? (
+                                        <Link
+                                            to={`/knowledge-base/${document.id}`}
+                                            className="min-w-0 truncate hover:underline"
+                                        >
+                                            {document.title || "Untitled"}
+                                        </Link>
+                                    ) : (
+                                        document.title || "Untitled"
+                                    )}
                                 </span>
                             </TableCell>
                             <TableCell className="px-3 py-3 text-muted-foreground">
@@ -90,6 +103,34 @@ function DocumentTable({ documents }) {
                             <TableCell className="px-3 py-3 text-muted-foreground tabular-nums">
                                 {formatDate(document.created_at)}
                             </TableCell>
+                            {isAdmin ? (
+                                <TableCell className="px-3 py-3">
+                                    <div className="flex items-center justify-end gap-1">
+                                        <Link
+                                            to={`/knowledge-base/${document.id}`}
+                                            className={buttonVariants({
+                                                variant: "ghost",
+                                                size: "icon-xs",
+                                            })}
+                                            aria-label={`Edit ${document.title || "document"}`}
+                                            title="View and edit"
+                                        >
+                                            <Pencil />
+                                        </Link>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-xs"
+                                            aria-label={`Delete ${document.title || "document"}`}
+                                            title="Delete"
+                                            disabled={deletingId === document.id}
+                                            onClick={() => onDelete?.(document)}
+                                        >
+                                            <Trash2 />
+                                        </Button>
+                                    </div>
+                                </TableCell>
+                            ) : null}
                         </TableRow>
                     ))}
                 </TableBody>
@@ -101,6 +142,8 @@ function DocumentTable({ documents }) {
 export default function KnowledgeBase() {
     const [query, setQuery] = useState("")
     const [activeCategory, setActiveCategory] = useState("all")
+    const [deletingId, setDeletingId] = useState(null)
+    const [actionError, setActionError] = useState(null)
     const isAdmin = getUser()?.role === "admin"
     const { data, error, isLoading, refetch } = useApiData("/documents")
 
@@ -135,6 +178,28 @@ export default function KnowledgeBase() {
     function clearFilters() {
         setQuery("")
         setActiveCategory("all")
+    }
+
+    async function handleDelete(document) {
+        if (deletingId) return
+        const name = document.title || "this document"
+        if (
+            !window.confirm(
+                `Delete “${name}”? This removes the document and its search chunks.`
+            )
+        ) {
+            return
+        }
+        try {
+            setDeletingId(document.id)
+            setActionError(null)
+            await api(`/documents/${document.id}`, { method: "DELETE" })
+            refetch()
+        } catch (raised) {
+            setActionError(raised.message)
+        } finally {
+            setDeletingId(null)
+        }
     }
 
     return (
@@ -175,6 +240,14 @@ export default function KnowledgeBase() {
                         className="w-full sm:w-72"
                     />
                 </div>
+
+                {actionError ? (
+                    <div className="border-b px-(--surface-padding) py-2.5">
+                        <Alert variant="destructive" role="alert">
+                            <AlertDescription>{actionError}</AlertDescription>
+                        </Alert>
+                    </div>
+                ) : null}
 
                 {!error && !isLoading && allDocuments.length > 0 ? (
                     <div
@@ -274,7 +347,12 @@ export default function KnowledgeBase() {
                                         {documents.length === 1 ? "document" : "documents"}
                                     </span>
                                 </div>
-                                <DocumentTable documents={documents} />
+                                <DocumentTable
+                                    documents={documents}
+                                    isAdmin={isAdmin}
+                                    onDelete={handleDelete}
+                                    deletingId={deletingId}
+                                />
                             </section>
                         ))}
                     </div>

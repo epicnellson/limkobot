@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import get_current_student, require_admin
 from app.models import Chunk, Document, User
-from app.schemas.document import DocumentCreate, DocumentOut
+from app.schemas.document import DocumentCreate, DocumentDetail, DocumentOut, DocumentUpdate
 from app.schemas.document_request import DocumentRequestCreate, DocumentRequestOut
 from app.services import ingest_service, retrieval, stub_data
 
@@ -140,13 +140,106 @@ async def upload_pdf(
     }
 
 
-@router.get("/{document_id}", response_model=DocumentOut)
+@router.get("/{document_id}", response_model=DocumentDetail)
 def get_document(
     document_id: UUID,
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> Document:
     return _get_document(document_id, db)
+
+
+@router.patch("/{document_id}", response_model=DocumentDetail)
+def update_document(
+    document_id: UUID,
+    payload: DocumentUpdate,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> Document:
+    document = _get_document(document_id, db)
+    fields = payload.model_fields_set
+    if not fields:
+        return document
+
+    title_before = document.title
+    category_before = document.category
+    content_before = document.content
+    source_url_before = document.source_url
+
+    if "title" in fields:
+        title = (payload.title or "").strip()
+        if not title:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Title is required",
+            )
+        if len(title) > 255:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Title must be 255 characters or fewer",
+            )
+        document.title = title
+
+    if "category" in fields:
+        category = (payload.category or "").strip() or None
+        if category and len(category) > 50:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Category must be 50 characters or fewer",
+            )
+        document.category = category
+
+    if "source_url" in fields:
+        source_url = (payload.source_url or "").strip() or None
+        if source_url and len(source_url) > 500:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Source URL must be 500 characters or fewer",
+            )
+        document.source_url = source_url
+
+    if "content" in fields:
+        content = (payload.content or "").strip()
+        if not content:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Content cannot be empty",
+            )
+        document.content = content
+
+    content_changed = document.content != content_before
+    metadata_changed = (
+        document.title != title_before or document.category != category_before
+    )
+    source_url_changed = document.source_url != source_url_before
+    if content_changed:
+        document.chunked = False
+
+    db.commit()
+    db.refresh(document)
+
+    if content_changed:
+        try:
+            ingest_service.rechunk_document(db, document)
+        except Exception:  # noqa: BLE001 - the edit stays saved; rechunk can be retried
+            logger.exception("Auto-chunk failed for document %s", document.id)
+            db.rollback()
+    elif metadata_changed:
+        chunks = (
+            db.query(Chunk)
+            .filter(Chunk.document_id == document.id)
+            .order_by(Chunk.created_at)
+            .all()
+        )
+        for index, chunk in enumerate(chunks):
+            chunk.metadata_ = ingest_service._chunk_metadata(document, index)
+        db.commit()
+        ingest_service.invalidate_knowledge_caches()
+    elif source_url_changed:
+        ingest_service.invalidate_knowledge_caches()
+
+    db.refresh(document)
+    return document
 
 
 @router.delete("/{document_id}", status_code=204)
@@ -158,6 +251,7 @@ def delete_document(
     document = _get_document(document_id, db)
     db.delete(document)
     db.commit()
+    ingest_service.invalidate_knowledge_caches()
 
 
 @router.post("/{document_id}/rechunk", response_model=dict)
