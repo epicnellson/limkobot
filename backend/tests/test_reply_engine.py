@@ -414,3 +414,7 @@ def test_plural_topic_matches_its_rule(monkeypatch):
     _, intent, _ = reply_engine.select_reply("Where are the documents?")
 
     assert intent == "documents"
+
+
+def test_a_student_id_is_not_low_information():
+    assert reply_engine._is_low_information("905004466") is False

@@ -155,6 +155,39 @@ def _personal_reply(
     corrected = class_lookup.apply_correction(db, student, message_text)
     if corrected is not None:
         return corrected
+    pending = (getattr(student, "pending_intent", None) or "").strip()
+    if pending == "timetable_lookup" and not timetable_lookup.is_timetable_question(
+        message_text
+    ):
+        # Do not swallow a fresh personal question while a timetable is pending.
+        is_new_question = (
+            class_lookup.is_class_question(message_text)
+            or any(phrase in low for phrase in _NAME_QUESTIONS)
+            or any(phrase in low for phrase in _PROGRAMME_QUESTIONS)
+        )
+        if not is_new_question:
+            # The bot asked for a programme/semester after an unknown ID. Use the
+            # reply as timetable context instead of treating it as a new question.
+            recovered = timetable_lookup.answer_from_text(db, student, message_text)
+            if recovered is not None:
+                student.pending_intent = None
+                return recovered
+            looks_like_answer = bool(re.search(r"\d", message_text)) or any(
+                day.lower() in low
+                for day in (
+                    "monday",
+                    "tuesday",
+                    "wednesday",
+                    "thursday",
+                    "friday",
+                    "saturday",
+                    "today",
+                    "tomorrow",
+                )
+            )
+            if looks_like_answer and len(low.split()) <= 8:
+                return timetable_lookup.ASK_PROGRAMME, "timetable", "timetable"
+            student.pending_intent = None
     full_name = (getattr(student, "full_name", None) or "").strip()
     if any(phrase in low for phrase in _NAME_QUESTIONS):
         if full_name and not full_name.lower().startswith("whatsapp "):
@@ -191,10 +224,13 @@ def _personal_reply(
         reply = timetable_lookup.answer(db, student, message_text)
         if reply is not None:
             return reply
-        # No programme or ID yet. Ask for the ID and remember the question so it
-        # is answered as soon as the ID is saved.
-        student.onboarding_state = onboarding.ID_ONLY
+        # No programme yet. Ask for the ID, or for a programme/semester when an
+        # ID is known but was not found in a class list, and remember the
+        # question so the next useful answer completes it.
         student.pending_intent = "timetable_lookup"
+        if (getattr(student, "id_number", None) or "").strip():
+            return timetable_lookup.ASK_PROGRAMME, "timetable", "timetable"
+        student.onboarding_state = onboarding.ID_ONLY
         return onboarding.NEED_ID, "timetable", "timetable"
     if class_lookup.is_class_question(message_text):
         return class_lookup.answer(db, student)

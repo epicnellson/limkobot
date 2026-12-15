@@ -43,6 +43,18 @@ NEED_ID = (
     "I need your student ID number to look that up. Reply with it, "
     "for example 905004466."
 )
+_SAVED_NOT_FOUND = (
+    "Thanks, I saved your student ID {student_id}. I could not find it in the "
+    "class lists I have right now, so I cannot confirm your class yet. Please "
+    "check the number, or ask a staff member to update the list. In the "
+    "meantime, tell me your programme and semester and I can still help with "
+    "your timetable.\n\n" + reply_engine.MENU_HINT
+)
+_ID_ALREADY_SAVED = (
+    "Your student ID {student_id} is already saved. Ask me \"what class am I "
+    "in?\" or \"what is my timetable?\" and I will look it up.\n\n"
+    + reply_engine.MENU_HINT
+)
 
 _SKIP_WORDS = {"skip", "no", "nope", "no thanks", "later", "not now", "prefer not"}
 _ID_RE = re.compile(r"(?<!\d)(\d{5,15})(?!\d)")
@@ -181,7 +193,6 @@ def _resume_pending(db, student) -> tuple[str, str, str] | None:
     pending = (getattr(student, "pending_intent", None) or "").strip()
     if not pending:
         return None
-    student.pending_intent = None
     if pending == "class_lookup" and db is not None:
         from app.services import class_lookup
 
@@ -193,6 +204,7 @@ def _resume_pending(db, student) -> tuple[str, str, str] | None:
 
         answer = timetable_lookup.answer(db, student)
         if answer is not None:
+            student.pending_intent = None
             return answer
     return None
 
@@ -273,9 +285,18 @@ def _has_id_cue(body: str) -> bool:
 
 def _correction_reply(db, student, body: str) -> tuple[str, str, str] | None:
     """A saved student may send a corrected ID later to fix their record."""
+    current = (getattr(student, "id_number", None) or "").strip()
     name, student_id = parse_identity(body)
-    if not student_id or student_id == (getattr(student, "id_number", None) or ""):
+    if not student_id:
         return None
+    if student_id == current:
+        if _looks_like_question(body):
+            return None
+        _resolve(db, student)
+        resumed = _resume_pending(db, student)
+        if resumed is not None:
+            return resumed
+        return _reply(_ID_ALREADY_SAVED.format(student_id=student_id))
     if _bare_id(body):
         # A bare 5-6 digit number is more likely a fee amount than an ID.
         if not 7 <= len(student_id) <= 12:
@@ -290,7 +311,12 @@ def _correction_reply(db, student, body: str) -> tuple[str, str, str] | None:
     ):
         student.full_name = name
     student.onboarding_state = COMPLETE
-    _resolve(db, student)
+    resolved = _resolve(db, student)
+    resumed = _resume_pending(db, student)
+    if resumed is not None:
+        return resumed
+    if db is not None and resolved is None:
+        return _reply(_SAVED_NOT_FOUND.format(student_id=student_id))
     return _saved_reply(student, student_id)
 
 
@@ -337,10 +363,12 @@ def step(student, message_text: str, db=None) -> tuple[str, str, str] | None:
             return _reply(NEED_ID)
         student.id_number = student_id
         student.onboarding_state = COMPLETE
-        _resolve(db, student)
+        resolved = _resolve(db, student)
         resumed = _resume_pending(db, student)
         if resumed is not None:
             return resumed
+        if db is not None and resolved is None:
+            return _reply(_SAVED_NOT_FOUND.format(student_id=student_id))
         return _saved_reply(student, student_id)
 
     name, student_id = parse_identity(body)
@@ -353,10 +381,12 @@ def step(student, message_text: str, db=None) -> tuple[str, str, str] | None:
         if name:
             student.full_name = name
         student.onboarding_state = COMPLETE
-        _resolve(db, student)
+        resolved = _resolve(db, student)
         resumed = _resume_pending(db, student)
         if resumed is not None:
             return resumed
+        if db is not None and resolved is None:
+            return _reply(_SAVED_NOT_FOUND.format(student_id=student_id))
         return _saved_reply(student, student_id)
 
     # A new student may volunteer their name without an ID; save it so later

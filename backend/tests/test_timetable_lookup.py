@@ -158,3 +158,19 @@ def test_latest_versions_prefers_newest_effective_and_skips_inactive():
     kept = timetable_lookup._latest_versions(rows)
 
     assert [row["course_name"] for row in kept] == ["New"]
+
+
+def test_detects_spaced_timetable_spellings():
+    assert timetable_lookup.is_timetable_question("what is my time table?")
+    assert timetable_lookup.is_timetable_question("show my time-table")
+    assert timetable_lookup.is_timetable_question("what classes do I have today")
+
+
+def test_answer_from_text_uses_a_typed_programme_code_and_semester():
+    reply, intent, routing = timetable_lookup.answer_from_text(
+        _Db(rows=ROWS), _student(), "BICT 2101, Semester 5"
+    )
+
+    assert "BICT2101" in reply
+    assert "Software Engineering" in reply
+    assert (intent, routing) == ("timetable", "timetable")

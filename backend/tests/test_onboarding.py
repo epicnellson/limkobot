@@ -185,11 +185,15 @@ def test_complete_student_phone_number_is_not_saved_as_id():
     assert student.id_number == "905004466"
 
 
-def test_complete_student_same_id_is_ignored():
+def test_complete_student_same_id_gets_a_polite_reminder():
     student = _student(
         onboarding_state=onboarding.COMPLETE,
         id_number="905004466",
         full_name="John Bangura",
     )
 
-    assert onboarding.step(student, "905004466") is None
+    reply, intent, _ = onboarding.step(student, "905004466")
+
+    assert "already saved" in reply.lower()
+    assert "didn't catch" not in reply.lower()
+    assert intent == "onboarding"

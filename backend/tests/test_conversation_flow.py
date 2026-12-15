@@ -261,3 +261,20 @@ def test_odd_messages_never_leak_objects_or_become_names(flow, message):
     assert not reply.startswith("(")
     assert "', '" not in reply
     assert student.full_name == "WhatsApp 232760000004"
+
+
+def test_unknown_id_timetable_falls_back_to_programme_and_semester(flow):
+    reply, _ = _send(PHONE, "What is my time table?")
+
+    assert "need your student id" in reply.lower()
+
+    reply, _ = _send(PHONE, "905004999")
+
+    assert "could not find" in reply.lower()
+    assert "programme" in reply.lower()
+    assert "didn't catch" not in reply.lower()
+
+    reply, routing = _send(PHONE, "BSEM 3101, Semester 7")
+
+    assert routing == "timetable"
+    assert "BSEM3101" in reply

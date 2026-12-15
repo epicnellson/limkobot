@@ -14,12 +14,20 @@ from app.services import class_lists, onboarding
 
 _CLASS_QUESTION_RE = re.compile(
     r"(?i)\b(?:"
-    r"what class am i|which class am i|what class do i|which class do i|"
-    r"what(?:'s| is) my class|my class|am i in (?:which|what) class|"
-    r"what semester am i|which semester am i|what(?:'s| is) my semester|"
-    r"my semester|what programme am i|which programme am i|"
-    r"what program am i|which program am i|what(?:'s| is) my (?:programme|program)|"
-    r"my (?:programme|program)|my (?:class )?timetable|"
+    r"what class am i(?: in)?|which class am i(?: in)?|"
+    r"what classes am i(?: in)?|which classes am i(?: in)?|"
+    r"what class do i(?: belong to| study in)?|"
+    r"what(?:'s| is) my class(?: name)?|"
+    r"my classes|my class|"
+    r"am i in (?:which|what) class|"
+    r"what semester am i(?: in)?|which semester am i(?: in)?|"
+    r"what(?:'s| is) my semester|my semester|"
+    r"what programme am i(?: in)?|which programme am i(?: in)?|"
+    r"what program am i(?: in)?|which program am i(?: in)?|"
+    r"what(?:'s| is) my (?:programme|program)|"
+    r"my (?:programme|program)|"
+    r"what level am i|which level am i|my level|"
+    r"my class time\s*[- ]?\s*table|"
     r"my exam (?:schedule|timetable)|when (?:is|are) my exams?|"
     r"mi (?:class|semester|programme|program)|"
     r"wetin (?:na )?mi (?:class|semester|programme|program)|"
@@ -46,7 +54,9 @@ _SELF_SEMESTER_RE = re.compile(
 
 _NOT_FOUND = (
     "I could not find student ID {student_id} in the class lists I have right "
-    "now. Please check the number, or ask a staff member to update the list."
+    "now. Please check the number, or ask a staff member to update the list. "
+    "If you tell me your programme and semester, I can still help with your "
+    "timetable."
 )
 
 
@@ -253,7 +263,9 @@ def answer(db, student) -> tuple[str, str, str] | None:
             break
 
     if not found:
-        student.pending_intent = None
+        # Keep a timetable follow-up alive so "BSEM 1101, Semester 3" still
+        # gets a useful answer even when the ID is not in the class list.
+        student.pending_intent = "timetable_lookup"
         return _NOT_FOUND.format(student_id=student_id), "class_lookup", "class"
 
     student.pending_intent = None

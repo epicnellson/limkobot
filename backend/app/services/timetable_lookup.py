@@ -36,13 +36,24 @@ _DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "timetables.json"
 
 _QUESTION_RE = re.compile(
     r"(?i)\b(?:"
-    r"my (?:class |lecture )?timetable|(?:class|lecture) timetable|"
-    r"my class schedule|weekly schedule|my lectures|"
+    r"my (?:class |lecture )?time\s*[- ]?\s*table|"
+    r"(?:class|lecture) time\s*[- ]?\s*table|"
+    r"time\s*[- ]?\s*table|"
+    r"(?:class|lecture) timetable|"
+    r"my class schedule|(?:class|lecture) schedule|weekly schedule|"
+    r"my lectures|my classes|"
     r"what (?:classes|lectures) do i have|"
     r"what time (?:is|are) my (?:class|classes|lectures)|"
     r"when (?:is|are|do) my (?:class|classes|lectures)|"
     r"do i have (?:class|classes|lectures)"
     r")\b"
+)
+
+_SEMESTER_RE = re.compile(r"(?i)\bsem(?:ester)?\s*[:#-]?\s*(\d{1,2})\b")
+
+ASK_PROGRAMME = (
+    "I can check the timetable for you. Tell me your programme code and "
+    "semester (for example, \"BSEM 1101, Semester 3\"), or share your student ID."
 )
 
 _CLASS_CODE_RE = re.compile(r"\b([A-Z]{2,5})\s*[- ]?\s*(\d{3,4}[A-Z]?)\b", re.I)
@@ -303,3 +314,51 @@ def answer(db, student, message_text: str = "") -> tuple[str, str, str] | None:
         matched = narrowed
 
     return _format(matched), "timetable", "timetable"
+
+
+def answer_from_text(db, student, message_text: str) -> tuple[str, str, str] | None:
+    """Answer using a programme code (and optional semester) typed in chat.
+
+    Used after the bot asked for a programme because the student's ID was not
+    in a class list: "BSEM 1101, Semester 3" still gets a real timetable.
+    """
+    rows = _latest_versions(_load_rows(db))
+    if not rows:
+        return None
+
+    text_key = _norm(message_text)
+    programmes = sorted(
+        {
+            _norm(_field(row, "programme"))
+            for row in rows
+            if _field(row, "programme")
+        },
+        key=len,
+        reverse=True,
+    )
+    matched_key = next(
+        (key for key in programmes if key and key in text_key), ""
+    )
+    if not matched_key:
+        student_key = _norm(getattr(student, "programme", None))
+        if student_key in programmes:
+            matched_key = student_key
+    if not matched_key:
+        return None
+
+    selected = [
+        row for row in rows if _norm(_field(row, "programme")) == matched_key
+    ]
+    semester_match = _SEMESTER_RE.search(message_text or "")
+    if semester_match:
+        semester = semester_match.group(1)
+        by_semester = [
+            row
+            for row in selected
+            if _clean(_field(row, "semester")) == semester
+        ]
+        if by_semester:
+            selected = by_semester
+    if not selected:
+        return None
+    return _format(selected), "timetable", "timetable"

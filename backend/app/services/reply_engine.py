@@ -543,7 +543,8 @@ def _is_low_information(text: str) -> bool:
     """
     letters = re.findall(r"[a-zɛɔã]", text.lower())
     if len(letters) < 2:
-        return True
+        # A student ID is mostly digits; never answer it with "didn't catch that".
+        return re.fullmatch(r"\d{5,15}", text.strip()) is None
     words = re.findall(r"[a-zɛɔã]+", text.lower())
     return len(words) == 1 and len(words[0]) <= 2
 
