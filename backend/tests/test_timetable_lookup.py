@@ -200,3 +200,45 @@ def test_ocr_noise_is_removed_from_course_room_and_lecturer():
     assert lines[0] == "8:30-11:30 - Character Animation (Lab 1)"
     assert lines[1] == "8:30-11:30 - Virtual Reality (Mr. Ademola Tajudden)"
     assert lines[2] == "8:30-11:30 - IT Project Management (Classroom, Mr. Alusine Jaboh)"
+
+
+def test_course_codes_in_parentheses_and_female_titles_are_preserved():
+    line = timetable_lookup._slot_line(
+        {
+            "time": "14:30-17:30",
+            "course_name": "Civic Education (SCM1013)",
+            "room": "ClsR3",
+            "lecturer": "Ms. Swill",
+        }
+    )
+
+    assert line == "14:30-17:30 - Civic Education (SCM1013) (ClsR3, Ms. Swill)"
+
+
+def test_bundled_timetable_includes_new_programmes_and_merged_sessions():
+    rows = timetable_lookup._load_json()
+    for code in [
+        "BAIA1101F",
+        "DAT1101F",
+        "DMAB1101F",
+        "DGDT2101",
+        "BABJ1101F",
+        "BBIB1101F",
+        "DIB1101F",
+        "BDPD2101",
+        "BAPC2101",
+        "DAF1101F",
+        "BBAF1101F",
+        "FlutterDev",
+        "Stackup",
+    ]:
+        assert timetable_lookup._match(rows, timetable_lookup._norm(code)), code
+
+    dat_slots = [
+        timetable_lookup._slot_line(row)
+        for row in timetable_lookup._match(rows, "DAT2101")
+    ]
+    assert any(
+        line.startswith("8:30-14:30 - Architecture Design (DAD315)")
+        for line in dat_slots
+    )

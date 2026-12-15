@@ -236,7 +236,19 @@ def _target_days(message_text: str) -> set[str]:
     return {day for day in _DAY_ORDER if day.lower() in text}
 
 
-_TITLE_RE = re.compile(r"(?i)^(?:mre|mrs|mr|ms|dr|mn|me|mi|ir)\b[\.,\-]?\s*")
+_TITLE_RE = re.compile(r"(?i)^(?:miss|mre|mrs|mr|ms|dr|mn|me|mi|ir)\b[\.,\-]?\s*")
+_TITLE_PREFIX = {
+    "miss": "Miss",
+    "mre": "Mr.",
+    "mrs": "Mrs.",
+    "mr": "Mr.",
+    "ms": "Ms.",
+    "dr": "Dr.",
+    "mn": "Mr.",
+    "me": "Mr.",
+    "mi": "Mr.",
+    "ir": "Mr.",
+}
 _NOISE_RE = re.compile(r"(?i)(?<!\S)(?=[^\s]*[?$])[^\s]+")
 _MID_TITLE_RE = re.compile(r"(?i)\s+(?:mre|mrs|mr|ms|dr|mn|me|mi|ir)\b[\.,\-]?\s*")
 _LECTURER_FIXES = {
@@ -255,7 +267,7 @@ def _strip_ocr(text: str) -> str:
     title = _MID_TITLE_RE.search(text)
     if title:
         text = text[: title.start()]
-    return text.strip(" -–—,;:()[]|")
+    return text.strip(" -–—,;:|")
 
 
 def _normalise_slot(slot) -> tuple[str, str, str]:
@@ -280,7 +292,11 @@ def _normalise_slot(slot) -> tuple[str, str, str]:
     room = _strip_ocr(room)
     lecturer = _strip_ocr(lecturer)
     if lecturer:
-        lecturer = _TITLE_RE.sub("Mr. ", lecturer)
+        title = _TITLE_RE.match(lecturer)
+        if title:
+            word = re.match(r"[A-Za-z]+", lecturer)
+            prefix = _TITLE_PREFIX.get(word.group(0).lower() if word else "", "Mr.")
+            lecturer = f"{prefix} {lecturer[title.end():].strip()}"
         for wrong, right in _LECTURER_FIXES.items():
             lecturer = re.sub(rf"\b{re.escape(wrong)}\b", right, lecturer)
         lecturer = re.sub(r"\s+", " ", lecturer)
