@@ -188,6 +188,17 @@ def test_id_resolves_roster_and_answers_the_pending_class_question(flow):
     assert flow.student.programme == "Business Management"
 
 
+def test_timetable_question_answers_after_id_with_the_full_schedule(flow):
+    reply, _ = _send(PHONE, "What is my timetable?")
+
+    assert "need your student id" in reply.lower()
+
+    reply, routing = _send(PHONE, "905004365")
+
+    assert routing == "timetable"
+    assert "BSEM3101" in reply
+
+
 def test_saved_id_is_reused_without_asking_again_for_class(flow):
     _send(PHONE, "What class am I in?")
     _send(PHONE, "905004365")

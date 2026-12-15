@@ -301,6 +301,17 @@ def test_ad_prefill_counts_as_greeting():
     assert "1. Fees" in reply
 
 
+def test_menu_registration_uses_portal_fallback_without_kb(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+
+    reply, intent, routing = reply_engine.select_reply("3")
+
+    assert intent == "registration"
+    assert routing == "menu"
+    assert "student portal" in reply.lower()
+    assert "still learning" not in reply.lower()
+
+
 def test_affirmative_continues_last_topic(monkeypatch):
     monkeypatch.setattr(
         reply_engine, "rag_try_answer", lambda _query: "Fees: NLE 5,760 per semester."

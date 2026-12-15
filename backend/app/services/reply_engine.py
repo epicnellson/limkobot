@@ -262,9 +262,26 @@ RAG_FIRST_INTENTS = frozenset(
 MENU_RAG_QUERIES = {
     "fees": "application form fee and tuition fees per programme",
     "exam_schedule": "examination timetable and exam dates",
-    "registration": "registration through the student portal",
+    "registration": "student portal registration and semester course registration steps",
     "programmes": "full list of programmes and courses offered",
 }
+
+# Useful, stable answers for menu topics when the knowledge base has no match,
+# instead of the generic "still learning" text.
+MENU_FALLBACKS = {
+    "registration": (
+        "Registration is done in the student portal. Sign in, or activate your "
+        "account if you never got a login, at "
+        "https://luct-sl.vercel.app/student-login, then register your semester "
+        "courses.\n\nIf the portal will not let you register, reply SUPPORT and "
+        "a staff member will help."
+    ),
+}
+
+
+def _topic_fallback(intent: str | None) -> str:
+    return MENU_FALLBACKS.get(intent or "") or FALLBACK_TEXT
+
 
 # Short follow-ups such as "yes" continue the previous topic instead of
 # re-showing the main menu. Only these topic intents are worth continuing.
@@ -358,7 +375,7 @@ def _continue_intent(
     rule = RULE_INTENTS.get(intent)
     if rule and rule.get("reply"):
         return rule["reply"], intent, "followup"
-    return FALLBACK_TEXT, intent, "followup"
+    return _topic_fallback(intent), intent, "followup"
 
 
 KRIO_MARKERS = {
@@ -619,9 +636,9 @@ def select_reply(
             return _support_reply(student), intent, "menu"
         rag_query = MENU_RAG_QUERIES.get(intent)
         if rag_query:
-            reply = _rag(rag_query, student) or FALLBACK_TEXT
+            reply = _rag(rag_query, student) or _topic_fallback(intent)
         else:
-            reply = menu_option.get("reply") or FALLBACK_TEXT
+            reply = menu_option.get("reply") or _topic_fallback(intent)
         return reply, intent, "menu"
 
     if text in MENU_TRIGGERS:
@@ -680,7 +697,11 @@ def select_reply(
         if chosen == "support":
             return _support_reply(student), chosen, "rule"
         if chosen in RAG_FIRST_INTENTS:
-            return _rag(message_text, student) or FALLBACK_TEXT, chosen, "rule"
+            return (
+                _rag(message_text, student) or _topic_fallback(chosen),
+                chosen,
+                "rule",
+            )
         return RULE_INTENTS[chosen].get("reply") or FALLBACK_TEXT, chosen, "rule"
 
     if _is_low_information(text):

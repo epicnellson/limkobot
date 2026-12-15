@@ -187,13 +187,13 @@ def _resume_pending(db, student) -> tuple[str, str, str] | None:
 
         answer = class_lookup.answer(db, student)
         if answer is not None:
-            return _reply(answer[0])
+            return answer
     if pending in ("timetable_lookup", "timetable") and db is not None:
         from app.services import timetable_lookup
 
         answer = timetable_lookup.answer(db, student)
         if answer is not None:
-            return _reply(answer[0])
+            return answer
     return None
 
 
