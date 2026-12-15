@@ -174,3 +174,29 @@ def test_answer_from_text_uses_a_typed_programme_code_and_semester():
     assert "BICT2101" in reply
     assert "Software Engineering" in reply
     assert (intent, routing) == ("timetable", "timetable")
+
+
+def test_ocr_noise_is_removed_from_course_room_and_lecturer():
+    slots = [
+        {
+            "course_name": "Character Animation DMIJkT?23 emota Ta en 3",
+            "room": "Lab 1",
+            "lecturer": "",
+        },
+        {
+            "course_name": "Mre Ademola Tajudden 3",
+            "room": "Virtual Reality",
+            "lecturer": "",
+        },
+        {
+            "course_name": "IT Project Management COM?319 Salima onorma Bah",
+            "room": "Classroom Mr. Oluwatosin B. Ayonnde",
+            "lecturer": "Mr. AJusine Jaboh 3",
+        },
+    ]
+
+    lines = [timetable_lookup._slot_line({"time": "8:30-11:30", **slot}) for slot in slots]
+
+    assert lines[0] == "8:30-11:30 - Character Animation (Lab 1)"
+    assert lines[1] == "8:30-11:30 - Virtual Reality (Mr. Ademola Tajudden)"
+    assert lines[2] == "8:30-11:30 - IT Project Management (Classroom, Mr. Alusine Jaboh)"

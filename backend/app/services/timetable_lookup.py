@@ -236,16 +236,70 @@ def _target_days(message_text: str) -> set[str]:
     return {day for day in _DAY_ORDER if day.lower() in text}
 
 
+_TITLE_RE = re.compile(r"(?i)^(?:mre|mrs|mr|ms|dr|mn|me|mi|ir)\b[\.,\-]?\s*")
+_NOISE_RE = re.compile(r"(?i)(?<!\S)(?=[^\s]*[?$])[^\s]+")
+_MID_TITLE_RE = re.compile(r"(?i)\s+(?:mre|mrs|mr|ms|dr|mn|me|mi|ir)\b[\.,\-]?\s*")
+_LECTURER_FIXES = {
+    "Ajusine": "Alusine",
+    "AJusine": "Alusine",
+    "Ademcaa": "Ademola",
+}
+
+
+def _strip_ocr(text: str) -> str:
+    """Drop OCR course-code garbage and trailing lecturer names from a field."""
+    text = _clean(text)
+    noise = _NOISE_RE.search(text)
+    if noise:
+        text = text[: noise.start()]
+    title = _MID_TITLE_RE.search(text)
+    if title:
+        text = text[: title.start()]
+    return text.strip(" -–—,;:()[]|")
+
+
+def _normalise_slot(slot) -> tuple[str, str, str]:
+    """Return a presentable (course, room, lecturer) triple for one slot.
+
+    The bundled snapshot was OCR'd from timetable images, so fields are often
+    shifted: a lecturer can appear as the course name, and course codes contain
+    ``?``/``$`` noise. This keeps the human-readable part and moves misplaced
+    names to the lecturer field.
+    """
+    name = _clean(_field(slot, "course_name"))
+    room = _clean(_field(slot, "room"))
+    lecturer = _clean(_field(slot, "lecturer"))
+    code = _clean(_field(slot, "course_code"))
+
+    if _TITLE_RE.match(name) and room and not _TITLE_RE.match(room):
+        if not lecturer:
+            lecturer = name
+        name, room = room, ""
+
+    name = _strip_ocr(name)
+    room = _strip_ocr(room)
+    lecturer = _strip_ocr(lecturer)
+    if lecturer:
+        lecturer = _TITLE_RE.sub("Mr. ", lecturer)
+        for wrong, right in _LECTURER_FIXES.items():
+            lecturer = re.sub(rf"\b{re.escape(wrong)}\b", right, lecturer)
+        lecturer = re.sub(r"\s+", " ", lecturer)
+        lecturer = re.sub(r"\s+\d{1,2}$", "", lecturer).strip(" -–—,;:")
+        if lecturer.lower() in {"mr", "mr.", "mrs", "mrs.", "ms", "ms.", "dr", "dr."}:
+            lecturer = ""
+    if not name:
+        name = _strip_ocr(code)
+    if not name:
+        name = _strip_ocr(_field(slot, "raw")) or "Class"
+    return name, room, lecturer
+
+
 def _slot_line(slot) -> str:
     time = _clean(_field(slot, "time"))
-    name = _clean(_field(slot, "course_name")) or _clean(_field(slot, "course_code"))
-    if not name:
-        name = _clean(_field(slot, "raw")) or "Class"
+    name, room, lecturer = _normalise_slot(slot)
     head = f"{time} - {name}" if time else name
 
     extras = []
-    room = _clean(_field(slot, "room"))
-    lecturer = _clean(_field(slot, "lecturer"))
     if room and room.lower() not in name.lower():
         extras.append(room)
     if lecturer and lecturer.lower() not in name.lower():
