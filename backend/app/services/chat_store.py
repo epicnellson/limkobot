@@ -290,6 +290,16 @@ def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, 
             if reply is not None:
                 _track_intent(phone_number, reply[1], reply[2])
                 return reply
+        else:
+            # The database is configured but the personal lookup failed. Do not
+            # fall through to the LLM: it would invent identity confirmations
+            # instead of saying records are temporarily unavailable.
+            return (
+                "I could not reach student records just now. Please try again in "
+                "a moment.\n\n" + reply_engine.MENU_HINT,
+                None,
+                "error",
+            )
 
     reply = reply_engine.select_reply(message_text, last_intent)
     _track_intent(phone_number, reply[1], reply[2])

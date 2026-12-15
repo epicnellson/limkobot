@@ -20,7 +20,7 @@ def _database_url() -> str:
 
 class Settings:
     APP_NAME = "LimkoBot API"
-    APP_VERSION = "0.1.4"
+    APP_VERSION = "0.1.5"
     DEBUG = os.getenv("DEBUG", "false").lower() == "true"
     # "production" enables stricter startup checks (real JWT secret, Meta app
     # secret). Defaults to development so local runs and tests are unchanged.

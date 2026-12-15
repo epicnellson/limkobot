@@ -150,6 +150,35 @@ def _seed_admin_and_aliases() -> None:
         logger.error("Deferred database seed failed: %s", exc)
 
 
+def _log_schema_drift() -> None:
+    """Warn loudly when a mapped column is absent from an existing table.
+
+    ``create_all`` never adds columns to tables that already exist, so a model
+    change without a matching migration would otherwise fail every query and
+    silently degrade chat replies. This is a diagnostic only.
+    """
+    if engine is None:
+        return
+    try:
+        from sqlalchemy import inspect
+
+        inspector = inspect(engine)
+        for table_name, table in Base.metadata.tables.items():
+            if not inspector.has_table(table_name):
+                logger.error("Schema drift: table %s is missing", table_name)
+                continue
+            present = {column["name"] for column in inspector.get_columns(table_name)}
+            missing = sorted({column.name for column in table.columns} - present)
+            if missing:
+                logger.error(
+                    "Schema drift: %s is missing columns %s; queries will fail",
+                    table_name,
+                    ", ".join(missing),
+                )
+    except Exception as exc:  # noqa: BLE001 - diagnostics must not block startup
+        logger.warning("Could not inspect database schema: %s", exc)
+
+
 def init_database() -> None:
     if engine is None or SessionLocal is None:
         logger.warning("DATABASE_URL not set; skipping table creation and admin seed")
@@ -158,6 +187,7 @@ def init_database() -> None:
     try:
         Base.metadata.create_all(bind=engine)
         ensure_schema_migrations()
+        _log_schema_drift()
         _warm_pool()
     except SQLAlchemyError as exc:
         logger.error("Database bootstrap failed: %s", exc)

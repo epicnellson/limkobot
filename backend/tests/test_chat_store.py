@@ -194,3 +194,17 @@ def test_clean_text_strips_control_bytes_but_keeps_layout():
 
 def test_clean_text_caps_stored_length():
     assert len(chat_store.clean_text("a" * 5000)) == chat_store.MAX_STORED_TEXT_CHARS
+
+
+def test_database_failure_does_not_hand_personal_questions_to_the_llm(monkeypatch):
+    phone = "155501234567"
+    with chat_store._known_lock:
+        chat_store._known_numbers.add(phone)
+    monkeypatch.setattr(chat_store, "SessionLocal", object)
+    monkeypatch.setattr(chat_store, "_database_quick_reply", lambda *a, **k: None)
+
+    reply, intent, routing = chat_store.quick_reply(phone, "What is my timetable?")
+
+    assert "could not reach student records" in reply
+    assert routing == "error"
+    assert intent is None
