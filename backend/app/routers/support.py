@@ -224,7 +224,7 @@ def reply_to_ticket(
     body = payload.body.strip()
     if not body:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Reply cannot be empty",
         )
 
@@ -251,19 +251,19 @@ async def reply_with_voice(
     data = await audio.read()
     if not data:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Voice note is empty",
         )
     if len(data) > MAX_VOICE_BYTES:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail="Voice note is too large (16 MB limit)",
         )
 
     voice = voice_service.transcode_for_whatsapp(data)
     if not voice:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Could not read that audio file",
         )
 

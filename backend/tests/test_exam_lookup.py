@@ -186,3 +186,90 @@ def test_answer_hint_ignores_questions_and_unknown_text():
 
     assert exam_lookup.answer_hint(db, student, "what is my exam schedule?") is None
     assert exam_lookup.answer_hint(db, student, "hello there") is None
+
+
+FINAL_EXAM = """Important Rules - All Students should take note of the following:
+1. Punctuality is imperative.
+
+2ND DRAFT TIMETABLE – FINAL EXAMINATIONS (SEMESTER 5&7)
+MONDAY 18TH – FRIDAY 29TH JANUARY, 2027 (1ST SESSION)
+
+Module & Module code
+Venue
+Class
+Invigilator
+
+DAY ONE
+Monday
+18th January ,2027
+9:00 am -12:30 pm
+
+Housing and Design (BAHSD 324)
+BAIA
+International Trade & Development (DECON 314)
+BBIB
+Library (Reading Section)
+BAIA 3101
+BBIB 3101
+
+DAY TWO
+Tuesday
+19th January ,2027
+9:00 am -12:30 pm
+
+Wireless Network & Application (DCOMP 207)
+BICT
+Lab 1
+BICT 2101
+"""
+
+FINAL_DOC = _doc(
+    FINAL_EXAM, "2ND DRAFT TIMETABLE - 1ST SESSION - 5&7", category="Academics"
+)
+
+
+def test_final_exam_draft_is_recognised_as_schedule():
+    assert exam_lookup._is_schedule_document(FINAL_DOC)
+
+
+def test_final_exam_draft_is_selected_even_under_academics():
+    db = _Db([FINAL_DOC])
+
+    reply, intent, routing = exam_lookup.answer(
+        db, _student(programme="BICT"), "my exam schedule"
+    )
+
+    assert (intent, routing) == ("exam_schedule", "exam")
+    assert "DAY TWO" in reply
+    assert "DCOMP 207" in reply
+    assert "DAY ONE" not in reply
+
+
+def test_final_exam_draft_asks_for_class_code_when_student_unknown():
+    db = _Db([FINAL_DOC])
+
+    reply, _, _ = exam_lookup.answer(db, _student(programme=None), "my exam dates")
+
+    assert "class code" in reply.lower()
+
+
+def test_final_exam_draft_reports_no_match_for_other_programme():
+    db = _Db([FINAL_DOC])
+
+    reply, _, _ = exam_lookup.answer(
+        db, _student(programme="Master of Business Administration")
+    )
+
+    assert "couldn't match" in reply.lower()
+
+
+def test_answer_hint_accepts_a_class_code_for_final_exam():
+    db = _Db([FINAL_DOC])
+    student = _student(programme=None)
+
+    reply, intent, routing = exam_lookup.answer_hint(db, student, "BICT 2101")
+
+    assert student.programme == "BICT 2101"
+    assert (intent, routing) == ("exam_schedule", "exam")
+    assert "DAY TWO" in reply
+    assert "DCOMP 207" in reply

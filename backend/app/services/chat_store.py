@@ -30,7 +30,7 @@ from app.services import (
     reply_engine,
     reply_format,
     structured_info,
-    stub_data,
+    memory_store,
     timetable_lookup,
 )
 
@@ -414,7 +414,7 @@ def record_exchange(
 
 def answer_message(phone_number: str, message_text: str, input_type: str = "text") -> dict:
     if not database_available():
-        result = stub_data.ask(phone_number, message_text)
+        result = memory_store.ask(phone_number, message_text)
         result["reply"] = reply_format.format_for_routing(
             result.get("reply"), result.get("routing")
         )
@@ -431,7 +431,7 @@ def answer_message(phone_number: str, message_text: str, input_type: str = "text
     except Exception:  # noqa: BLE001 - never leave the student without a reply
         db.rollback()
         logger.exception("Database reply failed for %s; using in-memory store", phone_number)
-        result = stub_data.ask(phone_number, message_text)
+        result = memory_store.ask(phone_number, message_text)
         result["reply"] = reply_format.format_for_routing(
             result.get("reply"), result.get("routing")
         )

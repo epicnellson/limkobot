@@ -57,6 +57,32 @@ _STUDENT_RECORD_FILTER = """
         )
 """
 
+# Titles are not enough: a class list uploaded as "Academics" or "Registration"
+# still carries names and ID numbers. These content checks drop such chunks even
+# when the title looks innocent.
+_STUDENT_RECORD_HEADER_RE = re.compile(
+    r"(?i)\b(?:attendance\s+list|nominal\s+roll|class\s+list|student\s+list|"
+    r"id\s+numbers?|student\s+ids?|matric(?:ulation)?(?:\s+numbers?)?|"
+    r"registration\s+numbers?)\b"
+)
+_STUDENT_RECORD_ROW_RE = re.compile(r"(?m)^\s*\d{1,4}\s+\d{6,15}\s+\S+")
+_LONG_ID_RE = re.compile(r"\b\d{7,15}\b")
+
+
+def is_student_record_text(text: str) -> bool:
+    """Return True when a chunk looks like a class/attendance roster."""
+    content = text or ""
+    if not content:
+        return False
+    if len(_STUDENT_RECORD_ROW_RE.findall(content)) >= 2:
+        return True
+    if _STUDENT_RECORD_HEADER_RE.search(content):
+        ids = {match.group(0) for match in _LONG_ID_RE.finditer(content)}
+        if len(ids) >= 2:
+            return True
+    return False
+
+
 # Small static synonym map for common English/Krio admissions vocabulary.
 SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
     ("fee", "fees", "tuition", "payment", "pay", "cost", "charge", "kɔst", "kost"),
@@ -571,7 +597,7 @@ def _keyword_search(
             continue
 
         content = str(_row_value(row, "content", "") or "").strip()
-        if not content:
+        if not content or is_student_record_text(content):
             continue
 
         chunks.append(
@@ -605,7 +631,13 @@ def _keyword_search(
     return chunks[:top_k]
 
 
-def _vector_search(db, *, query: str, top_k: int) -> list[RetrievedChunk]:
+def _vector_search(
+    db,
+    *,
+    query: str,
+    top_k: int,
+    document_id: Any | None = None,
+) -> list[RetrievedChunk]:
     """Optional Track B branch; any failure returns an empty list."""
     if not embeddings.is_enabled():
         return []
@@ -613,6 +645,24 @@ def _vector_search(db, *, query: str, top_k: int) -> list[RetrievedChunk]:
     vector = embeddings.embed_text(query)
     if not vector:
         return []
+
+    document_clause = ""
+    params: dict[str, Any] = {"candidate_limit": VECTOR_CANDIDATE_LIMIT}
+    if document_id is not None:
+        document_clause = " AND c.document_id = :document_id"
+        params["document_id"] = document_id
+
+    # Nearest-first ordering needs pgvector's distance operator; elsewhere fall
+    # back to a deterministic order so LIMIT never returns an arbitrary mix.
+    try:
+        dialect_name = db.get_bind().dialect.name
+    except Exception:  # noqa: BLE001 - fake or partially bound sessions
+        dialect_name = ""
+    if dialect_name == "postgresql":
+        params["query_vec"] = "[" + ",".join(f"{value:.7f}" for value in vector) + "]"
+        order_clause = " ORDER BY c.embedding_vec <=> CAST(:query_vec AS vector)"
+    else:
+        order_clause = " ORDER BY c.created_at DESC, c.id"
 
     try:
         result = db.execute(
@@ -632,11 +682,13 @@ def _vector_search(db, *, query: str, top_k: int) -> list[RetrievedChunk]:
                 WHERE c.embedding_vec IS NOT NULL
                 """
                 + _STUDENT_RECORD_FILTER
+                + document_clause
+                + order_clause
                 + """
                 LIMIT :candidate_limit
                 """
             ),
-            {"candidate_limit": VECTOR_CANDIDATE_LIMIT},
+            params,
         )
         rows = result.mappings().all()
     except Exception:  # noqa: BLE001 - Track B must never break Track A
@@ -650,13 +702,16 @@ def _vector_search(db, *, query: str, top_k: int) -> list[RetrievedChunk]:
             continue
         similarity = embeddings.cosine(vector, stored)
         score = round(max(0.0, min(1.0, (similarity + 1.0) / 2.0)), 6)
+        content = str(_row_value(row, "content", "") or "")
+        if is_student_record_text(content):
+            continue
         chunks.append(
             RetrievedChunk(
                 chunk_id=_row_value(row, "chunk_id"),
                 document_id=_row_value(row, "document_id"),
                 title=str(_row_value(row, "title", "") or ""),
                 category=_row_value(row, "category"),
-                content=str(_row_value(row, "content", "") or "")[:MAX_SNIPPET_CHARS],
+                content=content[:MAX_SNIPPET_CHARS],
                 score=score,
                 chunk_index=_row_value(row, "chunk_index"),
             )
@@ -704,7 +759,9 @@ def search(
         return []
 
     chunks = _dedupe_chunks(chunks)
-    vector_chunks = _vector_search(db, query=normalized, top_k=top_k)
+    vector_chunks = _vector_search(
+        db, query=normalized, top_k=top_k, document_id=document_id
+    )
     if vector_chunks:
         by_id: dict[str, RetrievedChunk] = {str(chunk.chunk_id): chunk for chunk in chunks}
         for chunk in vector_chunks:

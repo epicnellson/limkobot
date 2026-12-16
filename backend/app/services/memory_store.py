@@ -1,3 +1,11 @@
+"""In-process fallback store for a deployment without ``DATABASE_URL``.
+
+The production path is Postgres (``chat_store``/``student_store``); this module
+mirrors the same operations in memory so the API, the webhook and the test
+suite still work when no database is configured. State is per process and is
+lost on restart, so it must never be treated as durable.
+"""
+
 import hmac
 import logging
 import threading
@@ -12,9 +20,6 @@ logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 
-# Field names and semantics mirror Bernard's Supabase schema
-# (students, conversation_logs, document_requests, sentiment_flags,
-#  knowledge_documents) as defined in docs/SYSTEM_SPECS.md Section 3.
 _students = {}
 _conversation_logs = {}
 _document_requests = {}

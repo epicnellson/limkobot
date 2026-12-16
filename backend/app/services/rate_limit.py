@@ -1,14 +1,26 @@
 """Per-sender inbound rate limiting for the WhatsApp webhook.
 
-Best-effort, in-process protection against message floods and accidental reply
-loops. Each Render instance keeps its own counters, so this complements (and
-does not replace) platform-level limits and the webhook de-duplication.
+The limiter counts messages in process memory and, when a database is
+configured, also in a shared ``rate_limit_hits`` table so every Render instance
+sees the same window. The database check is best-effort: a hiccup allows the
+message instead of dropping a student's traffic.
 """
 
+import logging
 import threading
 import time
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import func, text
 
 from app.config import settings
+from app.database import SessionLocal, engine
+from app.models import RateLimitHit
+
+logger = logging.getLogger(__name__)
+
+_PRUNE_EVERY = 200
+_prune_counter = 0
 
 
 class SlidingWindowLimiter:
@@ -60,18 +72,69 @@ def _sync_config() -> tuple[int, float]:
     return limit, window
 
 
+def _prune_old_hits(db, window_seconds: float) -> None:
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=window_seconds)
+    db.query(RateLimitHit).filter(RateLimitHit.created_at < cutoff).delete(
+        synchronize_session=False
+    )
+
+
+def _allow_shared(sender: str, limit: int, window_seconds: float) -> bool | None:
+    """Count this sender's window across instances, or None when unavailable."""
+    if SessionLocal is None:
+        return None
+    global _prune_counter
+    try:
+        with SessionLocal() as db:
+            # Serialise counting per sender so two instances cannot both pass the
+            # last slot of the window. Postgres advisory locks release with the
+            # transaction; other backends simply skip the lock.
+            if engine is not None and engine.dialect.name == "postgresql":
+                db.execute(
+                    text("SELECT pg_advisory_xact_lock(hashtext(:sender))"),
+                    {"sender": sender},
+                )
+            _prune_counter += 1
+            if _prune_counter % _PRUNE_EVERY == 0:
+                _prune_old_hits(db, window_seconds)
+            cutoff = datetime.now(timezone.utc) - timedelta(seconds=window_seconds)
+            recent = (
+                db.query(func.count(RateLimitHit.id))
+                .filter(
+                    RateLimitHit.sender == sender,
+                    RateLimitHit.created_at > cutoff,
+                )
+                .scalar()
+                or 0
+            )
+            if recent >= limit:
+                db.commit()
+                return False
+            db.add(RateLimitHit(sender=sender))
+            db.commit()
+            return True
+    except Exception:  # noqa: BLE001 - a DB hiccup must not drop messages
+        logger.warning("Shared rate-limit check failed for %s; allowing", sender, exc_info=True)
+        return None
+
+
 def allow_inbound(from_number: str) -> bool:
     """Return True when this sender is under the inbound message limit."""
     if not getattr(settings, "RATE_LIMIT_ENABLED", True):
         return True
 
-    limit, _window = _sync_config()
+    limit, window = _sync_config()
     if limit <= 0:
         return True
 
-    allowed = _limiter.allow(str(from_number))
+    sender = str(from_number)
+    # Reject a known flood before touching the database.
+    if not _limiter.allow(sender):
+        return False
     _limiter.prune()
-    return allowed
+
+    shared = _allow_shared(sender, limit, window)
+    return True if shared is None else shared
 
 
 def reset() -> None:

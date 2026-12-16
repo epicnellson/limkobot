@@ -1,9 +1,9 @@
 # LimkoBot — API Contract (Phase 1)
 
 Definitive contract for all LimkoBot endpoints: method, auth requirement, request fields, and response fields.
-Field names match the implemented Supabase schema in [`docs/SYSTEM_SPECS.md`](./SYSTEM_SPECS.md) Section 3
-(`students`, `admin_users`, `knowledge_documents`, `conversation_logs`, `document_requests`,
-`sentiment_flags`, `conversation_retrieved_docs`).
+Field names match the implemented schema (see [`docs/SYSTEM_SPECS.md`](./SYSTEM_SPECS.md) Section 3):
+`students`, `student_otps`, `users`, `documents`, `conversation_logs`, `document_requests`,
+`sentiment_flags`.
 
 - Base URL (dev): `http://localhost:8000` · (prod): `$BACKEND_URL`
 - All endpoints return JSON unless stated otherwise.
@@ -56,7 +56,7 @@ Response — **200** `text/plain`: the challenge value verbatim. **403** on mism
 
 Meta `POST`s a **JSON** payload (not form-encoded) per event. Returns `200` immediately; processing is asynchronous.
 
-Auth: **No** (signature validation `X-Hub-Signature-256` is a TODO — Meta verifies the source via our `hub.verify_token`/subscription).
+Auth: **No** — Meta's `X-Hub-Signature-256` HMAC is verified whenever `WHATSAPP_APP_SECRET` is set (production requires it).
 
 Representative request body (only fields we read):
 
@@ -101,7 +101,7 @@ Response — **200** (schema `OTPRequestSent`):
 | `expires_in_minutes` | int  | `5`                     |
 
 Server-side: upsert `students` row on `phone_number` (new rows start `otp_verified=false`),
-generate a 6-digit code, store it in the `otps` table (`code`, `expires_at` 5 min, `used=false`),
+generate a 6-digit code, store it in the `student_otps` table (`code_hash`, `expires_at` 5 min, `used=false`),
 then send the code **over WhatsApp** via `send_message()` (never email).
 
 ---
@@ -125,7 +125,7 @@ Response — **200** (schema `OTPVerified`):
 | `token`        | string | JWT (HS256, 24-hour, payload `student_id`)      |
 | `expires_in`   | int    | Seconds (86,400)                                |
 
-Server-side: match an unexpired, **unused** code in `otps` for that student → mark it `used`,
+Server-side: match an unexpired, **unused** code in `student_otps` for that student → mark it `used`,
 set `students.otp_verified=true`, issue the JWT (protect endpoints via `get_current_student()`).
 Errors: **401** invalid/expired/used code, unknown phone, malformed/missing JWT.
 
@@ -222,8 +222,9 @@ Response — **200**: array of `document_requests` rows (empty `[]` if none):
 
 ## 8. `POST /admin/knowledge-base` — upload knowledge-base doc
 
-Admin drops a document into the KB for RAG ingestion. Creates a `documents` row
-(the same table returned by `GET /documents`; embedding generation happens in Phase 3).
+Admin drops a document into the KB. Creates a `documents` row (the same table returned by
+`GET /documents`) holding the extracted text; run `POST /documents/{id}/rechunk` (or the
+document ingest path) to split it into `chunks` (embeddings are filled only when Track B is enabled).
 
 Auth: **Yes** — Bearer, **role must be `admin`** (`admin_users.role`).
 
@@ -242,7 +243,7 @@ Response — **201** (`documents` row):
 | `doc_id`      | string  | `documents.id`                            |
 | `title`       | string  |                                           |
 | `category`    | string  | nullable                                  |
-| `embedded`    | boolean | `false` until Phase-3 embedding pass (`chunked=false`) |
+| `embedded`    | boolean | `true` once the document has been chunked (`chunked`) |
 | `updated_at`  | string  | ISO-8601                                  |
 
 Errors: **401** no/invalid token, **403** non-admin, **413** file too large,
@@ -345,9 +346,9 @@ resolving a staff token.
 | Endpoint(s)                                    | Table(s) touched                       |
 |------------------------------------------------|----------------------------------------|
 | `GET/POST /webhook/whatsapp`                   | `students`, `conversation_logs`        |
-| `POST /auth/otp/request`, `/auth/otp/verify`   | `students`, `otps`                     |
+| `POST /auth/otp/request`, `/auth/otp/verify`   | `students`, `student_otps`             |
 | `POST /chat/ask`                               | `conversation_logs`, `sentiment_flags` |
 | `POST /documents/request`, `GET /documents/status` | `document_requests`               |
-| `POST /admin/knowledge-base`                   | `knowledge_documents`                  |
+| `POST /admin/knowledge-base`                   | `documents`, `chunks`                  |
 | `GET /admin/flags`                             | `sentiment_flags`, `conversation_logs` |
-| `POST /auth/staff/login`, `GET /auth/me`        | `users` (staff) / in-memory student store |
+| `POST /auth/staff/login`, `GET /auth/me`        | `users` (staff) / `students` (student token) |

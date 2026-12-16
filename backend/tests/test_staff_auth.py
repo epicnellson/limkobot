@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.database import get_db
-from app.services import auth_service, stub_data
+from app.services import auth_service, memory_store
 from main import app
 
 client = TestClient(app)
@@ -62,7 +62,7 @@ def _use_db(user):
 
 def _student_headers(phone_number: str) -> dict:
     client.post("/auth/otp/request", json={"phone_number": phone_number})
-    code = stub_data.get_active_otp(phone_number)["code"]
+    code = memory_store.get_active_otp(phone_number)["code"]
     verified = client.post(
         "/auth/otp/verify", json={"phone_number": phone_number, "code": code}
     )
@@ -70,7 +70,7 @@ def _student_headers(phone_number: str) -> dict:
 
 
 def setup_function(_):
-    stub_data.reset()
+    memory_store.reset()
 
 
 def teardown_function(_):

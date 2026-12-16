@@ -33,7 +33,10 @@ _STRONG_MARKERS = (
     "exam timetable",
     "exam schedule",
     "examination schedule",
+    "final examination",
+    "module & module code",
 )
+_FINAL_EXAM_RE = re.compile(r"(?i)\bfinal examinations?\b")
 _TITLE_EXAM_RE = re.compile(r"(?i)\bexam(?:ination)?\b")
 _TITLE_SCHEDULE_RE = re.compile(r"(?i)\b(?:timetable|schedule|dates?)\b")
 _ATTENDANCE_RE = re.compile(r"(?i)\battendance list\b")
@@ -47,6 +50,33 @@ _HINT_QUESTION_RE = re.compile(
 )
 _ID_RE = re.compile(r"(?i)^(?:id|reg|student)?[\s:.\-]*(\d{6,15})$")
 
+# Department timetables (the "FINAL EXAMINATIONS" PDFs) are exported column by
+# column, so each exam day starts with a "DAY ONE/TWO/..." marker and lists the
+# class codes (e.g. "BICT 3101") that sit in that session.
+_DAY_MARK_RE = re.compile(
+    r"(?im)^[ \t]*DAY[ \t]+(?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|"
+    r"TEN|ELEVEN|TWELVE|\d{1,2})\b"
+)
+_WEEKDAY_RE = re.compile(
+    r"(?i)\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b"
+)
+_DATE_RE = re.compile(
+    r"(?i)\b\d{1,2}(?:st|nd|rd|th)?\s+"
+    r"(?:January|February|March|April|May|June|July|August|September|October|"
+    r"November|December)\s*,?\s*\d{4}\b"
+)
+_TIME_RE = re.compile(
+    r"(?i)\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*[-\u2013\u2014]\s*"
+    r"\d{1,2}(?::\d{2})?\s*(?:am|pm)\b"
+)
+_CLASS_CODE_RE = re.compile(r"\b([A-Z]{2,6})\s*[- ]?\s*(\d{3,4}[A-Z]?)\b", re.I)
+_MODULE_CODE_RE = re.compile(
+    r"\(\s*([A-Z]{2,7})\s*[- ]?\s*(\d{3,4}[A-Z]?)\s*\)", re.I
+)
+_CLASS_CODE_ONLY_RE = re.compile(
+    r"^\s*([A-Z]{2,6})\s*[- ]?\s*(\d{3,4}[A-Z]?)\s*$", re.I
+)
+
 _NO_EXAM = (
     "I don't have an exam timetable uploaded yet. Please ask a staff member to "
     "upload the current exam timetable."
@@ -54,6 +84,10 @@ _NO_EXAM = (
 _NO_MATCH = (
     "I couldn't match those exams to your programme yet. Reply with your "
     "programme name or your student ID and I'll send just your exams."
+)
+_ASK_CLASS_CODE = (
+    "I have the exam timetable. Reply with your student ID or your class code "
+    "(for example \"BICT 3101\") and I'll send your exam dates."
 )
 
 
@@ -72,7 +106,7 @@ def _looks_like_attendance(content: str) -> bool:
 def _is_exam_document(doc) -> bool:
     title = getattr(doc, "title", "") or ""
     content = (getattr(doc, "content", "") or "").lower()
-    if _TITLE_EXAM_RE.search(title):
+    if _TITLE_EXAM_RE.search(title) or _FINAL_EXAM_RE.search(content):
         return True
     return any(marker in content for marker in _STRONG_MARKERS)
 
@@ -96,9 +130,12 @@ def _schedule_documents(db) -> list:
             .filter(
                 Document.title.ilike("%exam%")
                 | Document.title.ilike("%examination%")
+                | Document.title.ilike("%timetable%")
                 | Document.content.ilike("%examination timetable%")
                 | Document.content.ilike("%exam timetable%")
                 | Document.content.ilike("%title of examination%")
+                | Document.content.ilike("%final examination%")
+                | Document.content.ilike("%module & module code%")
                 | (Document.category == "Exams")
             )
             .order_by(Document.updated_at.desc())
@@ -125,6 +162,131 @@ def _blocks(content: str) -> list[str]:
     raw = [part.strip() for part in re.split(r"\n\s*\n", text)]
     blocks = [part for part in raw if part and len(part.splitlines()) >= 2]
     return blocks or ([text.strip()] if text.strip() else [])
+
+
+def _final_exam_sections(content: str) -> list[dict]:
+    """Split a "FINAL EXAMINATIONS" timetable into its DAY ONE/TWO/... blocks.
+
+    Some PDF page breaks drop the literal ``DAY TWO`` line, so a weekday header
+    (weekday + date + time) is accepted as a session start too.
+    """
+    text = (content or "").replace("\r\n", "\n").replace("\r", "\n")
+    day_starts = [
+        (match.start(), re.sub(r"\s+", " ", match.group(0)).strip())
+        for match in _DAY_MARK_RE.finditer(text)
+    ]
+    weekday_starts = _weekday_header_starts(text)
+    if not day_starts and not weekday_starts:
+        return []
+
+    starts = sorted(day_starts + weekday_starts, key=lambda item: item[0])
+    deduped: list[tuple[int, str]] = []
+    for pos, label in starts:
+        if deduped and pos - deduped[-1][0] < 180:
+            if label and not deduped[-1][1]:
+                deduped[-1] = (deduped[-1][0], label)
+            elif label.startswith("DAY") and not deduped[-1][1].startswith("DAY"):
+                deduped[-1] = (deduped[-1][0], label)
+            continue
+        deduped.append((pos, label))
+
+    sections: list[dict] = []
+    for index, (start, label) in enumerate(deduped):
+        end = deduped[index + 1][0] if index + 1 < len(deduped) else len(text)
+        chunk = text[start:end].strip()
+        if not chunk:
+            continue
+        head = chunk[:500]
+        weekday = _WEEKDAY_RE.search(head)
+        date_match = _DATE_RE.search(head)
+        time_match = _TIME_RE.search(head)
+        sections.append(
+            {
+                "label": label,
+                "weekday": weekday.group(0) if weekday else "",
+                "date": date_match.group(0) if date_match else "",
+                "time": time_match.group(0) if time_match else "",
+                "text": chunk,
+            }
+        )
+    return sections
+
+
+def _weekday_header_starts(text: str) -> list[tuple[int, str]]:
+    starts: list[tuple[int, str]] = []
+    for match in _WEEKDAY_RE.finditer(text):
+        line_start = text.rfind("\n", 0, match.start()) + 1
+        if text[line_start:match.start()].strip():
+            continue
+        window = text[match.start():match.start() + 240]
+        if _DATE_RE.search(window) and _TIME_RE.search(window):
+            starts.append((line_start, ""))
+    return starts
+
+
+def _section_matches(text: str, keys: list[str]) -> bool:
+    """True when a session lists a class code matching one of the student keys."""
+    values = {
+        _norm(match.group(1) + match.group(2))
+        for match in _CLASS_CODE_RE.finditer(text)
+    }
+    for key in keys:
+        normalized = _norm(key)
+        if not normalized:
+            continue
+        trimmed = normalized.rstrip("F")
+        for value in values:
+            if not value:
+                continue
+            if value == normalized or value.rstrip("F") == trimmed:
+                return True
+            if len(normalized) >= 4 and (
+                value.startswith(normalized) or normalized.startswith(value)
+            ):
+                return True
+    return False
+
+
+def _module_codes(text: str) -> list[str]:
+    codes: list[str] = []
+    for match in _MODULE_CODE_RE.finditer(text):
+        code = f"{match.group(1).upper()} {match.group(2).upper()}"
+        if code not in codes:
+            codes.append(code)
+    return codes
+
+
+def _final_label(student, sections: list[dict]) -> str:
+    programme = (getattr(student, "programme", None) or "").strip()
+    if programme:
+        return programme[:100]
+    for section in sections:
+        match = _CLASS_CODE_RE.search(section["text"])
+        if match is not None:
+            return f"{match.group(1)} {match.group(2)}"
+    return ""
+
+
+def _format_final_exam(sections: list[dict], label: str) -> str:
+    title = f"*Exam timetable – {label}*" if label else "*Exam timetable*"
+    lines = [title, "", "Your class is scheduled in these exam sessions:"]
+    for section in sections:
+        lines.append("")
+        when = ", ".join(
+            part
+            for part in (section["weekday"], section["date"], section["time"])
+            if part
+        )
+        heading = section["label"] or ""
+        if when:
+            heading = f"{heading} – {when}" if heading else when
+        lines.append(f"*{heading}*")
+        codes = _module_codes(section["text"])
+        if codes:
+            lines.append("Modules: " + ", ".join(codes))
+    lines.append("")
+    lines.append("Check your examination slip for your exact module and venue.")
+    return "\n".join(lines)
 
 
 def _block_info(block: str) -> tuple[tuple[str, ...], tuple[int, ...], str]:
@@ -271,8 +433,22 @@ def answer(db, student, message_text: str = "") -> tuple[str, str, str]:
             keys = []
     semester = _student_semester(db, student) if student is not None else None
 
+    has_day_sections = False
     for doc in docs:
         content = getattr(doc, "content", "") or ""
+        sections = _final_exam_sections(content)
+        if sections:
+            has_day_sections = True
+            matched = [s for s in sections if _section_matches(s["text"], keys)]
+            if matched:
+                label = _final_label(student, matched)
+                return (
+                    _format_final_exam(matched, label),
+                    "exam_schedule",
+                    "exam",
+                )
+            continue
+
         blocks = _blocks(content)
         if not blocks:
             continue
@@ -283,6 +459,8 @@ def answer(db, student, message_text: str = "") -> tuple[str, str, str]:
             return _format_block(block, info), "exam_schedule", "exam"
 
     if not keys:
+        if has_day_sections:
+            return _ASK_CLASS_CODE, "exam_schedule", "exam"
         return _ask_for_programme(docs), "exam_schedule", "exam"
     return _NO_MATCH, "exam_schedule", "exam"
 
@@ -300,6 +478,11 @@ def answer_hint(db, student, message_text: str):
 
     if "?" in text or _HINT_QUESTION_RE.match(text):
         return None
+
+    code_match = _CLASS_CODE_ONLY_RE.match(text)
+    if code_match is not None:
+        student.programme = f"{code_match.group(1)} {code_match.group(2)}"[:100]
+        return answer(db, student)
 
     label = _best_label(text, _labels(_schedule_documents(db)))
     if label is None:

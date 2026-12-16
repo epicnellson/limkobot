@@ -15,19 +15,19 @@ from app.schemas.auth import (
     StaffLoginResponse,
     UserOut,
 )
-from app.services import auth_service, stub_data
+from app.services import auth_service, student_store
 from app.services.whatsapp_service import send_message
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-OTP_TTL_MINUTES = 5
+OTP_TTL_MINUTES = student_store.OTP_TTL_SECONDS // 60
 
 
 @router.post("/otp/request", response_model=OTPRequestSent)
 def request_otp(payload: OTPRequest) -> OTPRequestSent:
     try:
-        result = stub_data.request_otp(payload.phone_number)
-    except stub_data.OTPRequestRateLimited:
+        result = student_store.request_otp(payload.phone_number)
+    except student_store.OTPRequestRateLimited:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=(
@@ -48,7 +48,7 @@ def request_otp(payload: OTPRequest) -> OTPRequestSent:
 
 @router.post("/otp/verify", response_model=OTPVerified)
 def verify_otp(payload: OTPVerify) -> OTPVerified:
-    student = stub_data.verify_otp(payload.phone_number, payload.code)
+    student = student_store.verify_otp(payload.phone_number, payload.code)
     if student is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

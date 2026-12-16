@@ -6,7 +6,7 @@ from uuid import UUID
 from app.database import SessionLocal, get_db
 from app.models import User
 from app.schemas.auth import UserOut
-from app.services import stub_data
+from app.services import student_store
 from app.services.auth_service import decode_access_token, decode_student_access_token
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -29,7 +29,7 @@ def _student_out(student: dict) -> UserOut:
         id=UUID(student["student_id"]),
         phone=student["phone_number"],
         full_name=student.get("full_name"),
-        student_id=student["student_id"],
+        student_id=student.get("id_number"),
         role="student",
         is_verified=bool(student.get("otp_verified")),
     )
@@ -73,7 +73,7 @@ def get_current_account(
 
     student_id = payload.get("student_id")
     if student_id:
-        student = stub_data.get_student_by_id(str(student_id))
+        student = student_store.get_student_by_id(str(student_id))
         if student is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED, detail="Student not found"
@@ -142,7 +142,7 @@ def get_current_student(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token"
         )
 
-    student = stub_data.get_student_by_id(str(student_id))
+    student = student_store.get_student_by_id(str(student_id))
     if student is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Student not found"

@@ -1,13 +1,13 @@
 import pytest
 
-from app.services import chat_store, onboarding, reply_engine, stub_data
+from app.services import chat_store, onboarding, reply_engine, memory_store
 
 
 @pytest.fixture(autouse=True)
 def _reset_stub():
-    stub_data.reset()
+    memory_store.reset()
     yield
-    stub_data.reset()
+    memory_store.reset()
 
 
 def test_falls_back_to_memory_when_database_missing(monkeypatch):
@@ -46,12 +46,12 @@ def test_record_exchange_without_database_is_noop(monkeypatch):
 
 def test_stub_tracks_topic_and_continues_on_yes(monkeypatch):
     monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
-    stub_data.reset()
+    memory_store.reset()
 
-    first = stub_data.ask("155501234567", "How much are the fees?")
+    first = memory_store.ask("155501234567", "How much are the fees?")
     assert first["bot_message"]["intent_type"] == "fees"
 
-    second = stub_data.ask("155501234567", "yes")
+    second = memory_store.ask("155501234567", "yes")
 
     assert second["routing"] == "followup"
     assert second["bot_message"]["intent_type"] == "fees"

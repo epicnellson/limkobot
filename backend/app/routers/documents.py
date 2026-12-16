@@ -9,7 +9,7 @@ from app.dependencies import get_current_student, require_admin
 from app.models import Chunk, Document, User
 from app.schemas.document import DocumentCreate, DocumentDetail, DocumentOut, DocumentUpdate
 from app.schemas.document_request import DocumentRequestCreate, DocumentRequestOut
-from app.services import ingest_service, retrieval, stub_data
+from app.services import ingest_service, retrieval, student_store
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 logger = logging.getLogger(__name__)
@@ -37,7 +37,9 @@ def request_document(
     payload: DocumentRequestCreate, student: dict = Depends(get_current_student)
 ) -> dict:
     _ensure_owner(payload.phone_number, student)
-    return stub_data.create_document_request(student["phone_number"], payload.doc_type)
+    return student_store.create_document_request(
+        student["phone_number"], payload.doc_type
+    )
 
 
 @router.get("/status", response_model=list[DocumentRequestOut])
@@ -45,7 +47,7 @@ def document_request_status(
     phone_number: str, student: dict = Depends(get_current_student)
 ) -> list[dict]:
     _ensure_owner(phone_number, student)
-    return stub_data.list_document_requests(phone_number)
+    return student_store.list_document_requests(phone_number)
 
 
 @router.get("", response_model=list[DocumentOut])
@@ -115,7 +117,7 @@ async def upload_pdf(
     data = await file.read(ingest_service.MAX_PDF_BYTES + 1)
     if len(data) > ingest_service.MAX_PDF_BYTES:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail="File exceeds 10 MB limit",
         )
     try:
@@ -128,7 +130,7 @@ async def upload_pdf(
         )
     except ValueError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
         ) from exc
 
     return {
@@ -170,12 +172,12 @@ def update_document(
         title = (payload.title or "").strip()
         if not title:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Title is required",
             )
         if len(title) > 255:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Title must be 255 characters or fewer",
             )
         document.title = title
@@ -184,7 +186,7 @@ def update_document(
         category = (payload.category or "").strip() or None
         if category and len(category) > 50:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Category must be 50 characters or fewer",
             )
         document.category = category
@@ -193,7 +195,7 @@ def update_document(
         source_url = (payload.source_url or "").strip() or None
         if source_url and len(source_url) > 500:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Source URL must be 500 characters or fewer",
             )
         document.source_url = source_url
@@ -202,7 +204,7 @@ def update_document(
         content = (payload.content or "").strip()
         if not content:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Content cannot be empty",
             )
         document.content = content

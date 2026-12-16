@@ -36,7 +36,7 @@ def _extract_text(filename: str, content: bytes) -> tuple[str, str]:
     suffix = Path(filename or "").suffix.lower()
     if suffix not in ALLOWED_EXTENSIONS:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Unsupported file type. Use PDF, TXT, MD or HTML.",
         )
 
@@ -62,7 +62,7 @@ def _extract_text(filename: str, content: bytes) -> tuple[str, str]:
             ).strip()
         except Exception as exc:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Could not read this PDF.",
             ) from exc
     else:
@@ -70,7 +70,7 @@ def _extract_text(filename: str, content: bytes) -> tuple[str, str]:
 
     if not text:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="No readable text found in this file.",
         )
 
@@ -105,7 +105,7 @@ def set_user_role(
 ) -> User:
     if role not in ALLOWED_ROLES:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="role must be 'student' or 'admin'",
         )
     user = db.get(User, user_id)
@@ -171,26 +171,26 @@ async def upload_knowledge_base(
     content = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail="File exceeds 10 MB limit",
         )
 
     clean_title = title.strip()
     if not clean_title:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Title is required",
         )
     if len(clean_title) > 255:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Title must be 255 characters or fewer",
         )
 
     clean_category = category.strip() if category else None
     if clean_category and len(clean_category) > 50:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Category must be 50 characters or fewer",
         )
 

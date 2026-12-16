@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from app.services import stub_data
+from app.services import memory_store
 from main import app
 
 client = TestClient(app)
@@ -10,12 +10,12 @@ PHONE = "+260760333333"
 
 
 def setup_function(_):
-    stub_data.reset()
+    memory_store.reset()
 
 
 def _headers() -> dict:
     client.post("/auth/otp/request", json={"phone_number": PHONE})
-    code = stub_data.get_active_otp(PHONE)["code"]
+    code = memory_store.get_active_otp(PHONE)["code"]
     verified = client.post(
         "/auth/otp/verify", json={"phone_number": PHONE, "code": code}
     )

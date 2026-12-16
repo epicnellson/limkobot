@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.database import get_db
 from app.dependencies import require_admin
-from app.services import stub_data
+from app.services import memory_store
 from main import app
 
 client = TestClient(app)
@@ -83,7 +83,7 @@ def _as_admin():
 
 def _student_headers(phone_number: str) -> dict:
     client.post("/auth/otp/request", json={"phone_number": phone_number})
-    code = stub_data.get_active_otp(phone_number)["code"]
+    code = memory_store.get_active_otp(phone_number)["code"]
     verified = client.post(
         "/auth/otp/verify", json={"phone_number": phone_number, "code": code}
     )
@@ -91,7 +91,7 @@ def _student_headers(phone_number: str) -> dict:
 
 
 def setup_function(_):
-    stub_data.reset()
+    memory_store.reset()
     app.dependency_overrides[require_admin] = _as_admin
 
 
@@ -136,7 +136,7 @@ def test_chat_ask_negative_message_flags():
         json={"phone_number": phone, "message_text": "This service is terrible"},
         headers=_student_headers(phone),
     )
-    flags = stub_data.list_flags()
+    flags = memory_store.list_flags()
     assert len(flags) == 1
     assert flags[0]["severity"] == "high"
     assert "terrible" in flags[0]["message_text"]
