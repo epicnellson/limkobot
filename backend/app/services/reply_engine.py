@@ -61,6 +61,42 @@ KRIO_WELCOME_TEXT = (
     "Ɔ yu kin rait yu kwɛstyɔn ɛn a go ɛp yu."
 )
 
+WELCOME_BACK_TEXT = (
+    "Welcome back! Reply a number from 1 to 5 to pick a topic, or type your question."
+)
+
+KRIO_WELCOME_BACK_TEXT = (
+    "Wɛlkɔm bak! Riplai nɔmba 1–5 ɔ rait yu kwɛstyɔn."
+)
+
+_WELCOME_MARKERS = (
+    "Welcome to Limkokwing University",
+    "Wɛlkɔm na Limkokwing University",
+)
+
+
+def _last_bot_message_was_welcome(conversation_history: str | None) -> bool:
+    """True when the most recent bot turn already showed the welcome menu."""
+    if not conversation_history:
+        return False
+    for line in reversed(conversation_history.splitlines()):
+        stripped = line.strip()
+        if not stripped.startswith("LimkoBot:"):
+            continue
+        return any(marker in stripped for marker in _WELCOME_MARKERS)
+    return False
+
+
+def _greeting_reply(message_text: str, conversation_history: str | None) -> str:
+    if _is_krio(message_text.lower()):
+        if _last_bot_message_was_welcome(conversation_history):
+            return KRIO_WELCOME_BACK_TEXT
+        return KRIO_WELCOME_TEXT
+    if _last_bot_message_was_welcome(conversation_history):
+        return WELCOME_BACK_TEXT
+    return WELCOME_TEXT
+
+
 BOUNDARY_WORDS = ("hi", "hey", "aro", "arɔ")
 
 # Only conversational intents keep a deterministic reply. Every factual topic
@@ -648,10 +684,7 @@ def _router_reply(
             return reply, intent, "rag"
         return None
     if intent == "greeting":
-        welcome = (
-            KRIO_WELCOME_TEXT if _is_krio(message_text.lower()) else WELCOME_TEXT
-        )
-        return welcome, "greeting", "rule"
+        return _greeting_reply(message_text, conversation_history), "greeting", "rule"
     return None
 
 
@@ -742,8 +775,8 @@ def select_reply(
         ]
         if chosen in ("greeting", "identity") and topics:
             chosen = topics[0]
-        if chosen == "greeting" and _is_krio(text):
-            return KRIO_WELCOME_TEXT, chosen, "rule"
+        if chosen == "greeting":
+            return _greeting_reply(text, conversation_history), chosen, "rule"
         if chosen == "support":
             return _support_reply(student, conversation_history), chosen, "rule"
         if chosen in RAG_FIRST_INTENTS:

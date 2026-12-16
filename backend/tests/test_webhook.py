@@ -240,6 +240,50 @@ def test_process_message_ignores_empty_text(monkeypatch):
     webhook.process_message("155501234567", "   ")
 
 
+def test_process_message_skips_repeat_of_same_text_sent_at_once(monkeypatch):
+    sent = []
+    monkeypatch.setattr(
+        webhook.whatsapp_service,
+        "send_message",
+        lambda to_number, text: sent.append((to_number, text)),
+    )
+    monkeypatch.setattr(
+        webhook.chat_store,
+        "quick_reply",
+        lambda *a, **k: ("Welcome to Limkokwing University!", "welcome", "welcome"),
+    )
+    monkeypatch.setattr(webhook.chat_store, "record_exchange", lambda *a, **k: None)
+    monkeypatch.setattr(webhook.support_service, "bot_is_paused", lambda *a, **k: False)
+
+    webhook.process_message("155501234567", "hi")
+    webhook.process_message("155501234567", "HI!")
+
+    assert len(sent) == 1
+    assert sent[0][1] == "Welcome to Limkokwing University!"
+
+
+def test_process_message_answers_same_text_after_another_message(monkeypatch):
+    sent = []
+    monkeypatch.setattr(
+        webhook.whatsapp_service,
+        "send_message",
+        lambda to_number, text: sent.append(text),
+    )
+    monkeypatch.setattr(
+        webhook.chat_store,
+        "quick_reply",
+        lambda *a, **k: ("Reply", None, "rule"),
+    )
+    monkeypatch.setattr(webhook.chat_store, "record_exchange", lambda *a, **k: None)
+    monkeypatch.setattr(webhook.support_service, "bot_is_paused", lambda *a, **k: False)
+
+    webhook.process_message("155501234567", "hi")
+    webhook.process_message("155501234567", "fees")
+    webhook.process_message("155501234567", "hi")
+
+    assert len(sent) == 3
+
+
 AUDIO_PAYLOAD = {
     "object": "whatsapp_business_account",
     "entry": [

@@ -15,6 +15,7 @@ of a database hiccup.
 """
 
 import logging
+import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -43,12 +44,21 @@ _PRUNE_INTERVAL_SECONDS = 3600
 _last_prune = 0.0
 _prune_lock = threading.Lock()
 
+# Students sometimes tap send twice, producing two messages with distinct
+# WhatsApp ids but identical text seconds apart. Collapse that into one reply.
+DUPLICATE_TEXT_TTL_SECONDS = 15.0
+_recent_texts: dict[str, tuple[str, float]] = {}
+_recent_texts_lock = threading.Lock()
+_TEXT_PUNCTUATION_RE = re.compile(r"[^\w\s]", re.UNICODE)
+
 
 def reset_dedupe() -> None:
     with _seen_lock:
         _seen.clear()
     with _outbound_lock:
         _outbound.clear()
+    with _recent_texts_lock:
+        _recent_texts.clear()
 
 
 def _remember(message_id: str) -> None:
@@ -149,3 +159,47 @@ def claim_outbound(message_id: str, phone_number: str | None = None) -> bool:
     if claimed:
         _remember_outbound(message_id)
     return claimed
+
+
+def _normalise_content(text: str) -> str:
+    stripped = _TEXT_PUNCTUATION_RE.sub(" ", (text or "").lower())
+    return " ".join(stripped.split())
+
+
+def claim_recent_text(
+    phone_number: str | None,
+    message_text: str,
+    window_seconds: float | None = None,
+) -> bool:
+    """Return False when the same sender repeats identical text back to back.
+
+    Only consecutive messages are compared: an intervening message resets the
+    window so a student can legitimately re-ask a question after another turn.
+    """
+    if not phone_number:
+        return True
+    key = _normalise_content(message_text)
+    if not key:
+        return True
+    window = (
+        DUPLICATE_TEXT_TTL_SECONDS if window_seconds is None else window_seconds
+    )
+    if window <= 0:
+        return True
+    now = time.monotonic()
+    with _recent_texts_lock:
+        previous = _recent_texts.get(phone_number)
+        if previous is not None:
+            previous_key, first_at = previous
+            if previous_key == key and now - first_at <= window:
+                return False
+        _recent_texts[phone_number] = (key, now)
+        if len(_recent_texts) > 1024:
+            stale = [
+                phone
+                for phone, (_, at) in _recent_texts.items()
+                if now - at > window
+            ]
+            for phone in stale:
+                _recent_texts.pop(phone, None)
+    return True

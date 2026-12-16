@@ -81,3 +81,33 @@ def test_claim_without_message_id_allows(monkeypatch):
 
     assert dedupe.claim_inbound("") is True
     assert dedupe.claim_outbound("") is True
+
+
+def test_claim_recent_text_dedupes_consecutive_identical_messages():
+    assert dedupe.claim_recent_text("1555", "hi") is True
+    assert dedupe.claim_recent_text("1555", "HI!") is False
+    assert dedupe.claim_recent_text("1555", "hi again") is True
+
+
+def test_claim_recent_text_allows_after_an_intervening_message():
+    assert dedupe.claim_recent_text("1555", "hi") is True
+    assert dedupe.claim_recent_text("1555", "fees") is True
+    assert dedupe.claim_recent_text("1555", "hi") is True
+
+
+def test_claim_recent_text_is_per_sender():
+    assert dedupe.claim_recent_text("1555", "hi") is True
+    assert dedupe.claim_recent_text("1666", "hi") is True
+
+
+def test_claim_recent_text_allows_after_window_expires():
+    assert dedupe.claim_recent_text("1555", "hi", window_seconds=60) is True
+    key, first_at = dedupe._recent_texts["1555"]
+    dedupe._recent_texts["1555"] = (key, first_at - 120)
+    assert dedupe.claim_recent_text("1555", "hi", window_seconds=60) is True
+
+
+def test_claim_recent_text_ignores_empty_or_missing_sender():
+    assert dedupe.claim_recent_text("", "hi") is True
+    assert dedupe.claim_recent_text("1555", "   ") is True
+    assert dedupe.claim_recent_text("1555", "hi", window_seconds=0) is True

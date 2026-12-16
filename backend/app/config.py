@@ -20,7 +20,7 @@ def _database_url() -> str:
 
 class Settings:
     APP_NAME = "LimkoBot API"
-    APP_VERSION = "0.2.2"
+    APP_VERSION = "0.2.3"
     DEBUG = os.getenv("DEBUG", "false").lower() == "true"
     # "production" enables stricter startup checks (real JWT secret, Meta app
     # secret). Defaults to development so local runs and tests are unchanged.
@@ -64,8 +64,8 @@ class Settings:
     LLM_ROUTER_ENABLED = os.getenv("LLM_ROUTER_ENABLED", "false").lower() == "true"
     LLM_ROUTER_TIMEOUT_SECONDS = float(os.getenv("LLM_ROUTER_TIMEOUT_SECONDS", "8"))
     EDGE_TTS_ENABLED = os.getenv("EDGE_TTS_ENABLED", "true").lower() == "true"
-    EDGE_TTS_VOICE = os.getenv("EDGE_TTS_VOICE", "en-US-AriaNeural")
-    EDGE_TTS_RATE = os.getenv("EDGE_TTS_RATE", "+15%")
+    EDGE_TTS_VOICE = os.getenv("EDGE_TTS_VOICE", "en-NG-AbeoNeural")
+    EDGE_TTS_RATE = os.getenv("EDGE_TTS_RATE", "+25%")
     # Local, key-free speech-to-text (faster-whisper). Used when no cloud key is set.
     LOCAL_STT_ENABLED = os.getenv("LOCAL_STT_ENABLED", "true").lower() == "true"
     WHISPER_MODEL = os.getenv("WHISPER_MODEL", "tiny")

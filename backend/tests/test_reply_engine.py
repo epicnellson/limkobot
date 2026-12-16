@@ -125,6 +125,37 @@ def test_welcome_text_lists_menu_options():
     assert "1. Fees" in reply_engine.WELCOME_TEXT
 
 
+def test_repeated_greeting_after_welcome_uses_short_welcome_back(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+    monkeypatch.setattr(reply_engine, "llm_answer", lambda _text: None)
+    history = (
+        "Student: hi\n"
+        "LimkoBot: " + " ".join(reply_engine.WELCOME_TEXT.split())
+    )
+
+    reply, intent, routing = reply_engine.select_reply(
+        "hello", conversation_history=history
+    )
+
+    assert intent == "greeting"
+    assert routing == "rule"
+    assert reply == reply_engine.WELCOME_BACK_TEXT
+    assert "Welcome to Limkokwing University" not in reply
+
+
+def test_first_greeting_still_gets_full_welcome(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+    monkeypatch.setattr(reply_engine, "llm_answer", lambda _text: None)
+
+    reply, intent, routing = reply_engine.select_reply(
+        "hello", conversation_history="Student: what are the fees?"
+    )
+
+    assert intent == "greeting"
+    assert routing == "rule"
+    assert reply == reply_engine.WELCOME_TEXT
+
+
 def test_menu_word_returns_welcome_text():
     reply, intent, routing = reply_engine.select_reply("MENU")
 

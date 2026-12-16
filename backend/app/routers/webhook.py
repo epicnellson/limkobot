@@ -89,6 +89,14 @@ def _answer_and_persist(
         logger.info("Bot paused for %s; message stored for staff", mask_phone(from_number))
         return None
 
+    if not dedupe.claim_recent_text(from_number, message_text):
+        logger.info(
+            "Repeated message from %s within %.0fs; skipping duplicate reply",
+            mask_phone(from_number),
+            dedupe.DUPLICATE_TEXT_TTL_SECONDS,
+        )
+        return None
+
     reply, intent_type, routing = chat_store.quick_reply(from_number, message_text)
     if isinstance(reply, (tuple, list)):
         logger.error("Reply engine returned a %s; using its first element", type(reply).__name__)
