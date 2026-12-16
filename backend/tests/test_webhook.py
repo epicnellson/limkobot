@@ -290,7 +290,99 @@ IMAGE_PAYLOAD = {
                                 "from": "155501234567",
                                 "id": "wamid.image.1",
                                 "type": "image",
-                                "image": {"id": "media-456", "mime_type": "image/jpeg"},
+                                "image": {
+                                    "id": "media-456",
+                                    "mime_type": "image/jpeg",
+                                    "caption": "Is this fee correct?",
+                                },
+                            }
+                        ],
+                    },
+                }
+            ],
+        }
+    ],
+}
+
+
+STICKER_PAYLOAD = {
+    "object": "whatsapp_business_account",
+    "entry": [
+        {
+            "id": "102290129340398",
+            "changes": [
+                {
+                    "field": "messages",
+                    "value": {
+                        "messaging_product": "whatsapp",
+                        "metadata": {"phone_number_id": "123456789012345"},
+                        "messages": [
+                            {
+                                "from": "155501234567",
+                                "id": "wamid.sticker.1",
+                                "type": "sticker",
+                                "sticker": {
+                                    "id": "media-789",
+                                    "mime_type": "image/webp",
+                                },
+                            }
+                        ],
+                    },
+                }
+            ],
+        }
+    ],
+}
+
+
+LOCATION_PAYLOAD = {
+    "object": "whatsapp_business_account",
+    "entry": [
+        {
+            "id": "102290129340398",
+            "changes": [
+                {
+                    "field": "messages",
+                    "value": {
+                        "messaging_product": "whatsapp",
+                        "metadata": {"phone_number_id": "123456789012345"},
+                        "messages": [
+                            {
+                                "from": "155501234567",
+                                "id": "wamid.location.1",
+                                "type": "location",
+                                "location": {
+                                    "latitude": 8.484,
+                                    "longitude": -13.229,
+                                    "name": "Freetown",
+                                },
+                            }
+                        ],
+                    },
+                }
+            ],
+        }
+    ],
+}
+
+
+VIDEO_PAYLOAD = {
+    "object": "whatsapp_business_account",
+    "entry": [
+        {
+            "id": "102290129340398",
+            "changes": [
+                {
+                    "field": "messages",
+                    "value": {
+                        "messaging_product": "whatsapp",
+                        "metadata": {"phone_number_id": "123456789012345"},
+                        "messages": [
+                            {
+                                "from": "155501234567",
+                                "id": "wamid.video.1",
+                                "type": "video",
+                                "video": {"id": "media-111", "mime_type": "video/mp4"},
                             }
                         ],
                     },
@@ -328,10 +420,209 @@ def test_webhook_unsupported_message_type(monkeypatch):
     monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "123456789012345")
     monkeypatch.setattr(webhook, "process_unsupported_message", fake_process_unsupported)
     with TestClient(app) as client:
+        response = client.post("/webhook/whatsapp", json=VIDEO_PAYLOAD)
+
+    assert response.status_code == 200
+    assert captured["type"] == "video"
+
+
+def test_webhook_image_message_routes_to_image_handler(monkeypatch):
+    captured = {}
+
+    def fake_process_image(from_number, media_id, caption="", mime_hint=""):
+        captured["from"] = from_number
+        captured["media_id"] = media_id
+        captured["caption"] = caption
+        captured["mime"] = mime_hint
+
+    monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "123456789012345")
+    monkeypatch.setattr(webhook, "process_image_message", fake_process_image)
+    with TestClient(app) as client:
         response = client.post("/webhook/whatsapp", json=IMAGE_PAYLOAD)
 
     assert response.status_code == 200
-    assert captured["type"] == "image"
+    assert captured["from"] == "155501234567"
+    assert captured["media_id"] == "media-456"
+    assert captured["caption"] == "Is this fee correct?"
+    assert captured["mime"] == "image/jpeg"
+
+
+def test_webhook_sticker_message_routes_to_image_handler(monkeypatch):
+    captured = {}
+
+    def fake_process_image(from_number, media_id, caption="", mime_hint=""):
+        captured["media_id"] = media_id
+        captured["caption"] = caption
+        captured["mime"] = mime_hint
+
+    monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "123456789012345")
+    monkeypatch.setattr(webhook, "process_image_message", fake_process_image)
+    with TestClient(app) as client:
+        response = client.post("/webhook/whatsapp", json=STICKER_PAYLOAD)
+
+    assert response.status_code == 200
+    assert captured["media_id"] == "media-789"
+    assert captured["caption"] == ""
+    assert captured["mime"] == "image/webp"
+
+
+def test_webhook_location_message_routes_to_location_handler(monkeypatch):
+    captured = {}
+
+    def fake_process_location(from_number, location=None):
+        captured["from"] = from_number
+        captured["location"] = location
+
+    monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "123456789012345")
+    monkeypatch.setattr(webhook, "process_location_message", fake_process_location)
+    with TestClient(app) as client:
+        response = client.post("/webhook/whatsapp", json=LOCATION_PAYLOAD)
+
+    assert response.status_code == 200
+    assert captured["location"]["name"] == "Freetown"
+
+
+def _capture_media_side_effects(monkeypatch, sent, recorded):
+    monkeypatch.setattr(webhook.support_service, "bot_is_paused", lambda _phone: False)
+    monkeypatch.setattr(
+        webhook.whatsapp_service,
+        "send_message",
+        lambda _to, text: sent.update(text=text),
+    )
+
+    def fake_record(
+        phone_number, user_text, reply, intent_type, routing, input_type="text"
+    ):
+        recorded.update(
+            user_text=user_text,
+            reply=reply,
+            intent=intent_type,
+            routing=routing,
+            input_type=input_type,
+        )
+
+    monkeypatch.setattr(webhook.chat_store, "record_exchange", fake_record)
+
+
+def test_process_image_answers_with_vision(monkeypatch):
+    sent = {}
+    recorded = {}
+    _capture_media_side_effects(monkeypatch, sent, recorded)
+    monkeypatch.setattr(
+        webhook.whatsapp_service, "download_media", lambda _id: (b"img", "image/png")
+    )
+    captured = {}
+
+    def fake_answer_image(image_bytes, mime_type, caption=""):
+        captured["bytes"] = image_bytes
+        captured["mime"] = mime_type
+        captured["caption"] = caption
+        return "It shows the fee schedule: NLE 250."
+
+    monkeypatch.setattr(webhook.llm_service, "answer_image", fake_answer_image)
+
+    webhook.process_image_message("155501234567", "media-456", "What is this?")
+
+    assert captured == {
+        "bytes": b"img",
+        "mime": "image/png",
+        "caption": "What is this?",
+    }
+    assert "NLE 250" in sent["text"]
+    assert recorded["routing"] == "vision"
+    assert recorded["intent"] == "image"
+    assert recorded["input_type"] == "image"
+
+
+def test_process_image_uses_caption_when_vision_unavailable(monkeypatch):
+    sent = {}
+    recorded = {}
+    _capture_media_side_effects(monkeypatch, sent, recorded)
+    answered = {}
+    monkeypatch.setattr(
+        webhook.whatsapp_service, "download_media", lambda _id: (b"img", "image/jpeg")
+    )
+    monkeypatch.setattr(
+        webhook.llm_service, "answer_image", lambda *a, **k: None
+    )
+
+    def fake_answer_and_persist(from_number, message_text, input_type="text"):
+        answered.update(text=message_text, input_type=input_type)
+
+    monkeypatch.setattr(webhook, "_answer_and_persist", fake_answer_and_persist)
+
+    webhook.process_image_message(
+        "155501234567", "media-456", "How much are the fees?"
+    )
+
+    assert answered == {"text": "How much are the fees?", "input_type": "image"}
+    assert sent == {}
+
+
+def test_process_image_without_caption_or_vision_sends_fallback(monkeypatch):
+    sent = {}
+    recorded = {}
+    _capture_media_side_effects(monkeypatch, sent, recorded)
+    monkeypatch.setattr(
+        webhook.whatsapp_service, "download_media", lambda _id: (b"img", "image/webp")
+    )
+    monkeypatch.setattr(
+        webhook.llm_service, "answer_image", lambda *a, **k: None
+    )
+
+    webhook.process_image_message("155501234567", "media-789")
+
+    assert "can't read images" in sent["text"]
+    assert recorded["routing"] == "fallback"
+
+
+def test_process_image_records_for_paused_chat(monkeypatch):
+    recorded_user = {}
+    monkeypatch.setattr(webhook.support_service, "bot_is_paused", lambda _phone: True)
+    monkeypatch.setattr(
+        webhook.chat_store,
+        "record_user_message",
+        lambda phone, text, input_type="text": recorded_user.update(
+            text=text, input_type=input_type
+        ),
+    )
+
+    webhook.process_image_message("155501234567", "media-456", "Fees?")
+
+    assert recorded_user == {"text": "Fees?", "input_type": "image"}
+
+
+def test_process_location_sends_grounded_reply(monkeypatch):
+    sent = {}
+    recorded = {}
+    _capture_media_side_effects(monkeypatch, sent, recorded)
+    monkeypatch.setattr(
+        webhook.reply_engine,
+        "location_reply",
+        lambda *a, **k: "Limkokwing is at 51 Regent Road, Freetown.",
+    )
+
+    webhook.process_location_message("155501234567", {"latitude": 8.48})
+
+    assert "51 Regent Road" in sent["text"]
+    assert recorded["routing"] == "location"
+    assert recorded["input_type"] == "location"
+
+
+def test_process_location_records_for_paused_chat(monkeypatch):
+    recorded_user = {}
+    monkeypatch.setattr(webhook.support_service, "bot_is_paused", lambda _phone: True)
+    monkeypatch.setattr(
+        webhook.chat_store,
+        "record_user_message",
+        lambda phone, text, input_type="text": recorded_user.update(
+            text=text, input_type=input_type
+        ),
+    )
+
+    webhook.process_location_message("155501234567", {"latitude": 8.48})
+
+    assert recorded_user == {"text": "[location]", "input_type": "location"}
 
 
 def test_process_audio_without_transcription_falls_back_to_text(monkeypatch):

@@ -47,6 +47,43 @@ _krio_model_failed = False
 _started_at = datetime.datetime.now(datetime.timezone.utc)
 _krio_warm_result: dict | None = None
 _krio_last_result: dict | None = None
+_last_transcribe_ms: int | None = None
+_last_tts_ms: int | None = None
+_last_tts_provider: str | None = None
+
+# Krio is written with IPA-derived letters that English TTS voices skip or
+# mangle ("Kushɛ", "fɔ", "dɛn"). Spell them the way an English voice reads them
+# so the audio matches how the word sounds in Krio.
+_TTS_SPELLING = {
+    "ɛ": "eh",
+    "Ɛ": "eh",
+    "ɔ": "oh",
+    "Ɔ": "oh",
+    "ɖ": "d",
+    "Ɖ": "d",
+    "ɲ": "ny",
+    "Ɲ": "ny",
+    "ŋ": "ng",
+    "Ŋ": "ng",
+    "ʃ": "sh",
+    "Ʃ": "sh",
+    "ʒ": "zh",
+    "Ʒ": "zh",
+    "ɣ": "g",
+    "Ɣ": "g",
+    "ʋ": "v",
+    "Ʋ": "v",
+    "ɨ": "i",
+    "Ɨ": "i",
+}
+
+
+def _speakable(text: str) -> str:
+    """Rewrite Krio spelling so an English TTS voice pronounces it properly."""
+    for source, spoken in _TTS_SPELLING.items():
+        if source in text:
+            text = text.replace(source, spoken)
+    return text
 
 
 def _now_iso() -> str:
@@ -271,6 +308,10 @@ def diagnostics() -> dict:
         "tts_model": settings.TTS_MODEL,
         "tts_voice": settings.TTS_VOICE,
         "edge_tts_voice": settings.EDGE_TTS_VOICE,
+        "edge_tts_rate": settings.EDGE_TTS_RATE,
+        "last_transcribe_ms": _last_transcribe_ms,
+        "last_tts_ms": _last_tts_ms,
+        "last_tts_provider": _last_tts_provider,
         "voice_replies_enabled": settings.VOICE_REPLIES_ENABLED,
         "last_errors": dict(_last_errors),
     }
@@ -593,6 +634,8 @@ def transcribe(
     filename: str = "voice.ogg",
     content_type: str = "audio/ogg",
 ) -> str | None:
+    global _last_transcribe_ms
+
     if not audio_bytes:
         return None
 
@@ -600,6 +643,7 @@ def transcribe(
     # speech as garbled English (e.g. "Kusho, Aldi body.").
     stt_prompt = settings.KRIO_STT_PROMPT or None
     cloud_extra = {"prompt": stt_prompt} if stt_prompt else None
+    started = time.perf_counter()
 
     for provider in _stt_providers():
         if provider == "groq":
@@ -629,6 +673,7 @@ def transcribe(
         else:
             text = _transcribe_krio(audio_bytes, filename, content_type)
         if text:
+            _last_transcribe_ms = int((time.perf_counter() - started) * 1000)
             return text
 
     if not _stt_providers():
@@ -694,7 +739,9 @@ def _synthesize_edge(text: str) -> bytes | None:
         return None
 
     async def _collect() -> bytes:
-        communicate = edge_tts.Communicate(text, settings.EDGE_TTS_VOICE)
+        communicate = edge_tts.Communicate(
+            text, settings.EDGE_TTS_VOICE, rate=settings.EDGE_TTS_RATE
+        )
         buffer = bytearray()
         async for chunk in communicate.stream():
             if chunk.get("type") == "audio":
@@ -751,11 +798,14 @@ def _synthesize_openai(text: str) -> bytes | None:
 
 
 def synthesize(text: str) -> bytes | None:
+    global _last_tts_ms, _last_tts_provider
+
     text = (text or "").strip()
     if not text:
         return None
 
-    text = text[:MAX_TTS_CHARS]
+    text = _speakable(text[:MAX_TTS_CHARS])
+    started = time.perf_counter()
 
     for provider in _tts_providers():
         if provider == "edge":
@@ -763,6 +813,8 @@ def synthesize(text: str) -> bytes | None:
         else:
             audio = _synthesize_openai(text)
         if audio:
+            _last_tts_ms = int((time.perf_counter() - started) * 1000)
+            _last_tts_provider = provider
             return audio
 
     if not _tts_providers():

@@ -38,8 +38,8 @@ DISTRESS_TEXT = (
 )
 
 UNSUPPORTED_TEXT = (
-    "I can read text and voice notes right now. Please type your question or "
-    "send a voice note."
+    "I can read text, voice notes, images and locations right now. Please "
+    "type your question, send a voice note, or share a screenshot or image."
 )
 
 IDENTITY_TEXT = (
@@ -235,21 +235,57 @@ SUPPORT_TEXT = (
 )
 
 
-def _rag(query: str, student=None) -> str | None:
+def _rag(
+    query: str, student=None, conversation_history: str | None = None
+) -> str | None:
+    if conversation_history:
+        if student is None:
+            return rag_try_answer(query, conversation_history=conversation_history)
+        return rag_try_answer(
+            query, student=student, conversation_history=conversation_history
+        )
     if student is None:
         return rag_try_answer(query)
     return rag_try_answer(query, student=student)
 
 
-def _support_reply(student=None) -> str:
+def _rag_call(query: str, student=None, conversation_history: str | None = None):
+    if conversation_history:
+        return _rag(query, student, conversation_history=conversation_history)
+    return _rag(query, student)
+
+
+def _ask_llm(text: str, conversation_history: str | None = None) -> str | None:
+    if conversation_history:
+        return llm_answer(text, conversation_history=conversation_history)
+    return llm_answer(text)
+
+
+def _support_reply(student=None, conversation_history: str | None = None) -> str:
     """Ground contact details in the KB, then invite a human handoff."""
-    grounded = _rag(
+    grounded = _rag_call(
         "student support contact phone number, email and office location",
         student,
+        conversation_history,
     )
     if grounded:
         return grounded + "\n\nA staff member will follow up on anything else."
     return SUPPORT_TEXT
+
+
+LOCATION_FALLBACK_TEXT = (
+    "Thanks for sharing your location. I can't give turn-by-turn directions "
+    "from a pin yet. Please reply 5 for Support or type your question.\n\n"
+    + MENU_HINT
+)
+
+
+def location_reply(student=None, conversation_history: str | None = None) -> str:
+    """Grounded campus address/contact reply for an inbound location pin."""
+    grounded = _rag_call(
+        "campus location, address and contact details", student, conversation_history
+    )
+    return grounded or LOCATION_FALLBACK_TEXT
 
 
 # Factual intents are answered only from the uploaded knowledge base; the bot
@@ -364,12 +400,12 @@ def _is_negative_reply(text: str) -> bool:
 
 
 def _continue_intent(
-    intent: str, student=None
+    intent: str, student=None, conversation_history: str | None = None
 ) -> tuple[str, str | None, str]:
     """Answer the previous topic again, preferring the knowledge base."""
     query = CONTINUE_RAG_QUERIES.get(intent)
     if query:
-        reply = _rag(query, student)
+        reply = _rag_call(query, student, conversation_history)
         if reply:
             return reply, intent, "followup"
     rule = RULE_INTENTS.get(intent)
@@ -571,13 +607,16 @@ _ROUTER_PERSONAL_INTENTS = frozenset(
 
 
 def _router_reply(
-    message_text: str, student
+    message_text: str,
+    student,
+    conversation_history: str | None = None,
 ) -> tuple[str, str | None, str] | None:
     """Optional LLM router; ``None`` keeps the normal fallback path."""
     decision = router_service.classify(
         message_text,
         student_profile=getattr(student, "full_name", None),
         pending_intent=getattr(student, "pending_intent", None),
+        conversation_history=conversation_history,
     )
     if decision is None or decision.confidence < 0.5:
         return None
@@ -599,12 +638,12 @@ def _router_reply(
     if intent == "complaint_or_distress" or decision.sentiment == "distressed":
         return DISTRESS_TEXT, "support", "rule"
     if intent == "support_human":
-        return _support_reply(student), "support", "rule"
+        return _support_reply(student, conversation_history), "support", "rule"
     if decision.needs_student_id or intent in _ROUTER_PERSONAL_INTENTS:
         return ASK_ID_TEXT, intent, "clarify"
     if intent in _ROUTER_RAG_INTENTS:
         query = decision.entities.topic or message_text
-        reply = _rag(query, student)
+        reply = _rag_call(query, student, conversation_history)
         if reply:
             return reply, intent, "rag"
         return None
@@ -617,7 +656,10 @@ def _router_reply(
 
 
 def select_reply(
-    message_text: str, last_intent: str | None = None, student=None
+    message_text: str,
+    last_intent: str | None = None,
+    student=None,
+    conversation_history: str | None = None,
 ) -> tuple[str, str | None, str]:
     """Return (reply, intent_type, routing) for a message.
 
@@ -625,7 +667,8 @@ def select_reply(
     rules -> RAG -> general LLM -> static fallback. ``last_intent`` lets a short
     "yes"/"no" continue the previous topic instead of re-showing the menu. RAG
     is used only above ``RAG_MIN_SCORE``. When ``student`` is given, fee answers
-    are narrowed to that student's programme tier.
+    are narrowed to that student's programme tier. ``conversation_history`` is
+    the recent exchange transcript, passed to the router/RAG/LLM prompts.
     """
     text = message_text.lower().strip()
     match_text = _normalise_for_matching(text)
@@ -634,10 +677,12 @@ def select_reply(
     if menu_option:
         intent = menu_option["intent"]
         if intent == "help":
-            return _support_reply(student), intent, "menu"
+            return _support_reply(student, conversation_history), intent, "menu"
         rag_query = MENU_RAG_QUERIES.get(intent)
         if rag_query:
-            reply = _rag(rag_query, student) or _topic_fallback(intent)
+            reply = _rag_call(rag_query, student, conversation_history) or (
+                _topic_fallback(intent)
+            )
         else:
             reply = menu_option.get("reply") or _topic_fallback(intent)
         return reply, intent, "menu"
@@ -655,9 +700,13 @@ def select_reply(
 
     if last_intent:
         if _is_continue_phrase(text):
-            return _continue_intent(last_intent, student=student)
+            return _continue_intent(
+                last_intent, student=student, conversation_history=conversation_history
+            )
         if _is_affirmative(text):
-            return _continue_intent(last_intent, student=student)
+            return _continue_intent(
+                last_intent, student=student, conversation_history=conversation_history
+            )
         if _is_negative_reply(text):
             return (
                 "Okay, no problem. Reply MENU whenever you need anything else.",
@@ -669,11 +718,11 @@ def select_reply(
     llm_attempted = False
     if _looks_krio(text):
         rag_attempted = True
-        rag_reply = _rag(message_text, student)
+        rag_reply = _rag_call(message_text, student, conversation_history)
         if rag_reply:
             return rag_reply, None, "rag"
         llm_attempted = True
-        generated = llm_answer(message_text)
+        generated = _ask_llm(message_text, conversation_history)
         if generated:
             return generated, None, "llm"
 
@@ -696,10 +745,11 @@ def select_reply(
         if chosen == "greeting" and _is_krio(text):
             return KRIO_WELCOME_TEXT, chosen, "rule"
         if chosen == "support":
-            return _support_reply(student), chosen, "rule"
+            return _support_reply(student, conversation_history), chosen, "rule"
         if chosen in RAG_FIRST_INTENTS:
             return (
-                _rag(message_text, student) or _topic_fallback(chosen),
+                _rag_call(message_text, student, conversation_history)
+                or _topic_fallback(chosen),
                 chosen,
                 "rule",
             )
@@ -709,15 +759,15 @@ def select_reply(
         return CLARIFY_TEXT, None, "clarify"
 
     if not rag_attempted:
-        rag_reply = _rag(message_text, student)
+        rag_reply = _rag_call(message_text, student, conversation_history)
         if rag_reply:
             return rag_reply, None, "rag"
 
     if not llm_attempted:
-        routed = _router_reply(message_text, student)
+        routed = _router_reply(message_text, student, conversation_history)
         if routed is not None:
             return routed
-        generated = llm_answer(message_text)
+        generated = _ask_llm(message_text, conversation_history)
         if generated:
             return generated, None, "llm"
 

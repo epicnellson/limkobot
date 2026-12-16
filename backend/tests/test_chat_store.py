@@ -45,7 +45,7 @@ def test_record_exchange_without_database_is_noop(monkeypatch):
 
 
 def test_stub_tracks_topic_and_continues_on_yes(monkeypatch):
-    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query, **kwargs: None)
     memory_store.reset()
 
     first = memory_store.ask("155501234567", "How much are the fees?")

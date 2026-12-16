@@ -418,3 +418,70 @@ def test_plural_topic_matches_its_rule(monkeypatch):
 
 def test_a_student_id_is_not_low_information():
     assert reply_engine._is_low_information("905004466") is False
+
+
+def test_location_reply_grounds_in_campus_details(monkeypatch):
+    captured = {}
+
+    def fake_rag(query, **kwargs):
+        captured["query"] = query
+        return "Freetown Campus is at 51 Regent Road."
+
+    monkeypatch.setattr(reply_engine, "rag_try_answer", fake_rag)
+
+    reply = reply_engine.location_reply()
+
+    assert "51 Regent Road" in reply
+    assert "location" in captured["query"]
+
+
+def test_location_reply_falls_back_when_kb_empty(monkeypatch):
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query: None)
+
+    assert reply_engine.location_reply() == reply_engine.LOCATION_FALLBACK_TEXT
+
+
+def test_select_reply_forwards_history_to_rag(monkeypatch):
+    calls = {}
+
+    def fake_rag(query, **kwargs):
+        calls["history"] = kwargs.get("conversation_history")
+        return "History-aware answer"
+
+    monkeypatch.setattr(reply_engine, "rag_try_answer", fake_rag)
+
+    reply, intent, routing = reply_engine.select_reply(
+        "How much are the fees?",
+        conversation_history="Student: hi\nLimkoBot: hello",
+    )
+
+    assert reply == "History-aware answer"
+    assert intent == "fees"
+    assert routing == "rule"
+    assert calls["history"] == "Student: hi\nLimkoBot: hello"
+
+
+def test_select_reply_forwards_history_to_llm(monkeypatch):
+    captured = {}
+
+    def fake_llm(text, conversation_history=None):
+        captured["history"] = conversation_history
+        return "LLM answer"
+
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda *a, **k: None)
+    monkeypatch.setattr(reply_engine, "llm_answer", fake_llm)
+    monkeypatch.setattr(reply_engine.router_service, "classify", lambda *a, **k: None)
+
+    reply, _, routing = reply_engine.select_reply(
+        "what is my assigned group please",
+        conversation_history="Student: hi\nLimkoBot: hello",
+    )
+
+    assert reply == "LLM answer"
+    assert routing == "llm"
+    assert captured["history"] == "Student: hi\nLimkoBot: hello"
+
+
+def test_unsupported_text_mentions_images_and_locations():
+    assert "images" in reply_engine.UNSUPPORTED_TEXT
+    assert "locations" in reply_engine.UNSUPPORTED_TEXT

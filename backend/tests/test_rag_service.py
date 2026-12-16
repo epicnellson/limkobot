@@ -250,3 +250,50 @@ def test_pipeline_answers_generic_query_when_terms_grounded(monkeypatch):
 
 def test_specific_terms_fold_plurals():
     assert rag_service._specific_terms("fees") == {"fee"}
+
+
+def test_pipeline_passes_history_to_llm_and_bypasses_cache(monkeypatch):
+    captured = {}
+
+    def _no_cache(*args, **kwargs):
+        raise AssertionError("answer cache must be bypassed when history is present")
+
+    monkeypatch.setattr(rag_service.structured_info, "answer", lambda *a, **k: None)
+    monkeypatch.setattr(rag_service.answer_cache, "get", _no_cache)
+    monkeypatch.setattr(rag_service.answer_cache, "put", _no_cache)
+    monkeypatch.setattr(
+        rag_service.retrieval, "search", lambda db, q, **kw: [_chunk()]
+    )
+
+    def fake_llm(query, context=None, **kwargs):
+        captured["history"] = kwargs.get("conversation_history")
+        return "Grounded with history"
+
+    monkeypatch.setattr(rag_service, "llm_answer", fake_llm)
+
+    result = rag_service._run_pipeline(
+        "fees",
+        None,
+        object(),
+        conversation_history="Student: How much are fees?",
+    )
+
+    assert result == "Grounded with history"
+    assert captured["history"] == "Student: How much are fees?"
+
+
+def test_try_answer_forwards_conversation_history(monkeypatch):
+    captured = {}
+
+    def fake_pipeline(*args, **kwargs):
+        captured["history"] = kwargs.get("conversation_history")
+        return "Answer"
+
+    monkeypatch.setattr(rag_service, "_run_pipeline", fake_pipeline)
+
+    result = rag_service.try_answer(
+        "fees", db=object(), conversation_history="Student: hi\nLimkoBot: hello"
+    )
+
+    assert result == "Answer"
+    assert captured["history"] == "Student: hi\nLimkoBot: hello"

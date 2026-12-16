@@ -482,3 +482,28 @@ def test_warm_krio_reports_insufficient_memory(monkeypatch):
     assert result["ok"] is False
     assert result["reason"] == "insufficient_memory"
     assert voice_service._krio_model_failed is False
+
+
+def test_speakable_spells_krio_letters_for_english_tts():
+    spoken = voice_service._speakable("Kushɛ, aw di body? A de fine, fɔ ɔn program, dɛn.")
+
+    assert "Kusheh" in spoken
+    assert "foh" in spoken
+    assert "ohn" in spoken
+    assert "dehn" in spoken
+    for letter in "ɛɔɖɲŋʃʒɣʋɨ":
+        assert letter not in spoken
+
+
+def test_synthesize_normalizes_krio_text_before_tts(monkeypatch):
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    monkeypatch.setattr(settings, "EDGE_TTS_ENABLED", True)
+    seen = []
+    monkeypatch.setattr(
+        voice_service,
+        "_synthesize_edge",
+        lambda text: (seen.append(text), b"mp3")[1],
+    )
+
+    assert voice_service.synthesize("Kushɛ, fɔ di program") == b"mp3"
+    assert seen == ["Kusheh, foh di program"]

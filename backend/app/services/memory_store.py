@@ -183,11 +183,16 @@ def force_expire_otp(phone_number: str) -> None:
 
 
 def _log_message(
-    student_id: str, message_text: str, intent_type=None, sentiment_score=None
+    student_id: str,
+    message_text: str,
+    intent_type=None,
+    sentiment_score=None,
+    sender: str = "bot",
 ) -> dict:
     log = {
         "log_id": _new_id(),
         "student_id": student_id,
+        "sender": sender,
         "message_text": message_text,
         "intent_type": intent_type,
         "sentiment_score": sentiment_score,
@@ -196,6 +201,44 @@ def _log_message(
     with _lock:
         _conversation_logs[log["log_id"]] = log
     return log
+
+
+HISTORY_MESSAGE_LIMIT = 6
+HISTORY_MESSAGE_CHARS = 400
+CONTEXT_TTL_MINUTES = 30
+
+
+def recent_history(
+    phone_number: str, limit: int = HISTORY_MESSAGE_LIMIT
+) -> str | None:
+    """Plain-text transcript of recent in-memory messages, oldest first."""
+    student = _students.get(phone_number)
+    if student is None:
+        return None
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=CONTEXT_TTL_MINUTES)
+    with _lock:
+        logs = [
+            dict(log)
+            for log in _conversation_logs.values()
+            if log.get("student_id") == student["student_id"]
+        ]
+    recent = []
+    for log in logs:
+        try:
+            timestamp = datetime.fromisoformat(log.get("timestamp") or "")
+        except ValueError:
+            continue
+        if timestamp >= cutoff:
+            recent.append((timestamp, log))
+    recent.sort(key=lambda item: item[0])
+    lines: list[str] = []
+    for _, log in recent[-max(1, limit):]:
+        text = " ".join((log.get("message_text") or "").split())[:HISTORY_MESSAGE_CHARS]
+        if not text:
+            continue
+        speaker = "Student" if log.get("sender") == "user" else "LimkoBot"
+        lines.append(f"{speaker}: {text}")
+    return "\n".join(lines) or None
 
 
 def add_flag(log: dict, severity: str) -> dict:
@@ -214,10 +257,15 @@ def add_flag(log: dict, severity: str) -> dict:
 def ask(phone_number: str, message_text: str) -> dict:
     student = get_or_create_student(phone_number)
 
-    user_message = _log_message(student["student_id"], message_text)
+    history = recent_history(phone_number)
+    user_message = _log_message(
+        student["student_id"], message_text, sender="user"
+    )
     with _lock:
         last_intent = _last_intents.get(phone_number)
-    bot_reply, intent_type, routing = reply_engine.select_reply(message_text, last_intent)
+    bot_reply, intent_type, routing = reply_engine.select_reply(
+        message_text, last_intent, conversation_history=history
+    )
 
     if intent_type in reply_engine.RAG_FIRST_INTENTS:
         with _lock:

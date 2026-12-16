@@ -140,6 +140,38 @@ def _last_intent(db: Session, phone_number: str) -> str | None:
     return row[0] if row is not None else None
 
 
+HISTORY_MESSAGE_LIMIT = 6
+HISTORY_MESSAGE_CHARS = 400
+
+
+def _recent_history(
+    db: Session, phone_number: str, limit: int = HISTORY_MESSAGE_LIMIT
+) -> str | None:
+    """Plain-text transcript of recent messages, oldest first, for LLM prompts."""
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=CONTEXT_TTL_MINUTES)
+    rows = (
+        db.query(Message.sender, Message.body)
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .join(User, Conversation.user_id == User.id)
+        .filter(
+            User.phone == phone_number,
+            Message.sender.in_(("user", "bot")),
+            Message.created_at >= cutoff,
+        )
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(max(1, limit))
+        .all()
+    )
+    lines: list[str] = []
+    for sender, body in reversed(rows):
+        text = " ".join((body or "").split())[:HISTORY_MESSAGE_CHARS]
+        if not text:
+            continue
+        speaker = "Student" if sender == "user" else "LimkoBot"
+        lines.append(f"{speaker}: {text}")
+    return "\n".join(lines) or None
+
+
 def _personal_reply(
     db: Session, student, message_text: str, last_intent: str | None = None
 ) -> tuple[str, str, str] | None:
@@ -322,7 +354,10 @@ def _database_quick_reply(
             reply = _structured_reply(db, student, message_text)
         if reply is None:
             reply = reply_engine.select_reply(
-                message_text, last_intent, student=student
+                message_text,
+                last_intent,
+                student=student,
+                conversation_history=_recent_history(db, phone_number),
             )
         db.commit()
         with _known_lock:
@@ -458,7 +493,10 @@ def _answer_in_db(
             reply = _structured_reply(db, student, message_text)
         if reply is None:
             reply = reply_engine.select_reply(
-                message_text, last_intent, student=student
+                message_text,
+                last_intent,
+                student=student,
+                conversation_history=_recent_history(db, phone_number),
             )
         reply, intent_type, routing = reply
 

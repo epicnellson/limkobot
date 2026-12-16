@@ -410,16 +410,26 @@ def _synthesize(
     chunks: list[retrieval.RetrievedChunk],
     timeout: float | None = None,
     profile: str | None = None,
+    conversation_history: str | None = None,
 ) -> str | None:
     context = _format_context(chunks)
     if not context:
         return None
 
     if timeout is None:
-        generated = llm_answer(query, context=context, student_profile=profile)
+        generated = llm_answer(
+            query,
+            context=context,
+            student_profile=profile,
+            conversation_history=conversation_history,
+        )
     else:
         generated = llm_answer(
-            query, context=context, timeout=timeout, student_profile=profile
+            query,
+            context=context,
+            timeout=timeout,
+            student_profile=profile,
+            conversation_history=conversation_history,
         )
     if generated:
         return generated
@@ -433,6 +443,7 @@ def _run_pipeline(
     programme: str | None = None,
     deadline: float | None = None,
     profile: str | None = None,
+    conversation_history: str | None = None,
 ) -> str | None:
     if not settings.RAG_ENABLED:
         return None
@@ -454,7 +465,11 @@ def _run_pipeline(
             )
             return structured
 
-        cached = answer_cache.get(query, programme=programme)
+        cached = (
+            None
+            if conversation_history
+            else answer_cache.get(query, programme=programme)
+        )
         if cached:
             logger.info(
                 "Answer cache hit query_chars=%d conversation=%s",
@@ -489,8 +504,14 @@ def _run_pipeline(
         # the worker finishes (and falls back to the extractive answer) instead
         # of overrunning the timeout and triggering a second, redundant LLM call.
         llm_timeout = None if deadline is None else max(0.5, deadline - time.monotonic())
-        answer = _synthesize(query, chunks, timeout=llm_timeout, profile=profile)
-        if answer:
+        answer = _synthesize(
+            query,
+            chunks,
+            timeout=llm_timeout,
+            profile=profile,
+            conversation_history=conversation_history,
+        )
+        if answer and not conversation_history:
             answer_cache.put(query, answer, programme=programme)
         logger.info(
             "RAG answer query_chars=%d conversation=%s chunks=%s score=%.3f",
@@ -513,12 +534,18 @@ def _run_with_timeout(
     conversation_id: str | None,
     programme: str | None = None,
     profile: str | None = None,
+    conversation_history: str | None = None,
 ) -> str | None:
     """Bound the whole pipeline (retrieval + LLM) by RAG_TIMEOUT_SECONDS."""
     timeout = float(settings.RAG_TIMEOUT_SECONDS)
     if timeout <= 0:
         return _run_pipeline(
-            query, conversation_id, None, programme=programme, profile=profile
+            query,
+            conversation_id,
+            None,
+            programme=programme,
+            profile=profile,
+            conversation_history=conversation_history,
         )
 
     if not _MAX_CONCURRENT.acquire(blocking=False):
@@ -542,6 +569,7 @@ def _run_with_timeout(
                     programme=programme,
                     deadline=deadline,
                     profile=profile,
+                    conversation_history=conversation_history,
                 )
             )
         except Exception:  # noqa: BLE001 - never leak from the worker thread
@@ -596,11 +624,13 @@ def try_answer(
     conversation_id: str | None = None,
     db=None,
     student=None,
+    conversation_history: str | None = None,
 ) -> str | None:
     """Return a grounded answer or ``None`` when confidence/track/failure says stop.
 
     ``student`` is only read for its ``programme`` so the fee answer can be
     narrowed to that student's tier; no ORM object crosses a worker thread.
+    ``conversation_history`` is a plain-text transcript of the recent exchange.
     """
     if not (query or "").strip():
         return None
@@ -610,12 +640,21 @@ def try_answer(
 
     if db is not None:
         return _run_pipeline(
-            query, conversation_id, db, programme=programme, profile=profile
+            query,
+            conversation_id,
+            db,
+            programme=programme,
+            profile=profile,
+            conversation_history=conversation_history,
         )
     if SessionLocal is None:
         return None
     return _run_with_timeout(
-        query, conversation_id, programme=programme, profile=profile
+        query,
+        conversation_id,
+        programme=programme,
+        profile=profile,
+        conversation_history=conversation_history,
     )
 
 

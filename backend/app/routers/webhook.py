@@ -11,6 +11,7 @@ from app.config import settings
 from app.services import (
     chat_store,
     dedupe,
+    llm_service,
     rate_limit,
     reply_engine,
     reply_format,
@@ -34,11 +35,8 @@ _AUDIO_FILENAMES = {
 }
 
 _UNSUPPORTED_REPLIES = {
-    "image": "I can't read images yet.",
     "video": "I can't watch videos yet.",
-    "sticker": "I can't read stickers yet.",
     "document": "I can't open documents yet.",
-    "location": "I can't read locations yet.",
     "contacts": "I can't read contact cards yet.",
 }
 
@@ -59,6 +57,26 @@ def _process_audio(from_number: str, media_id: str, message_id: str) -> None:
         logger.info("Reply for message id=%s already sent; skipping", message_id)
         return
     process_audio_message(from_number, media_id)
+
+
+def _process_image(
+    from_number: str,
+    media_id: str,
+    caption: str,
+    mime_hint: str,
+    message_id: str,
+) -> None:
+    if not dedupe.claim_outbound(message_id, from_number):
+        logger.info("Reply for message id=%s already sent; skipping", message_id)
+        return
+    process_image_message(from_number, media_id, caption, mime_hint)
+
+
+def _process_location(from_number: str, location: dict, message_id: str) -> None:
+    if not dedupe.claim_outbound(message_id, from_number):
+        logger.info("Reply for message id=%s already sent; skipping", message_id)
+        return
+    process_location_message(from_number, location)
 
 
 def _answer_and_persist(
@@ -180,6 +198,117 @@ def process_audio_message(from_number: str, media_id: str) -> None:
     )
     if outbound_media_id:
         whatsapp_service.send_audio(from_number, outbound_media_id)
+
+
+def _send_and_record(
+    from_number: str,
+    user_text: str,
+    reply: str,
+    intent_type: str,
+    routing: str,
+    input_type: str,
+) -> None:
+    formatted = reply_format.format_for_routing(reply, routing)
+    whatsapp_service.send_message(from_number, formatted)
+    chat_store.record_exchange(
+        from_number, user_text, reply, intent_type, routing, input_type=input_type
+    )
+
+
+def process_image_message(
+    from_number: str, media_id: str, caption: str = "", mime_hint: str = ""
+) -> None:
+    """Read an inbound image/sticker with vision, or answer its caption by text."""
+    caption = chat_store.clean_text(caption or "").strip()
+
+    if support_service.bot_is_paused(from_number):
+        chat_store.record_user_message(
+            from_number, caption or "[image]", input_type="image"
+        )
+        return
+
+    if not media_id:
+        _send_and_record(
+            from_number,
+            caption or "[image]",
+            "I couldn't open that image. Please try again or type your question.\n\n"
+            + reply_engine.MENU_HINT,
+            "image",
+            "fallback",
+            "image",
+        )
+        return
+
+    media = whatsapp_service.download_media(media_id)
+    if media is None:
+        _send_and_record(
+            from_number,
+            caption or "[image]",
+            "I couldn't download that image. Please try again or type your "
+            "question.\n\n" + reply_engine.MENU_HINT,
+            "image",
+            "fallback",
+            "image",
+        )
+        return
+
+    image_bytes, mime_type = media
+    mime_type = mime_type or mime_hint or "image/jpeg"
+
+    generated = None
+    try:
+        generated = llm_service.answer_image(image_bytes, mime_type, caption)
+    except Exception:  # noqa: BLE001 - vision must never break the webhook
+        logger.exception("Vision answer failed for %s", mask_phone(from_number))
+
+    if generated:
+        _send_and_record(
+            from_number,
+            caption or "[image]",
+            generated,
+            "image",
+            "vision",
+            "image",
+        )
+        return
+
+    # No vision answer (no key, oversized image or all models down): a caption
+    # is still a normal question, so answer it through the regular pipeline.
+    if caption:
+        try:
+            _answer_and_persist(from_number, caption, input_type="image")
+        except Exception:
+            logger.exception("Caption fallback failed for %s", mask_phone(from_number))
+        return
+
+    _send_and_record(
+        from_number,
+        "[image]",
+        "I received your image but I can't read images right now. Please type "
+        "your question or describe what you need help with.\n\n"
+        + reply_engine.MENU_HINT,
+        "image",
+        "fallback",
+        "image",
+    )
+
+
+def process_location_message(from_number: str, location: dict | None = None) -> None:
+    """Reply to an inbound location pin with grounded campus/contact info."""
+    if support_service.bot_is_paused(from_number):
+        chat_store.record_user_message(from_number, "[location]", input_type="location")
+        return
+
+    logger.info("Received location pin from=%s", mask_phone(from_number))
+    try:
+        reply = reply_engine.location_reply()
+    except Exception:  # noqa: BLE001 - location must never break the webhook
+        logger.exception("Location reply failed for %s", mask_phone(from_number))
+        reply = reply_engine.LOCATION_FALLBACK_TEXT
+
+    _send_and_record(
+        from_number, "[location]", reply, "location", "location", "location"
+    )
 
 
 def _process_unsupported(from_number: str, message_type: str, message_id: str) -> None:
@@ -308,6 +437,30 @@ async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks) 
                     )
                     background_tasks.add_task(
                         _process_audio, from_number, media_id, message_id
+                    )
+                elif message_type in ("image", "sticker"):
+                    media = message.get(message_type) or {}
+                    media_id = str(media.get("id") or "")
+                    caption = str(media.get("caption") or "")
+                    mime_hint = str(media.get("mime_type") or "")
+                    background_tasks.add_task(
+                        whatsapp_service.mark_read_with_typing, message_id
+                    )
+                    background_tasks.add_task(
+                        _process_image,
+                        from_number,
+                        media_id,
+                        caption,
+                        mime_hint,
+                        message_id,
+                    )
+                elif message_type == "location":
+                    location = message.get("location") or {}
+                    background_tasks.add_task(
+                        whatsapp_service.mark_read_with_typing, message_id
+                    )
+                    background_tasks.add_task(
+                        _process_location, from_number, location, message_id
                     )
                 else:
                     background_tasks.add_task(

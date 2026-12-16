@@ -20,7 +20,7 @@ def _database_url() -> str:
 
 class Settings:
     APP_NAME = "LimkoBot API"
-    APP_VERSION = "0.2.1"
+    APP_VERSION = "0.2.2"
     DEBUG = os.getenv("DEBUG", "false").lower() == "true"
     # "production" enables stricter startup checks (real JWT secret, Meta app
     # secret). Defaults to development so local runs and tests are unchanged.
@@ -56,12 +56,16 @@ class Settings:
     GROQ_BASE_URL = os.getenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
     GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
     GROQ_LLM_MODEL = os.getenv("GROQ_LLM_MODEL", "openai/gpt-oss-20b")
+    GROQ_VISION_MODEL = os.getenv(
+        "GROQ_VISION_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct"
+    )
     # Optional JSON intent/entity router. Off by default: it adds one Groq call
     # per unmatched message, so enable only when odd phrasing matters more.
     LLM_ROUTER_ENABLED = os.getenv("LLM_ROUTER_ENABLED", "false").lower() == "true"
     LLM_ROUTER_TIMEOUT_SECONDS = float(os.getenv("LLM_ROUTER_TIMEOUT_SECONDS", "8"))
     EDGE_TTS_ENABLED = os.getenv("EDGE_TTS_ENABLED", "true").lower() == "true"
     EDGE_TTS_VOICE = os.getenv("EDGE_TTS_VOICE", "en-US-AriaNeural")
+    EDGE_TTS_RATE = os.getenv("EDGE_TTS_RATE", "+15%")
     # Local, key-free speech-to-text (faster-whisper). Used when no cloud key is set.
     LOCAL_STT_ENABLED = os.getenv("LOCAL_STT_ENABLED", "true").lower() == "true"
     WHISPER_MODEL = os.getenv("WHISPER_MODEL", "tiny")

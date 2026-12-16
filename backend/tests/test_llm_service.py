@@ -153,3 +153,83 @@ def test_answer_injects_verified_profile_and_pending_intent(monkeypatch):
     assert "Name: Mary; Programme: BICT; Semester: 1" in user
     assert "Pending intent/state: my_class" in user
     assert "Current date/time:" in user
+
+
+def test_answer_image_returns_none_without_groq_key(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "")
+
+    assert llm_service.answer_image(b"img", "image/jpeg") is None
+
+
+def test_answer_image_rejects_oversized_and_non_image(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+
+    assert llm_service.answer_image(b"x" * (llm_service.MAX_IMAGE_BYTES + 1), "image/jpeg") is None
+    assert llm_service.answer_image(b"pdf", "application/pdf") is None
+    assert llm_service.answer_image(b"", "image/jpeg") is None
+
+
+def test_answer_image_sends_data_url_to_vision_model(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    ok = _FakeResponse(
+        200, {"choices": [{"message": {"content": "The fee is NLE 250."}}]}
+    )
+    fake = _FakeClient([ok])
+    monkeypatch.setattr(llm_service.httpx, "Client", lambda timeout: fake)
+
+    result = llm_service.answer_image(
+        b"png-bytes", "image/png", "What does this fee table say?"
+    )
+
+    assert result == "The fee is NLE 250."
+    payload = fake.payloads[0]
+    assert payload["model"] == settings.GROQ_VISION_MODEL
+    assert payload["temperature"] == 0.2
+    user_content = payload["messages"][1]["content"]
+    assert user_content[0]["type"] == "text"
+    assert "What does this fee table say?" in user_content[0]["text"]
+    assert user_content[-1] == {
+        "type": "image_url",
+        "image_url": {"url": "data:image/png;base64,cG5nLWJ5dGVz"},
+    }
+
+
+def test_answer_image_falls_back_across_vision_models(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    monkeypatch.setattr(settings, "GROQ_VISION_MODEL", "vision-primary")
+    missing = _FakeResponse(
+        404,
+        {"error": {"message": "model_not_found", "code": "model_not_found"}},
+    )
+    ok = _FakeResponse(
+        200, {"choices": [{"message": {"content": "It is a timetable."}}]}
+    )
+    fake = _FakeClient([missing, ok])
+    monkeypatch.setattr(llm_service.httpx, "Client", lambda timeout: fake)
+
+    assert llm_service.answer_image(b"img", "image/webp") == "It is a timetable."
+    assert fake.payloads[0]["model"] == "vision-primary"
+    assert fake.payloads[1]["model"] == llm_service.VISION_FALLBACK_MODELS[0]
+
+
+def test_answer_image_includes_history_and_profile(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    ok = _FakeResponse(200, {"choices": [{"message": {"content": "Yes."}}]})
+    fake = _FakeClient([ok])
+    monkeypatch.setattr(llm_service.httpx, "Client", lambda timeout: fake)
+
+    llm_service.answer_image(
+        b"img",
+        "image/jpeg",
+        "Is this right?",
+        current_datetime="2026-12-16 13:00",
+        student_profile="Name: Mary; Programme: BICT",
+        pending_intent="fees",
+        conversation_history="Student: How much are fees?\nLimkoBot: Application is NLE 250.",
+    )
+
+    context = fake.payloads[0]["messages"][1]["content"][0]["text"]
+    assert "2026-12-16 13:00" in context
+    assert "Name: Mary; Programme: BICT" in context
+    assert "Pending intent/state: fees" in context
+    assert "Application is NLE 250." in context
