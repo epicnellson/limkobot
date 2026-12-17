@@ -91,6 +91,12 @@ def test_category_boosts_detects_programmes():
     }
 
 
+def test_category_boosts_detects_extracurricular_activities():
+    assert retrieval.category_boosts("What sports clubs can I join?") == {
+        "Extracurricular Activities": retrieval._CATEGORY_BOOST
+    }
+
+
 def test_category_boosts_empty_for_general_question():
     assert retrieval.category_boosts("what is the weather today") == {}
 

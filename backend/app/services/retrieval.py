@@ -305,6 +305,31 @@ _CATEGORY_TERMS: tuple[tuple[str, frozenset[str]], ...] = (
             }
         ),
     ),
+    (
+        "Extracurricular Activities",
+        frozenset(
+            {
+                "extracurricular",
+                "extracurriculars",
+                "club",
+                "clubs",
+                "society",
+                "societies",
+                "sport",
+                "sports",
+                "athletics",
+                "athletic",
+                "activity",
+                "activities",
+                "event",
+                "events",
+                "recreation",
+                "recreational",
+                "volunteer",
+                "volunteering",
+            }
+        ),
+    ),
 )
 
 _CATEGORY_BOOST = 0.08

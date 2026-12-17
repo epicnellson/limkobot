@@ -34,6 +34,7 @@ const CATEGORY_SUGGESTIONS = [
     "Student Portal",
     "University",
     "Policies",
+    "Extracurricular Activities",
 ]
 
 function formatBytes(bytes) {

@@ -31,6 +31,7 @@ const CATEGORY_SUGGESTIONS = [
     "Student Portal",
     "University",
     "Policies",
+    "Extracurricular Activities",
 ]
 
 const sourceLabels = {
