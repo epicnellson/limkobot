@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import time
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 from starlette.concurrency import run_in_threadpool
@@ -17,6 +18,7 @@ from app.services import (
     reply_engine,
     reply_format,
     support_service,
+    timing,
     voice_service,
     whatsapp_service,
 )
@@ -25,6 +27,8 @@ from app.services.privacy import mask_phone
 router = APIRouter(tags=["webhook"])
 
 logger = logging.getLogger(__name__)
+
+_first_webhook_logged = False
 
 _AUDIO_FILENAMES = {
     "audio/ogg": "voice.ogg",
@@ -46,29 +50,56 @@ def reset_dedupe() -> None:
     dedupe.reset_dedupe()
 
 
+def _begin_processing(message_id: str):
+    timing.set_message_id(message_id)
+    return timing.start_query_count()
+
+
+def _end_processing(message_id: str, token) -> None:
+    logger.info(
+        "timing stage=db_queries count=%d message_id=%s",
+        timing.finish_query_count(token),
+        message_id,
+    )
+
+
 def _process_text(from_number: str, message_text: str, message_id: str) -> None:
-    if not dedupe.claim_outbound(message_id, from_number):
-        logger.info("Reply for message id=%s already sent; skipping", message_id)
-        return
-    if support_service.is_admin_phone(from_number) and reply_engine.is_acknowledgement(
-        message_text
-    ):
-        logger.info("Acknowledging admin message from %s", mask_phone(from_number))
-        try:
-            reaction = whatsapp_service.send_reaction(from_number, message_id)
-            if reaction is None:
-                whatsapp_service.send_message(from_number, "\U0001f44d")
-        except Exception:  # noqa: BLE001 - ack must never break the webhook
-            logger.exception("Failed to acknowledge admin message")
-        return
-    process_message(from_number, message_text)
+    token = _begin_processing(message_id)
+    try:
+        with timing.timed("dedupe_outbound"):
+            claimed = dedupe.claim_outbound(message_id, from_number)
+        if not claimed:
+            logger.info("Reply for message id=%s already sent; skipping", message_id)
+            return
+        if support_service.is_admin_phone(from_number) and reply_engine.is_acknowledgement(
+            message_text
+        ):
+            logger.info("Acknowledging admin message from %s", mask_phone(from_number))
+            try:
+                reaction = whatsapp_service.send_reaction(from_number, message_id)
+                if reaction is None:
+                    whatsapp_service.send_message(from_number, "\U0001f44d")
+            except Exception:  # noqa: BLE001 - ack must never break the webhook
+                logger.exception("Failed to acknowledge admin message")
+            return
+        with timing.timed("process_total"):
+            process_message(from_number, message_text)
+    finally:
+        _end_processing(message_id, token)
 
 
 def _process_audio(from_number: str, media_id: str, message_id: str) -> None:
-    if not dedupe.claim_outbound(message_id, from_number):
-        logger.info("Reply for message id=%s already sent; skipping", message_id)
-        return
-    process_audio_message(from_number, media_id)
+    token = _begin_processing(message_id)
+    try:
+        with timing.timed("dedupe_outbound"):
+            claimed = dedupe.claim_outbound(message_id, from_number)
+        if not claimed:
+            logger.info("Reply for message id=%s already sent; skipping", message_id)
+            return
+        with timing.timed("process_total"):
+            process_audio_message(from_number, media_id)
+    finally:
+        _end_processing(message_id, token)
 
 
 def _process_image(
@@ -78,30 +109,48 @@ def _process_image(
     mime_hint: str,
     message_id: str,
 ) -> None:
-    if not dedupe.claim_outbound(message_id, from_number):
-        logger.info("Reply for message id=%s already sent; skipping", message_id)
-        return
-    process_image_message(from_number, media_id, caption, mime_hint)
+    token = _begin_processing(message_id)
+    try:
+        with timing.timed("dedupe_outbound"):
+            claimed = dedupe.claim_outbound(message_id, from_number)
+        if not claimed:
+            logger.info("Reply for message id=%s already sent; skipping", message_id)
+            return
+        with timing.timed("process_total"):
+            process_image_message(from_number, media_id, caption, mime_hint)
+    finally:
+        _end_processing(message_id, token)
 
 
 def _process_location(from_number: str, location: dict, message_id: str) -> None:
-    if not dedupe.claim_outbound(message_id, from_number):
-        logger.info("Reply for message id=%s already sent; skipping", message_id)
-        return
-    process_location_message(from_number, location)
+    token = _begin_processing(message_id)
+    try:
+        with timing.timed("dedupe_outbound"):
+            claimed = dedupe.claim_outbound(message_id, from_number)
+        if not claimed:
+            logger.info("Reply for message id=%s already sent; skipping", message_id)
+            return
+        with timing.timed("process_total"):
+            process_location_message(from_number, location)
+    finally:
+        _end_processing(message_id, token)
 
 
 def _answer_and_persist(
     from_number: str, message_text: str, input_type: str = "text"
 ) -> tuple[str, str] | None:
-    if support_service.bot_is_paused(from_number):
+    with timing.timed("bot_paused_check"):
+        paused = support_service.bot_is_paused(from_number)
+    if paused:
         # A staff member owns this chat; store the message so it shows up in
         # the Support Inbox and stay silent.
         chat_store.record_user_message(from_number, message_text, input_type=input_type)
         logger.info("Bot paused for %s; message stored for staff", mask_phone(from_number))
         return None
 
-    if not dedupe.claim_recent_text(from_number, message_text):
+    with timing.timed("recent_text_dedupe"):
+        repeated = not dedupe.claim_recent_text(from_number, message_text)
+    if repeated:
         logger.info(
             "Repeated message from %s within %.0fs; skipping duplicate reply",
             mask_phone(from_number),
@@ -109,15 +158,18 @@ def _answer_and_persist(
         )
         return None
 
-    reply, intent_type, routing = chat_store.quick_reply(from_number, message_text)
+    with timing.timed("quick_reply"):
+        reply, intent_type, routing = chat_store.quick_reply(from_number, message_text)
     if isinstance(reply, (tuple, list)):
         logger.error("Reply engine returned a %s; using its first element", type(reply).__name__)
         reply = reply[0] if reply else ""
     reply = reply_format.format_for_routing(reply, routing)
-    whatsapp_service.send_message(from_number, reply)
-    chat_store.record_exchange(
-        from_number, message_text, reply, intent_type, routing, input_type=input_type
-    )
+    with timing.timed("send"):
+        whatsapp_service.send_message(from_number, reply)
+    with timing.timed("record_exchange"):
+        chat_store.record_exchange(
+            from_number, message_text, reply, intent_type, routing, input_type=input_type
+        )
     if intent_type in support_service.SUPPORT_INTENTS:
         support_service.open_support_ticket(from_number, message_text)
     return reply, routing
@@ -153,7 +205,8 @@ def process_audio_message(from_number: str, media_id: str) -> None:
         )
         return
 
-    media = whatsapp_service.download_media(media_id)
+    with timing.timed("download_media"):
+        media = whatsapp_service.download_media(media_id)
     if media is None:
         whatsapp_service.send_message(
             from_number,
@@ -166,11 +219,12 @@ def process_audio_message(from_number: str, media_id: str) -> None:
 
     audio_bytes, mime_type = media
     filename = _AUDIO_FILENAMES.get(mime_type.split(";")[0].strip(), "voice.ogg")
-    transcript = chat_store.clean_text(
-        voice_service.transcribe(
-            audio_bytes, filename=filename, content_type=mime_type
-        )
-    ).strip()
+    with timing.timed("transcribe"):
+        transcript = chat_store.clean_text(
+            voice_service.transcribe(
+                audio_bytes, filename=filename, content_type=mime_type
+            )
+        ).strip()
 
     if not transcript:
         whatsapp_service.send_message(
@@ -209,13 +263,15 @@ def process_audio_message(from_number: str, media_id: str) -> None:
     if routing in reply_format.SCHEDULE_ROUTINGS or len(reply) > 800:
         return
 
-    audio_reply = voice_service.synthesize(reply)
+    with timing.timed("tts"):
+        audio_reply = voice_service.synthesize(reply)
     if not audio_reply:
         return
 
-    outbound_media_id = whatsapp_service.upload_media(
-        audio_reply, mime_type="audio/mpeg", filename="reply.mp3"
-    )
+    with timing.timed("upload_audio"):
+        outbound_media_id = whatsapp_service.upload_media(
+            audio_reply, mime_type="audio/mpeg", filename="reply.mp3"
+        )
     if outbound_media_id:
         whatsapp_service.send_audio(from_number, outbound_media_id)
 
@@ -284,7 +340,8 @@ def process_image_message(
         )
         return
 
-    media = whatsapp_service.download_media(media_id)
+    with timing.timed("download_media"):
+        media = whatsapp_service.download_media(media_id)
     if media is None:
         _send_and_record(
             from_number,
@@ -302,7 +359,8 @@ def process_image_message(
 
     generated = None
     try:
-        generated = llm_service.answer_image(image_bytes, mime_type, caption)
+        with timing.timed("vision"):
+            generated = llm_service.answer_image(image_bytes, mime_type, caption)
     except Exception:  # noqa: BLE001 - vision must never break the webhook
         logger.exception("Vision answer failed for %s", mask_phone(from_number))
 
@@ -319,7 +377,8 @@ def process_image_message(
 
     # The direct vision answer was missing or sounded like a refusal: transcribe
     # the visible text and route it through the normal lookup/RAG pipeline.
-    extracted = _extract_image_text(image_bytes, mime_type)
+    with timing.timed("image_ocr"):
+        extracted = _extract_image_text(image_bytes, mime_type)
     if extracted:
         query = extracted
         if caption and caption.lower() not in extracted.lower():
@@ -371,10 +430,17 @@ def process_location_message(from_number: str, location: dict | None = None) -> 
 
 
 def _process_unsupported(from_number: str, message_type: str, message_id: str) -> None:
-    if not dedupe.claim_outbound(message_id, from_number):
-        logger.info("Reply for message id=%s already sent; skipping", message_id)
-        return
-    process_unsupported_message(from_number, message_type)
+    token = _begin_processing(message_id)
+    try:
+        with timing.timed("dedupe_outbound"):
+            claimed = dedupe.claim_outbound(message_id, from_number)
+        if not claimed:
+            logger.info("Reply for message id=%s already sent; skipping", message_id)
+            return
+        with timing.timed("process_total"):
+            process_unsupported_message(from_number, message_type)
+    finally:
+        _end_processing(message_id, token)
 
 
 def process_unsupported_message(from_number: str, message_type: str) -> None:
@@ -433,11 +499,20 @@ def _signature_is_valid(raw_body: bytes, signature_header: str | None) -> bool:
 
 @router.post("/webhook/whatsapp")
 async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks) -> Response:
+    started = time.perf_counter()
     raw_body = await request.body()
 
     if not _signature_is_valid(raw_body, request.headers.get("X-Hub-Signature-256")):
         logger.warning("Rejected WhatsApp webhook with invalid signature")
         return Response(status_code=403)
+
+    global _first_webhook_logged
+    if not _first_webhook_logged:
+        _first_webhook_logged = True
+        logger.info(
+            "timing stage=first_webhook ms_since_process_start=%.0f",
+            timing.seconds_since_start() * 1000.0,
+        )
 
     try:
         payload = json.loads(raw_body) if raw_body else {}
@@ -445,6 +520,7 @@ async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks) 
         payload = {}
 
     expected_id = _expected_phone_number_id()
+    handled = 0
 
     for entry in payload.get("entry") or []:
         for change in entry.get("changes") or []:
@@ -463,21 +539,28 @@ async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks) 
             for message in value.get("messages") or []:
                 message_id = str(message.get("id") or "")
                 from_number = message.get("from", "")
+                timing.set_message_id(message_id)
 
-                if not await run_in_threadpool(
-                    dedupe.claim_inbound, message_id, from_number
-                ):
+                with timing.timed("dedupe_inbound"):
+                    claimed = await run_in_threadpool(
+                        dedupe.claim_inbound, message_id, from_number
+                    )
+                if not claimed:
                     logger.info("Ignoring duplicate webhook message id=%s", message_id)
                     continue
 
                 message_type = str(message.get("type") or "")
 
-                if not rate_limit.allow_inbound(from_number):
+                with timing.timed("rate_limit"):
+                    allowed = rate_limit.allow_inbound(from_number)
+                if not allowed:
                     logger.warning(
                         "Rate limited inbound message from=%s; dropping",
                         mask_phone(from_number),
                     )
                     continue
+
+                handled += 1
 
                 if message_type == "text":
                     message_text = chat_store.clean_text(
@@ -526,4 +609,9 @@ async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks) 
                         _process_unsupported, from_number, message_type, message_id
                     )
 
+    logger.info(
+        "timing stage=webhook_dispatch ms=%.1f messages=%d",
+        (time.perf_counter() - started) * 1000.0,
+        handled,
+    )
     return Response(content="OK", status_code=200)

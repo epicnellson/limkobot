@@ -8,7 +8,7 @@ retrieval, then the free Groq LLM, then the static fallback.
 import re
 from difflib import SequenceMatcher
 
-from app.services import router_service, structured_info
+from app.services import router_service, structured_info, timing
 from app.services.llm_service import answer as llm_answer
 from app.services.rag_service import FALLBACK_TEXT, try_answer as rag_try_answer
 from app.services.reply_format import menu_block
@@ -300,15 +300,17 @@ def _rag(
 
 
 def _rag_call(query: str, student=None, conversation_history: str | None = None):
-    if conversation_history:
-        return _rag(query, student, conversation_history=conversation_history)
-    return _rag(query, student)
+    with timing.timed("retrieval"):
+        if conversation_history:
+            return _rag(query, student, conversation_history=conversation_history)
+        return _rag(query, student)
 
 
 def _ask_llm(text: str, conversation_history: str | None = None) -> str | None:
-    if conversation_history:
-        return llm_answer(text, conversation_history=conversation_history)
-    return llm_answer(text)
+    with timing.timed("llm"):
+        if conversation_history:
+            return llm_answer(text, conversation_history=conversation_history)
+        return llm_answer(text)
 
 
 def _support_reply(student=None, conversation_history: str | None = None) -> str:

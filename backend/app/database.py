@@ -1,12 +1,20 @@
 import logging
 
 from fastapi import HTTPException, status
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.config import settings
+from app.services import timing
 
 logger = logging.getLogger(__name__)
+
+
+@event.listens_for(Engine, "before_cursor_execute")
+def _count_statement(*_args) -> None:
+    """Feed the per-message SQL counter used by the timing instrumentation."""
+    timing.record_query()
 
 
 class Base(DeclarativeBase):

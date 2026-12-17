@@ -9,7 +9,7 @@ from sqlalchemy import text
 from app.bootstrap import init_database
 from app.config import settings
 from app.database import engine
-from app.services import voice_service
+from app.services import timing, voice_service
 from app.routers import (
     admin,
     auth,
@@ -21,6 +21,19 @@ from app.routers import (
     webhook,
 )
 
+
+def _configure_logging() -> None:
+    """Make INFO logs visible; Render sets no root logging level by default."""
+    level = getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO)
+    root = logging.getLogger()
+    if not root.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
+        root.addHandler(handler)
+    root.setLevel(level)
+
+
+_configure_logging()
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +60,12 @@ def _check_production_secrets() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    logger.info(
+        "LimkoBot %s starting (pid=%s, process up %.1fs)",
+        settings.APP_VERSION,
+        os.getpid(),
+        timing.seconds_since_start(),
+    )
     init_database()
     _check_production_secrets()
     if not (settings.OPENAI_API_KEY or settings.GROQ_API_KEY):
@@ -103,7 +122,11 @@ async def root():
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy", "version": settings.APP_VERSION}
+    return {
+        "status": "healthy",
+        "version": settings.APP_VERSION,
+        "uptime_seconds": round(timing.seconds_since_start(), 1),
+    }
 
 
 @app.get("/health/db")

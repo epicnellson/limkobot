@@ -16,6 +16,7 @@ def test_health():
         response = client.get("/health")
         assert response.status_code == 200
         assert response.json()["status"] == "healthy"
+        assert response.json()["uptime_seconds"] >= 0
 
 
 def test_health_db_unconfigured_returns_503(monkeypatch):
