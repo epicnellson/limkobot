@@ -20,7 +20,7 @@ def _database_url() -> str:
 
 class Settings:
     APP_NAME = "LimkoBot API"
-    APP_VERSION = "0.2.10"
+    APP_VERSION = "0.2.11"
     DEBUG = os.getenv("DEBUG", "false").lower() == "true"
     # "production" enables stricter startup checks (real JWT secret, Meta app
     # secret). Defaults to development so local runs and tests are unchanged.
@@ -41,6 +41,10 @@ class Settings:
     DB_POOL_TIMEOUT_SECONDS = int(os.getenv("DB_POOL_TIMEOUT_SECONDS", "20"))
     DB_POOL_RECYCLE_SECONDS = int(os.getenv("DB_POOL_RECYCLE_SECONDS", "1800"))
     DB_CONNECT_TIMEOUT_SECONDS = int(os.getenv("DB_CONNECT_TIMEOUT_SECONDS", "5"))
+
+    # Durable webhook queue worker (one daemon thread per process).
+    JOB_WORKER_ENABLED = os.getenv("JOB_WORKER_ENABLED", "true").lower() == "true"
+    JOB_WORKER_POLL_SECONDS = float(os.getenv("JOB_WORKER_POLL_SECONDS", "1"))
 
     # Best-effort inbound flood protection for the WhatsApp webhook.
     RATE_LIMIT_ENABLED = os.getenv("RATE_LIMIT_ENABLED", "true").lower() == "true"

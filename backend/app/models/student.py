@@ -30,6 +30,8 @@ class Student(Base):
     otp_verified: Mapped[bool | None] = mapped_column(
         Boolean, server_default=text("false")
     )
+    registered_phone: Mapped[str | None] = mapped_column(String(20), unique=True)
+    wa_id: Mapped[str | None] = mapped_column(String(32), unique=True)
     created_at: Mapped[datetime | None] = mapped_column(
         DateTime(), server_default=text("now()")
     )

@@ -6,6 +6,7 @@ from app.models.conversation_log import ConversationLog
 from app.models.document import Document
 from app.models.document_request import DocumentRequest
 from app.models.feedback import Feedback
+from app.models.job import InboundMessage, Job
 from app.models.message import Message
 from app.models.outbound_reply import OutboundReply
 from app.models.programme_alias import ProgrammeAlias
@@ -17,6 +18,7 @@ from app.models.student_otp import StudentOtp
 from app.models.support_ticket import SupportTicket
 from app.models.timetable_slot import TimetableSlot
 from app.models.user import User
+from app.models.verification import VerificationLock, WhatsAppVerification
 
 __all__ = [
     "AdminUser",
@@ -27,6 +29,8 @@ __all__ = [
     "Document",
     "DocumentRequest",
     "Feedback",
+    "InboundMessage",
+    "Job",
     "Message",
     "OutboundReply",
     "ProgrammeAlias",
@@ -38,4 +42,6 @@ __all__ = [
     "SupportTicket",
     "TimetableSlot",
     "User",
+    "VerificationLock",
+    "WhatsAppVerification",
 ]

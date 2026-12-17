@@ -9,7 +9,7 @@ from sqlalchemy import text
 from app.bootstrap import init_database
 from app.config import settings
 from app.database import engine
-from app.services import timing, voice_service
+from app.services import job_worker, timing, voice_service
 from app.routers import (
     admin,
     auth,
@@ -84,7 +84,12 @@ async def lifespan(_app: FastAPI):
         logger.warning("Voice wiring at startup: %s", voice_service.startup_summary())
     except Exception as exc:  # noqa: BLE001 - startup logging must never block boot
         logger.warning("Could not log voice wiring: %s", exc)
+    try:
+        job_worker.start_worker()
+    except Exception as exc:  # noqa: BLE001 - worker startup must never block boot
+        logger.warning("Could not start job worker: %s", exc)
     yield
+    job_worker.stop_worker()
 
 
 app = FastAPI(

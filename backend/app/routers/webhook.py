@@ -13,6 +13,8 @@ from app.config import settings
 from app.services import (
     chat_store,
     dedupe,
+    job_queue,
+    job_worker,
     llm_service,
     rate_limit,
     reply_engine,
@@ -455,6 +457,31 @@ def process_unsupported_message(from_number: str, message_type: str) -> None:
     )
 
 
+def _build_job_payload(
+    message: dict, message_type: str, from_number: str, message_id: str
+) -> dict:
+    """Extract only the fields the worker needs from Meta's message object."""
+    payload = {
+        "message_id": message_id,
+        "from_number": from_number,
+        "message_type": message_type,
+    }
+    if message_type == "text":
+        payload["text"] = chat_store.clean_text(
+            (message.get("text") or {}).get("body", "")
+        )
+    elif message_type == "audio":
+        payload["media_id"] = str((message.get("audio") or {}).get("id") or "")
+    elif message_type in ("image", "sticker"):
+        media = message.get(message_type) or {}
+        payload["media_id"] = str(media.get("id") or "")
+        payload["caption"] = str(media.get("caption") or "")
+        payload["mime_hint"] = str(media.get("mime_type") or "")
+    elif message_type == "location":
+        payload["location"] = message.get("location") or {}
+    return payload
+
+
 @router.get("/webhook/whatsapp")
 async def verify_webhook(request: Request) -> Response:
     query = request.query_params
@@ -561,53 +588,32 @@ async def whatsapp_webhook(request: Request, background_tasks: BackgroundTasks) 
                     continue
 
                 handled += 1
+                job_payload = _build_job_payload(
+                    message, message_type, from_number, message_id
+                )
 
-                if message_type == "text":
-                    message_text = chat_store.clean_text(
-                        (message.get("text") or {}).get("body", "")
-                    )
-                    background_tasks.add_task(
-                        whatsapp_service.mark_read_with_typing, message_id
-                    )
-                    background_tasks.add_task(
-                        _process_text, from_number, message_text, message_id
-                    )
-                elif message_type == "audio":
-                    media_id = str((message.get("audio") or {}).get("id") or "")
-                    background_tasks.add_task(
-                        whatsapp_service.mark_read_with_typing, message_id
-                    )
-                    background_tasks.add_task(
-                        _process_audio, from_number, media_id, message_id
-                    )
-                elif message_type in ("image", "sticker"):
-                    media = message.get(message_type) or {}
-                    media_id = str(media.get("id") or "")
-                    caption = str(media.get("caption") or "")
-                    mime_hint = str(media.get("mime_type") or "")
-                    background_tasks.add_task(
-                        whatsapp_service.mark_read_with_typing, message_id
-                    )
-                    background_tasks.add_task(
-                        _process_image,
-                        from_number,
-                        media_id,
-                        caption,
-                        mime_hint,
+                with timing.timed("enqueue_job"):
+                    queued = await run_in_threadpool(
+                        job_queue.persist_and_enqueue,
                         message_id,
+                        from_number,
+                        message_type,
+                        job_payload,
                     )
-                elif message_type == "location":
-                    location = message.get("location") or {}
-                    background_tasks.add_task(
-                        whatsapp_service.mark_read_with_typing, message_id
-                    )
-                    background_tasks.add_task(
-                        _process_location, from_number, location, message_id
-                    )
-                else:
-                    background_tasks.add_task(
-                        _process_unsupported, from_number, message_type, message_id
-                    )
+                if queued == "queued":
+                    # The worker will pick this up; the webhook returns now.
+                    continue
+                if queued == "duplicate":
+                    logger.info("Job already queued for message id=%s", message_id)
+                    continue
+
+                # No durable queue available (no database or write failed):
+                # process in-process as a best-effort fallback.
+                background_tasks.add_task(
+                    job_worker.dispatch_job,
+                    job_queue.KIND_WHATSAPP_MESSAGE,
+                    job_payload,
+                )
 
     logger.info(
         "timing stage=webhook_dispatch ms=%.1f messages=%d",
