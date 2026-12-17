@@ -76,6 +76,11 @@ _MODULE_CODE_RE = re.compile(
 _CLASS_CODE_ONLY_RE = re.compile(
     r"^\s*([A-Z]{2,6})\s*[- ]?\s*(\d{3,4}[A-Z]?)\s*$", re.I
 )
+# Exported exam tables list class codes at the start of a row; module codes
+# appear in parentheses inside a module title and must never count as a class.
+_LINE_CLASS_CODE_RE = re.compile(
+    r"(?mi)^[ \t]*([A-Z]{2,6})\s*[- ]?\s*(\d{3,4}[A-Z]?)\b"
+)
 
 _NO_EXAM = (
     "I don't have an exam timetable uploaded yet. Please ask a staff member to "
@@ -225,26 +230,42 @@ def _weekday_header_starts(text: str) -> list[tuple[int, str]]:
 
 
 def _section_matches(text: str, keys: list[str]) -> bool:
-    """True when a session lists a class code matching one of the student keys."""
+    """True when a session lists a class code matching one of the student keys.
+
+    Only row-start class codes count; a module code such as ``(DCOMP 343)`` is
+    never a class. A bare prefix key (e.g. ``BICT``) matches any class code
+    with that prefix, while a full class code matches exactly so semesters are
+    not mixed.
+    """
     values = {
         _norm(match.group(1) + match.group(2))
-        for match in _CLASS_CODE_RE.finditer(text)
+        for match in _LINE_CLASS_CODE_RE.finditer(text)
     }
+    if not values:
+        return False
     for key in keys:
         normalized = _norm(key)
         if not normalized:
             continue
         trimmed = normalized.rstrip("F")
-        for value in values:
-            if not value:
-                continue
-            if value == normalized or value.rstrip("F") == trimmed:
-                return True
-            if len(normalized) >= 4 and (
-                value.startswith(normalized) or normalized.startswith(value)
-            ):
+        if any(
+            value == normalized or value.rstrip("F") == trimmed
+            for value in values
+        ):
+            return True
+        if normalized.isalpha() and len(normalized) >= 3:
+            if any(value.startswith(normalized) for value in values):
                 return True
     return False
+
+
+def _class_prefixes(keys: list[str]) -> set[str]:
+    prefixes: set[str] = set()
+    for key in keys:
+        match = _CLASS_CODE_ONLY_RE.match(_norm(key))
+        if match is not None:
+            prefixes.add(match.group(1).upper())
+    return prefixes
 
 
 def _module_codes(text: str) -> list[str]:
@@ -256,19 +277,69 @@ def _module_codes(text: str) -> list[str]:
     return codes
 
 
+def _module_line_code(line: str) -> str | None:
+    codes = _module_codes(line)
+    return codes[0] if codes else None
+
+
+def _module_prefix_pairs(text: str) -> list[tuple[str, set[str]]]:
+    """Pair each module code in a session with the class prefixes under it."""
+    line_prefixes = {
+        match.group(1).upper() for match in _LINE_CLASS_CODE_RE.finditer(text)
+    }
+    pairs: list[tuple[str, set[str]]] = []
+    pending: str | None = None
+    for raw in text.splitlines():
+        line = " ".join(raw.split())
+        if not line:
+            continue
+        code = _module_line_code(line)
+        tokens = {word.upper() for word in re.findall(r"[A-Za-z]{3,8}", line)}
+        if code:
+            tokens.discard(code.split()[0])
+        known = tokens & line_prefixes
+        if code:
+            if known:
+                pairs.append((code, known))
+                pending = None
+            else:
+                pending = code
+            continue
+        if known and pending:
+            pairs.append((pending, known))
+            pending = None
+    return pairs
+
+
+def _modules_for_section(text: str, prefixes: set[str]) -> list[str]:
+    """Return only the modules scheduled for the student's class prefixes."""
+    pairs = _module_prefix_pairs(text)
+    if not pairs:
+        return _module_codes(text)
+    if not prefixes:
+        return [code for code, _names in pairs]
+    codes: list[str] = []
+    for code, names in pairs:
+        if names & prefixes and code not in codes:
+            codes.append(code)
+    return codes
+
+
 def _final_label(student, sections: list[dict]) -> str:
     programme = (getattr(student, "programme", None) or "").strip()
     if programme:
         return programme[:100]
     for section in sections:
-        match = _CLASS_CODE_RE.search(section["text"])
+        match = _LINE_CLASS_CODE_RE.search(section["text"])
         if match is not None:
             return f"{match.group(1)} {match.group(2)}"
     return ""
 
 
-def _format_final_exam(sections: list[dict], label: str) -> str:
-    title = f"*Exam timetable – {label}*" if label else "*Exam timetable*"
+def _format_final_exam(
+    sections: list[dict], label: str, prefixes: set[str] | None = None
+) -> str:
+    title = f"*Exam timetable \u2013 {label}*" if label else "*Exam timetable*"
     lines = [title, "", "Your class is scheduled in these exam sessions:"]
     for section in sections:
         lines.append("")
@@ -279,9 +350,9 @@ def _format_final_exam(sections: list[dict], label: str) -> str:
         )
         heading = section["label"] or ""
         if when:
-            heading = f"{heading} – {when}" if heading else when
+            heading = f"{heading} \u2013 {when}" if heading else when
         lines.append(f"*{heading}*")
-        codes = _module_codes(section["text"])
+        codes = _modules_for_section(section["text"], prefixes or set())
         if codes:
             lines.append("Modules: " + ", ".join(codes))
     lines.append("")
@@ -428,10 +499,16 @@ def answer(db, student, message_text: str = "") -> tuple[str, str, str]:
     keys: list[str] = []
     if student is not None:
         try:
-            keys = timetable_lookup._candidate_keys(db, student)
+            # Aliases only map a programme name to class prefixes; they ignore
+            # the semester, so a day-section match must use the student's own
+            # class code from the class list.
+            keys = timetable_lookup._candidate_keys(
+                db, student, include_alias_codes=False
+            )
         except Exception:  # noqa: BLE001 - fall back to asking for a programme
             keys = []
     semester = _student_semester(db, student) if student is not None else None
+    prefixes = _class_prefixes(keys)
 
     has_day_sections = False
     for doc in docs:
@@ -443,7 +520,7 @@ def answer(db, student, message_text: str = "") -> tuple[str, str, str]:
             if matched:
                 label = _final_label(student, matched)
                 return (
-                    _format_final_exam(matched, label),
+                    _format_final_exam(matched, label, prefixes),
                     "exam_schedule",
                     "exam",
                 )
@@ -462,6 +539,11 @@ def answer(db, student, message_text: str = "") -> tuple[str, str, str]:
         if has_day_sections:
             return _ASK_CLASS_CODE, "exam_schedule", "exam"
         return _ask_for_programme(docs), "exam_schedule", "exam"
+    if has_day_sections and not prefixes:
+        # A programme name alone does not say which semester's classes to use;
+        # the class code does, so ask for it instead of guessing.
+        if any(key.isalpha() and 3 <= len(key) <= 6 for key in keys):
+            return _ASK_CLASS_CODE, "exam_schedule", "exam"
     return _NO_MATCH, "exam_schedule", "exam"
 
 

@@ -41,7 +41,29 @@ PROGRAMME_CUES = (
     "departments",
     "faculty",
 )
-LIST_CUES = ("offer", "offered", "available", "list", "what", "which", "department", "faculty")
+LIST_CUES = (
+    "offer",
+    "offered",
+    "available",
+    "list",
+    "what",
+    "which",
+    "department",
+    "faculty",
+    "other",
+    "others",
+    "more",
+    "rest",
+    "else",
+    "another",
+    "additional",
+)
+
+# "Any other programmes?" asks about what is left after a catalogue was shown,
+# not about a named programme.
+_MORE_PROGRAMME_WORDS = frozenset(
+    {"other", "others", "another", "additional", "more", "rest", "else"}
+)
 
 # Words that do not identify a specific programme; anything else in a programme
 # question is treated as a requested programme name.
@@ -150,6 +172,12 @@ _GENERIC_PROGRAMME_WORDS = frozenset(
         "find",
         "see",
         "explore",
+        "other",
+        "others",
+        "another",
+        "additional",
+        "rest",
+        "else",
     }
 )
 
@@ -199,6 +227,34 @@ def _is_programme_query(query: str) -> bool:
 
 def is_programme_query(query: str) -> bool:
     return _is_programme_query(query)
+
+
+def is_more_programmes_request(query: str) -> bool:
+    """True for "any other programmes?" style follow-ups after a list."""
+    lowered = (query or "").lower()
+    words = re.findall(r"[a-z]+", lowered)
+    if not any(word in _MORE_PROGRAMME_WORDS for word in words):
+        return False
+    if any(cue in lowered for cue in PROGRAMME_CUES):
+        return True
+    return bool(words) and all(
+        word in _GENERIC_PROGRAMME_WORDS or word in _MORE_PROGRAMME_WORDS
+        for word in words
+    )
+
+
+def query_level(query: str) -> str | None:
+    """Return ``"diploma"`` or ``"degree"`` when the question names a tier."""
+    text = query or ""
+    wants_diploma = bool(_DIPLOMA_RE.search(text))
+    wants_degree = bool(_DEGREE_RE.search(text))
+    if wants_diploma and wants_degree:
+        return "both"
+    if wants_diploma:
+        return "diploma"
+    if wants_degree:
+        return "degree"
+    return None
 
 
 def _load_documents(db, title_fragments: tuple[str, ...]) -> list[Document]:
@@ -269,21 +325,21 @@ def _bullets(lines: list[str], limit: int) -> list[str]:
     return out
 
 
+_LEVEL_DIPLOMA = ("diploma programmes", "diploma tuition")
+_LEVEL_DEGREE = ("undergraduate and certificate", "degree tuition")
+
+
 def _level_markers(programme: str) -> tuple[str, ...] | None:
     text = programme or ""
     if _DIPLOMA_RE.search(text):
-        return ("diploma programmes", "diploma tuition")
+        return _LEVEL_DIPLOMA
     if _DEGREE_RE.search(text):
-        return ("undergraduate and certificate", "degree tuition")
+        return _LEVEL_DEGREE
     return None
 
 
-def _personal_fee(text: str, programme: str) -> str | None:
-    """Return only the fee tier that matches the student's programme."""
-    markers = _level_markers(programme)
-    if markers is None:
-        return None
-
+def _personal_fee(text: str, markers: tuple[str, ...]) -> str | None:
+    """Return only the fee tier that matches the requested level."""
     lines = _lines(text)
     for line in lines:
         lowered = line.lower()
@@ -341,11 +397,30 @@ def answer(db, query: str, programme: str | None = None) -> str | None:
 
     if wants_fee:
         programme = (programme or "").strip()
-        if programme:
+        level = query_level(query)
+        markers = _level_markers(programme) if programme else None
+        # An explicit "diploma fees" / "degree fees" beats the student's own
+        # programme tier; a general "my fees" still uses the programme.
+        if level == "both":
+            markers = ()
+        elif level == "diploma":
+            markers = _LEVEL_DIPLOMA
+        elif level == "degree":
+            markers = _LEVEL_DEGREE
+
+        if markers is not None:
             for text in texts:
-                detail = _personal_fee(text, programme)
-                if detail:
+                detail = _personal_fee(text, markers)
+                if not detail:
+                    continue
+                if programme and level is None:
                     return f"Your fees for {programme}:\n\n{detail}"
+                label = (
+                    "Diploma programme fees"
+                    if level == "diploma"
+                    else "Degree and certificate programme fees"
+                )
+                return f"{label}:\n\n{detail}"
 
         fallback: list[str] | None = None
         for text in texts:

@@ -273,3 +273,73 @@ def test_answer_hint_accepts_a_class_code_for_final_exam():
     assert (intent, routing) == ("exam_schedule", "exam")
     assert "DAY TWO" in reply
     assert "DCOMP 207" in reply
+
+
+FINAL_MIXED = '''2ND DRAFT TIMETABLE - FINAL EXAMINATIONS (SEMESTER 5&7)
+MONDAY 18TH - FRIDAY 29TH JANUARY, 2027 (1ST SESSION)
+
+Module & Module code
+Venue
+Class
+Invigilator
+
+DAY THREE
+Wednesday
+20th January ,2027
+9:00 am -12:30 pm
+
+Software Testing and Reliability
+(DCOMP 343)
+BSEM
+Network Design and Management
+(DCOMP 324)
+BICT
+Library
+(Reading Section)
+Lecture Room 7
+BSEM 3101
+BSEM 3102
+BICT 3101
+'''
+
+MIXED_DOC = _doc(
+    FINAL_MIXED, '2ND DRAFT TIMETABLE - 2ND SESSION - SEM 1&3', category='Academics'
+)
+
+
+def test_day_section_lists_only_modules_for_the_students_class():
+    db = _Db([MIXED_DOC])
+
+    reply, intent, routing = exam_lookup.answer(
+        db, _student(programme='BSEM 3101'), 'my exam schedule'
+    )
+
+    assert (intent, routing) == ('exam_schedule', 'exam')
+    assert 'DCOMP 343' in reply
+    assert 'DCOMP 324' not in reply
+    assert 'BICT' not in reply
+
+
+def test_day_section_lists_the_other_class_when_that_is_the_student():
+    db = _Db([MIXED_DOC])
+
+    reply, _, _ = exam_lookup.answer(
+        db, _student(programme='BICT 3101'), 'my exam schedule'
+    )
+
+    assert 'DCOMP 324' in reply
+    assert 'DCOMP 343' not in reply
+
+
+def test_section_classes_never_match_parenthesised_module_codes():
+    text = "Software Testing and Reliability\n(DCOMP 343)\nBSEM\nBSEM 3101\n"
+
+    assert exam_lookup._section_matches(text, ["BSEM 3101"]) is True
+    assert exam_lookup._section_matches(text, ["DCOMP 343"]) is False
+
+
+def test_section_classes_do_not_mix_other_semesters():
+    text = "Software Testing and Reliability\n(DCOMP 343)\nBSEM\nBSEM 3101\n"
+
+    assert exam_lookup._section_matches(text, ["BSEM 3102"]) is False
+    assert exam_lookup._section_matches(text, ["BSEM 2101"]) is False

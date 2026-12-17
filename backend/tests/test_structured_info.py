@@ -142,3 +142,60 @@ def test_answer_fee_personalises_diploma_tier(monkeypatch):
     assert "9,600" in reply
     assert "19,200" in reply
     assert "11,520" not in reply
+
+
+def test_answer_fee_explicit_diploma_overrides_degree_student(monkeypatch):
+    monkeypatch.setattr(
+        structured_info, "_load_documents", lambda db, fragments: [_Doc(FEE_TEXT)]
+    )
+    reply = structured_info.answer(
+        object(),
+        "How much are the fees for diploma?",
+        programme="Bachelor of Science (Hons) in Information Technology",
+    )
+    assert reply.startswith("Diploma programme fees")
+    assert "Your fees for" not in reply
+    assert "9,600" in reply
+    assert "11,520" not in reply
+
+
+def test_answer_fee_explicit_degree_overrides_diploma_student(monkeypatch):
+    monkeypatch.setattr(
+        structured_info, "_load_documents", lambda db, fragments: [_Doc(FEE_TEXT)]
+    )
+    reply = structured_info.answer(
+        object(),
+        "How much are the degree fees?",
+        programme="Diploma in Information Technology",
+    )
+    assert reply.startswith("Degree and certificate programme fees")
+    assert "11,520" in reply
+    assert "9,600" not in reply
+
+
+def test_answer_fee_both_tiers_when_asked_for_both(monkeypatch):
+    monkeypatch.setattr(
+        structured_info, "_load_documents", lambda db, fragments: [_Doc(FEE_TEXT)]
+    )
+    reply = structured_info.answer(
+        object(),
+        "How much are the fees for diploma and degree programmes?",
+        programme="Bachelor of Science (Hons) in Information Technology",
+    )
+    assert "11,520" in reply
+    assert "9,600" in reply
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["any other programmes", "what other programmes", "others", "the rest", "more"],
+)
+def test_more_programmes_request_detected(query):
+    assert structured_info.is_more_programmes_request(query) is True
+
+
+@pytest.mark.parametrize(
+    "query", ["What programmes do you offer?", "How much are the fees?", "more info about fees"]
+)
+def test_more_programmes_request_not_triggered_by_normal_questions(query):
+    assert structured_info.is_more_programmes_request(query) is False

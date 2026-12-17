@@ -55,7 +55,8 @@ def test_stub_tracks_topic_and_continues_on_yes(monkeypatch):
 
     assert second["routing"] == "followup"
     assert second["bot_message"]["intent_type"] == "fees"
-    assert "still learning" in second["bot_message"]["message_text"]
+    assert "couldn't find" in second["bot_message"]["message_text"]
+    assert "reply YES" in second["bot_message"]["message_text"]
 
 
 def test_quick_reply_without_database_continues_topic(monkeypatch):
@@ -67,7 +68,7 @@ def test_quick_reply_without_database_continues_topic(monkeypatch):
 
     assert routing == "followup"
     assert intent == "fees"
-    assert "still learning" in reply
+    assert "couldn't find" in reply
 
 
 class _SilentSession:
@@ -194,6 +195,69 @@ def test_clean_text_strips_control_bytes_but_keeps_layout():
 
 def test_clean_text_caps_stored_length():
     assert len(chat_store.clean_text("a" * 5000)) == chat_store.MAX_STORED_TEXT_CHARS
+
+
+def test_unanswered_question_yes_opens_support_ticket(monkeypatch):
+    from app.services import support_service
+
+    phone = "155501234567"
+    monkeypatch.setattr(chat_store, "SessionLocal", lambda: _SilentSession())
+    monkeypatch.setattr(chat_store, "_last_intent", lambda _db, _phone: "admissions")
+    monkeypatch.setattr(
+        chat_store,
+        "_get_or_create_student",
+        lambda _db, _phone: (_Student(), False),
+    )
+    monkeypatch.setattr(
+        chat_store,
+        "_pop_unanswered",
+        lambda _db, _phone: "Do you accept late applications?",
+    )
+    opened = []
+    monkeypatch.setattr(
+        support_service,
+        "open_support_ticket",
+        lambda phone, text: opened.append((phone, text)) or "ticket-1",
+    )
+
+    reply, last_intent = chat_store._database_quick_reply(phone, "yes")
+
+    assert reply[0] == reply_engine.SUPPORT_OFFER_CONFIRM_TEXT
+    assert reply[1] == "support"
+    assert opened == [(phone, "Do you accept late applications?")]
+    assert last_intent == "admissions"
+
+
+def test_unanswered_question_new_message_does_not_open_ticket(monkeypatch):
+    from app.services import support_service
+
+    phone = "155501234567"
+    monkeypatch.setattr(chat_store, "SessionLocal", lambda: _SilentSession())
+    monkeypatch.setattr(chat_store, "_last_intent", lambda _db, _phone: None)
+    monkeypatch.setattr(
+        chat_store,
+        "_get_or_create_student",
+        lambda _db, _phone: (_Student(), False),
+    )
+    monkeypatch.setattr(
+        chat_store,
+        "_pop_unanswered",
+        lambda _db, _phone: "Do you accept late applications?",
+    )
+    opened = []
+    monkeypatch.setattr(
+        support_service,
+        "open_support_ticket",
+        lambda phone, text: opened.append((phone, text)) or "ticket-1",
+    )
+    monkeypatch.setattr(reply_engine, "rag_try_answer", lambda _query, **kwargs: None)
+    monkeypatch.setattr(reply_engine, "llm_answer", lambda _text: None)
+    monkeypatch.setattr(chat_store, "_recent_history", lambda _db, _phone: None)
+
+    reply, _ = chat_store._database_quick_reply(phone, "How do I apply?")
+
+    assert reply[1] != "support"
+    assert opened == []
 
 
 def test_database_failure_does_not_hand_personal_questions_to_the_llm(monkeypatch):

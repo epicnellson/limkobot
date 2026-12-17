@@ -125,7 +125,8 @@ def test_chat_ask_rag_fallback():
     assert response.status_code == 200
     payload = response.json()
     assert payload["routing"] == "rag"
-    assert payload["bot_message"]["message_text"]
+    assert "couldn't find" in payload["bot_message"]["message_text"]
+    assert "reply YES" in payload["bot_message"]["message_text"]
     assert payload["bot_message"]["intent_type"] is None
 
 

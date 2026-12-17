@@ -27,10 +27,9 @@ from app.services.reply_format import menu_block
 logger = logging.getLogger(__name__)
 
 FALLBACK_TEXT = (
-    "I'm still learning about Limkokwing University, so I may not have that "
-    "answer yet.\n\n"
+    "I couldn't find that in the university information I have. If you want, "
+    "reply YES and I'll pass your question to a staff member.\n\n"
     + menu_block()
-    + "\n\nA staff member will follow up on anything else."
 )
 
 MAX_CONTEXT_CHARS = 4800

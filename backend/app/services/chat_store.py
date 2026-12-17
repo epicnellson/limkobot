@@ -113,7 +113,7 @@ def _cached_intent(phone_number: str) -> str | None:
 
 
 def _track_intent(phone_number: str, intent: str | None, routing: str) -> None:
-    if intent in reply_engine.RAG_FIRST_INTENTS:
+    if intent in reply_engine.CONTEXT_INTENTS:
         with _last_intents_lock:
             _last_intents[phone_number] = intent
     elif routing == "followup":
@@ -131,7 +131,7 @@ def _last_intent(db: Session, phone_number: str) -> str | None:
         .filter(
             User.phone == phone_number,
             Message.sender == "bot",
-            Message.intent.in_(tuple(reply_engine.RAG_FIRST_INTENTS)),
+            Message.intent.in_(tuple(reply_engine.CONTEXT_INTENTS)),
             Message.created_at >= cutoff,
         )
         .order_by(Message.created_at.desc(), Message.id.desc())
@@ -242,6 +242,12 @@ def _personal_reply(
             "personal",
             "personal",
         )
+    if reply_engine.is_registration_form_question(message_text):
+        return (
+            reply_engine.registration_form_reply(student),
+            "registration",
+            "registration",
+        )
 
     if last_intent == "exam_schedule":
         hinted = exam_lookup.answer_hint(db, student, message_text)
@@ -269,8 +275,13 @@ def _personal_reply(
     return None
 
 
-def _structured_reply(db: Session, student, message_text: str):
+def _structured_reply(db: Session, student, message_text: str, last_intent: str | None = None):
     """Grounded fee/programme answer, personalised when the programme is known."""
+    if last_intent == "programmes" and structured_info.is_more_programmes_request(
+        message_text
+    ):
+        return reply_engine.NO_MORE_PROGRAMMES_TEXT, "programmes", "followup"
+
     wants_fee = structured_info.is_fee_query(message_text)
     wants_programme = structured_info.is_programme_query(message_text)
     if not wants_fee and not wants_programme:
@@ -338,6 +349,62 @@ def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, 
     return reply
 
 
+def _remember_unanswered(db: Session, phone_number: str, question: str) -> None:
+    """Keep the question that missed the knowledge base so "yes" can ticket it."""
+    try:
+        user, _ = _get_or_create_user(db, phone_number)
+        conversation = _active_conversation(db, user)
+        metadata = dict(conversation.metadata_ or {})
+        metadata["pending_question"] = clean_text(question, 1000)
+        conversation.metadata_ = metadata
+    except Exception:  # noqa: BLE001 - losing the offer must not break the reply
+        logger.exception("Could not remember unanswered question for %s", phone_number)
+
+
+def _pop_unanswered(db: Session, phone_number: str) -> str | None:
+    try:
+        user = db.query(User).filter(User.phone == phone_number).one_or_none()
+    except Exception:  # noqa: BLE001 - a pending lookup must not block replies
+        return None
+    if user is None:
+        return None
+    conversations = (
+        db.query(Conversation)
+        .filter(Conversation.user_id == user.id, Conversation.status == "active")
+        .order_by(Conversation.started_at.desc())
+        .all()
+    )
+    for conversation in conversations:
+        metadata = dict(conversation.metadata_ or {})
+        question = metadata.pop("pending_question", None)
+        if question:
+            conversation.metadata_ = metadata
+            return str(question)
+    return None
+
+
+def _support_offer_reply(
+    db: Session, phone_number: str, message_text: str
+) -> tuple[str, str | None, str] | None:
+    """Handle a yes/no/new question after the "pass it to staff?" offer."""
+    question = _pop_unanswered(db, phone_number)
+    if reply_engine.is_affirmative(message_text):
+        from app.services import support_service
+
+        db.commit()
+        support_service.open_support_ticket(
+            phone_number, question or "Unanswered student question"
+        )
+        return reply_engine.SUPPORT_OFFER_CONFIRM_TEXT, "support", "support"
+    if reply_engine.is_negative_reply(message_text):
+        return (
+            "Okay, no problem. Reply MENU whenever you need anything else.",
+            None,
+            "followup",
+        )
+    return None
+
+
 def _database_quick_reply(
     phone_number: str, message_text: str
 ) -> tuple[tuple[str, str | None, str] | None, str | None] | None:
@@ -345,13 +412,32 @@ def _database_quick_reply(
     db = SessionLocal()
     try:
         student, _ = _get_or_create_student(db, phone_number)
-        _capture_programme(student, message_text)
         last_intent = _last_intent(db, phone_number)
+        pending = _pop_unanswered(db, phone_number)
+        if pending and reply_engine.is_affirmative(message_text):
+            from app.services import support_service
+
+            db.commit()
+            support_service.open_support_ticket(phone_number, pending)
+            with _known_lock:
+                _known_numbers.add(phone_number)
+            return (
+                (reply_engine.SUPPORT_OFFER_CONFIRM_TEXT, "support", "support"),
+                last_intent,
+            )
+        if last_intent == reply_engine.SUPPORT_OFFER_INTENT:
+            handled = _support_offer_reply(db, phone_number, message_text)
+            if handled is not None:
+                db.commit()
+                with _known_lock:
+                    _known_numbers.add(phone_number)
+                return handled, last_intent
+        _capture_programme(student, message_text)
         reply = onboarding.step(student, message_text, db)
         if reply is None:
             reply = _personal_reply(db, student, message_text, last_intent)
         if reply is None:
-            reply = _structured_reply(db, student, message_text)
+            reply = _structured_reply(db, student, message_text, last_intent)
         if reply is None:
             reply = reply_engine.select_reply(
                 message_text,
@@ -359,6 +445,8 @@ def _database_quick_reply(
                 student=student,
                 conversation_history=_recent_history(db, phone_number),
             )
+            if reply_engine.is_generic_fallback(reply[0]):
+                _remember_unanswered(db, phone_number, message_text)
         db.commit()
         with _known_lock:
             _known_numbers.add(phone_number)

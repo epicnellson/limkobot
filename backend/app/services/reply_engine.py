@@ -8,7 +8,7 @@ retrieval, then the free Groq LLM, then the static fallback.
 import re
 from difflib import SequenceMatcher
 
-from app.services import router_service
+from app.services import router_service, structured_info
 from app.services.llm_service import answer as llm_answer
 from app.services.rag_service import FALLBACK_TEXT, try_answer as rag_try_answer
 from app.services.reply_format import menu_block
@@ -270,6 +270,20 @@ SUPPORT_TEXT = (
     + menu_block()
 )
 
+# Offered when the knowledge base has no grounded answer. A "yes" turns the
+# unanswered question into a support ticket instead of leaving the student stuck.
+SUPPORT_OFFER_INTENT = "support_offer"
+SUPPORT_OFFER_TEXT = FALLBACK_TEXT
+SUPPORT_OFFER_CONFIRM_TEXT = (
+    "Thanks. I've passed your question to a staff member, and they will follow "
+    "up on this chat.\n\n" + menu_block()
+)
+NO_MORE_PROGRAMMES_TEXT = (
+    "I couldn't find that in the university information I have. Those are all "
+    "the programmes I can confirm.\n\n"
+    "If you tell me the name of a programme, I can check what I have on it."
+)
+
 
 def _rag(
     query: str, student=None, conversation_history: str | None = None
@@ -329,6 +343,9 @@ def location_reply(student=None, conversation_history: str | None = None) -> str
 RAG_FIRST_INTENTS = frozenset(
     {"fees", "admissions", "programmes", "exam_schedule", "registration", "documents"}
 )
+
+# Intents the conversation context remembers between turns.
+CONTEXT_INTENTS = RAG_FIRST_INTENTS | {SUPPORT_OFFER_INTENT}
 
 # A menu number is not a real question, so ask RAG a proper query for that topic.
 MENU_RAG_QUERIES = {
@@ -433,6 +450,53 @@ def _is_negative_reply(text: str) -> bool:
     if not words or len(words) > 6:
         return False
     return bool(set(words) & _NEGATIVE_CORE) and set(words) <= _NEGATIVE_FILLER
+
+
+def is_affirmative(text: str) -> bool:
+    return _is_affirmative(text)
+
+
+def is_negative_reply(text: str) -> bool:
+    return _is_negative_reply(text)
+
+
+def is_registration_form_question(text: str) -> bool:
+    """True for "what should I reply for programme?" style form questions."""
+    low = (text or "").lower()
+    if "programme field" in low or "program field" in low or "course field" in low:
+        return True
+    if not any(word in low for word in ("programme", "program", "course")):
+        return False
+    action = any(
+        word in low
+        for word in ("reply", "answer", "put", "fill", "write", "enter", "select", "choose")
+    )
+    place = any(
+        word in low
+        for word in ("for", "under", "field", "form", "option", "column", "section")
+    )
+    return action and place
+
+
+def registration_form_reply(student=None) -> str:
+    """Answer "what do I put for programme?" from the saved student profile."""
+    programme = (getattr(student, "programme", None) or "").strip()
+    semester = (getattr(student, "semester", None) or "").strip()
+    if not programme:
+        return (
+            "For the programme field, use the name of the programme you are "
+            "registered for (for example, BSc (Hons) Software Engineering with "
+            "Multimedia). Send your student ID and I can confirm yours.\n\n"
+            + menu_block()
+        )
+    lines = [f"For the programme field, reply: {programme}"]
+    if semester:
+        lines.append(f"Semester: {semester}")
+    lines.append(
+        "If the form asks for a class code, use the code on your class timetable "
+        "(for example BSEM 3101)."
+    )
+    return "\n".join(lines) + "\n\n" + menu_block()
 
 
 def _continue_intent(
@@ -731,7 +795,21 @@ def select_reply(
             "menu",
         )
 
+    if is_registration_form_question(text):
+        return registration_form_reply(student), "registration", "registration"
+
     if last_intent:
+        if last_intent == SUPPORT_OFFER_INTENT:
+            if _is_affirmative(text):
+                return SUPPORT_OFFER_CONFIRM_TEXT, "support", "support"
+            if _is_negative_reply(text):
+                return (
+                    "Okay, no problem. Reply MENU whenever you need anything else.",
+                    None,
+                    "followup",
+                )
+        if last_intent == "programmes" and structured_info.is_more_programmes_request(text):
+            return NO_MORE_PROGRAMMES_TEXT, "programmes", "followup"
         if _is_continue_phrase(text):
             return _continue_intent(
                 last_intent, student=student, conversation_history=conversation_history
@@ -804,7 +882,7 @@ def select_reply(
         if generated:
             return generated, None, "llm"
 
-    return FALLBACK_TEXT, None, "rag"
+    return SUPPORT_OFFER_TEXT, None, "rag"
 
 
 _NEGATIVE_RE = re.compile(r"\b(?:" + "|".join(NEGATIVE_WORDS) + r")\b")
@@ -816,6 +894,10 @@ def is_negative(message_text: str) -> bool:
 
 
 def is_generic_fallback(reply: str) -> bool:
-    """True when a reply is only the static "still learning" fallback."""
-    head = FALLBACK_TEXT.split("\n", 1)[0].strip()
-    return bool(head) and (reply or "").strip().startswith(head)
+    """True when a reply is only the static "couldn't find it" offer."""
+    text = (reply or "").strip()
+    for candidate in (FALLBACK_TEXT, SUPPORT_OFFER_TEXT):
+        head = candidate.split("\n", 1)[0].strip()
+        if head and text.startswith(head):
+            return True
+    return False

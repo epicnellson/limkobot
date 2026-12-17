@@ -163,7 +163,7 @@ def _class_code(class_name: str | None) -> str:
     return _norm(match.group(1) + match.group(2))
 
 
-def _candidate_keys(db, student) -> list[str]:
+def _candidate_keys(db, student, include_alias_codes: bool = True) -> list[str]:
     keys: list[str] = []
     programme_key = _norm(getattr(student, "programme", None))
     if programme_key:
@@ -200,7 +200,7 @@ def _candidate_keys(db, student) -> list[str]:
             if code and code not in keys:
                 keys.append(code)
 
-    if db is not None:
+    if db is not None and include_alias_codes:
         for code in programme_aliases.codes_for(db, names):
             if code and code not in keys:
                 keys.append(code)

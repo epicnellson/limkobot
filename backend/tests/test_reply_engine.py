@@ -10,7 +10,8 @@ def test_menu_digit_returns_menu_routing(monkeypatch):
 
     assert routing == "menu"
     assert intent == "fees"
-    assert "still learning" in reply
+    assert "couldn't find" in reply
+    assert "reply YES" in reply
 
 
 def test_menu_fees_prefers_knowledge_base(monkeypatch):
@@ -44,7 +45,8 @@ def test_rule_keyword_returns_rule_routing(monkeypatch):
 
     assert routing == "rule"
     assert intent == "programmes"
-    assert "still learning" in reply
+    assert "couldn't find" in reply
+    assert "reply YES" in reply
 
 
 def test_menu_fees_without_kb_hit_has_no_hardcoded_fee(monkeypatch):
@@ -54,7 +56,7 @@ def test_menu_fees_without_kb_hit_has_no_hardcoded_fee(monkeypatch):
 
     assert routing == "menu"
     assert intent == "fees"
-    assert "still learning" in reply
+    assert "couldn't find" in reply
     assert "NLE" not in reply
     assert "USD 100" not in reply
 
@@ -112,7 +114,8 @@ def test_unknown_message_falls_back_to_rag():
 
     assert routing == "rag"
     assert intent is None
-    assert "still learning" in reply
+    assert "couldn't find" in reply
+    assert "reply YES" in reply
 
 
 def test_is_negative_matches_complaint_words():
@@ -362,11 +365,31 @@ def test_affirmative_followup_without_kb_hit_has_no_hardcoded_topic(monkeypatch)
 
     assert routing == "followup"
     assert intent == "programmes"
-    assert "still learning" in reply
+    assert "couldn't find" in reply
 
 
 @pytest.mark.parametrize("text", ["the others", "the rest", "more", "others please"])
 def test_continue_phrase_repeats_last_topic(monkeypatch, text):
+    seen = []
+    monkeypatch.setattr(
+        reply_engine,
+        "rag_try_answer",
+        lambda query: seen.append(query) or "Admission steps from the knowledge base.",
+    )
+
+    reply, intent, routing = reply_engine.select_reply(text, last_intent="admissions")
+
+    assert routing == "followup"
+    assert intent == "admissions"
+    assert reply == "Admission steps from the knowledge base."
+    assert seen
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["any other programmes", "what other programmes", "others", "the rest", "more"],
+)
+def test_more_programmes_after_listing_does_not_repeat_list(monkeypatch, text):
     seen = []
     monkeypatch.setattr(
         reply_engine,
@@ -378,8 +401,8 @@ def test_continue_phrase_repeats_last_topic(monkeypatch, text):
 
     assert routing == "followup"
     assert intent == "programmes"
-    assert reply == "Full list of programmes."
-    assert seen
+    assert reply == reply_engine.NO_MORE_PROGRAMMES_TEXT
+    assert not seen
 
 
 def test_negative_acknowledges_last_topic():
