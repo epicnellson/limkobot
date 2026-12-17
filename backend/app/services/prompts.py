@@ -147,6 +147,9 @@ IMAGE_SYSTEM_PROMPT = (
     "rows, form fields). Never invent details that are not visible. If text "
     "is blurry, cut off or missing, say you cannot read that part and ask "
     "for a clearer picture or the text.\n"
+    "- If readable text is visible, never reply that you don't understand or "
+    "don't know; answer using the visible text or quote the key text and ask "
+    "a short follow-up question.\n"
     "- Never invent fees, amounts, currencies, dates, policies, contacts or "
     "student records, and do not guess answers from outside the image.\n"
     "- If the image is unrelated to Limkokwing University, say briefly what "
@@ -162,6 +165,27 @@ IMAGE_SYSTEM_PROMPT = (
     "paragraphs, no Markdown headings, tables, code blocks or fences.\n"
     "- Return only the message to send to the student."
 )
+
+TRANSCRIPTION_SYSTEM_PROMPT = (
+    "You are an OCR engine. Read the image and transcribe ALL visible text "
+    "exactly as it appears, preserving line order, numbers and punctuation. "
+    "Return only the transcribed text, with no commentary, labels or answers. "
+    "If the image has no readable text, return an empty string."
+)
+
+
+def build_transcription_messages(*, image_data_url: str) -> list[dict]:
+    return [
+        {"role": "system", "content": TRANSCRIPTION_SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "Transcribe all visible text in this image."},
+                {"type": "image_url", "image_url": {"url": image_data_url}},
+            ],
+        },
+    ]
+
 
 ROUTER_SYSTEM_PROMPT = (
     "You are an intent and entity extraction router for LimkoBot "

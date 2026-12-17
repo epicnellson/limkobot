@@ -20,7 +20,7 @@ def _database_url() -> str:
 
 class Settings:
     APP_NAME = "LimkoBot API"
-    APP_VERSION = "0.2.5"
+    APP_VERSION = "0.2.6"
     DEBUG = os.getenv("DEBUG", "false").lower() == "true"
     # "production" enables stricter startup checks (real JWT secret, Meta app
     # secret). Defaults to development so local runs and tests are unchanged.
@@ -65,7 +65,7 @@ class Settings:
     LLM_ROUTER_TIMEOUT_SECONDS = float(os.getenv("LLM_ROUTER_TIMEOUT_SECONDS", "8"))
     EDGE_TTS_ENABLED = os.getenv("EDGE_TTS_ENABLED", "true").lower() == "true"
     EDGE_TTS_VOICE = os.getenv("EDGE_TTS_VOICE", "en-NG-AbeoNeural")
-    EDGE_TTS_RATE = os.getenv("EDGE_TTS_RATE", "+25%")
+    EDGE_TTS_RATE = os.getenv("EDGE_TTS_RATE", "+10%")
     # Local, key-free speech-to-text (faster-whisper). Used when no cloud key is set.
     LOCAL_STT_ENABLED = os.getenv("LOCAL_STT_ENABLED", "true").lower() == "true"
     WHISPER_MODEL = os.getenv("WHISPER_MODEL", "tiny")
@@ -131,6 +131,9 @@ class Settings:
     # free-form text cannot be delivered (for example outside the 24h window).
     SUPPORT_NOTIFY_TEMPLATE_NAME = os.getenv("SUPPORT_NOTIFY_TEMPLATE_NAME", "")
     SUPPORT_NOTIFY_TEMPLATE_LANG = os.getenv("SUPPORT_NOTIFY_TEMPLATE_LANG", "en_US")
+    # Vision calls need more time than text replies to send an image and read it.
+    VISION_TIMEOUT_SECONDS = float(os.getenv("VISION_TIMEOUT_SECONDS", "40"))
+    VISION_REQUEST_TIMEOUT_SECONDS = float(os.getenv("VISION_REQUEST_TIMEOUT_SECONDS", "20"))
 
     FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
     BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")

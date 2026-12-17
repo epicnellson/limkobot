@@ -452,6 +452,48 @@ def _is_negative_reply(text: str) -> bool:
     return bool(set(words) & _NEGATIVE_CORE) and set(words) <= _NEGATIVE_FILLER
 
 
+_ACK_PHRASES = frozenset(
+    {
+        "ok",
+        "okay",
+        "k",
+        "kk",
+        "alright",
+        "noted",
+        "received",
+        "got it",
+        "cool",
+        "fine",
+        "thanks",
+        "thank you",
+        "thank u",
+        "ok thanks",
+        "okay thanks",
+        "ok thank you",
+        "okay thank you",
+        "well received",
+        "seen",
+        "understood",
+        "no problem",
+        "great",
+        "nice",
+    }
+)
+
+
+def is_acknowledgement(text: str) -> bool:
+    """True for short acknowledgements like "OK", "thanks" or a thumbs-up."""
+    low = (text or "").strip().lower()
+    if not low:
+        return False
+    if re.fullmatch(r"[\U0001f44d\U0001f64f\s]+", low):
+        return True
+    words = _reply_words(low)
+    if not words or len(words) > 4:
+        return False
+    return " ".join(words) in _ACK_PHRASES
+
+
 def is_affirmative(text: str) -> bool:
     return _is_affirmative(text)
 

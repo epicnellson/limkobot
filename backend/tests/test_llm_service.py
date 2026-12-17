@@ -212,6 +212,38 @@ def test_answer_image_falls_back_across_vision_models(monkeypatch):
     assert fake.payloads[1]["model"] == llm_service.VISION_FALLBACK_MODELS[0]
 
 
+def test_extract_image_text_transcribes_with_vision_model(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    ok = _FakeResponse(
+        200, {"choices": [{"message": {"content": "  Fees: NLE 250  "}}]}
+    )
+    fake = _FakeClient([ok])
+    monkeypatch.setattr(llm_service.httpx, "Client", lambda timeout: fake)
+
+    result = llm_service.extract_image_text(b"png-bytes", "image/png")
+
+    assert result == "Fees: NLE 250"
+    payload = fake.payloads[0]
+    assert payload["temperature"] == 0.0
+    assert payload["messages"][1]["content"][-1]["image_url"]["url"].startswith(
+        "data:image/png;base64,"
+    )
+
+
+def test_extract_image_text_returns_none_when_unavailable(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "")
+    assert llm_service.extract_image_text(b"img", "image/png") is None
+
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    assert llm_service.extract_image_text(b"img", "application/pdf") is None
+    assert (
+        llm_service.extract_image_text(
+            b"x" * (llm_service.MAX_IMAGE_BYTES + 1), "image/png"
+        )
+        is None
+    )
+
+
 def test_answer_image_includes_history_and_profile(monkeypatch):
     monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
     ok = _FakeResponse(200, {"choices": [{"message": {"content": "Yes."}}]})

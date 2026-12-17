@@ -459,6 +459,85 @@ def test_notification_status_whatsapp_missing_credentials(monkeypatch):
     assert status["whatsapp_template_configured"] is False
 
 
+@pytest.mark.parametrize(
+    ("admin", "phone", "expected"),
+    [
+        ("+23234094465", "23234094465", True),
+        ("+23234094465", "+23234094465", True),
+        ("23234094465", "23234094465", True),
+        ("+23234094465", "23277000000", False),
+        ("", "23234094465", False),
+    ],
+)
+def test_is_admin_phone_matches_ignoring_formatting(monkeypatch, admin, phone, expected):
+    monkeypatch.setattr(support_service.settings, "ADMIN_PHONE", admin)
+
+    assert support_service.is_admin_phone(phone) is expected
+
+
+def test_notify_new_ticket_sends_whatsapp_before_slow_email(monkeypatch):
+    order = []
+    monkeypatch.setattr(support_service.settings, "SUPPORT_NOTIFY_EMAILS", "a@x")
+    monkeypatch.setattr(support_service.settings, "ADMIN_PHONE", "+23277000001")
+    monkeypatch.setattr(support_service.whatsapp_service, "is_configured", lambda: True)
+    monkeypatch.setattr(
+        support_service.whatsapp_service,
+        "send_message",
+        lambda to, text: order.append("whatsapp") or {},
+    )
+    monkeypatch.setattr(
+        support_service.email_service,
+        "send_email",
+        lambda *a, **k: order.append("email"),
+    )
+
+    support_service._notify_new_ticket(_user(), "I need help")
+
+    assert order == ["whatsapp", "email"]
+
+
+def test_send_reaction_posts_reaction_payload(monkeypatch):
+    captured = {}
+
+    class _Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"messages": [{"id": "wamid.2"}]}
+
+    class _Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            captured["url"] = url
+            captured["payload"] = json
+            return _Response()
+
+    monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "12345")
+    monkeypatch.setenv("WHATSAPP_ACCESS_TOKEN", "token-abc")
+    monkeypatch.setattr(whatsapp_service.httpx, "Client", _Client)
+
+    result = whatsapp_service.send_reaction("23234094465", "wamid.inbound")
+
+    assert result == {"messages": [{"id": "wamid.2"}]}
+    assert captured["url"].endswith("/12345/messages")
+    payload = captured["payload"]
+    assert payload["type"] == "reaction"
+    assert payload["to"] == "23234094465"
+    assert payload["reaction"] == {
+        "message_id": "wamid.inbound",
+        "emoji": "\U0001f44d",
+    }
+
+
 def test_send_template_posts_template_payload(monkeypatch):
     captured = {}
 

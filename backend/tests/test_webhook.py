@@ -616,8 +616,110 @@ def test_process_image_without_caption_or_vision_sends_fallback(monkeypatch):
 
     webhook.process_image_message("155501234567", "media-789")
 
-    assert "can't read images" in sent["text"]
+    assert "couldn't read the text" in sent["text"]
     assert recorded["routing"] == "fallback"
+
+
+def test_process_image_refusal_transcribes_text_and_routes_it(monkeypatch):
+    sent = {}
+    recorded = {}
+    _capture_media_side_effects(monkeypatch, sent, recorded)
+    answered = {}
+    monkeypatch.setattr(
+        webhook.whatsapp_service, "download_media", lambda _id: (b"img", "image/png")
+    )
+    monkeypatch.setattr(
+        webhook.llm_service,
+        "answer_image",
+        lambda *a, **k: "I don't understand this image.",
+    )
+    monkeypatch.setattr(
+        webhook.llm_service,
+        "extract_image_text",
+        lambda image_bytes, mime_type: "How much are the fees?",
+    )
+
+    def fake_answer_and_persist(from_number, message_text, input_type="text"):
+        answered.update(text=message_text, input_type=input_type)
+
+    monkeypatch.setattr(webhook, "_answer_and_persist", fake_answer_and_persist)
+
+    webhook.process_image_message("155501234567", "media-456")
+
+    assert answered == {"text": "How much are the fees?", "input_type": "image"}
+    assert sent == {}
+
+
+def test_process_image_refusal_combines_caption_and_transcript(monkeypatch):
+    sent = {}
+    recorded = {}
+    _capture_media_side_effects(monkeypatch, sent, recorded)
+    answered = {}
+    monkeypatch.setattr(
+        webhook.whatsapp_service, "download_media", lambda _id: (b"img", "image/png")
+    )
+    monkeypatch.setattr(
+        webhook.llm_service, "answer_image", lambda *a, **k: "I can't read that."
+    )
+    monkeypatch.setattr(
+        webhook.llm_service,
+        "extract_image_text",
+        lambda image_bytes, mime_type: "Application fee: NLE 250",
+    )
+
+    def fake_answer_and_persist(from_number, message_text, input_type="text"):
+        answered.update(text=message_text, input_type=input_type)
+
+    monkeypatch.setattr(webhook, "_answer_and_persist", fake_answer_and_persist)
+
+    webhook.process_image_message(
+        "155501234567", "media-456", "What does this mean?"
+    )
+
+    assert answered["input_type"] == "image"
+    assert answered["text"].startswith("What does this mean?")
+    assert "Application fee: NLE 250" in answered["text"]
+    assert sent == {}
+
+
+def test_process_text_admin_ack_reacts_without_student_reply(monkeypatch):
+    reactions = []
+    called = {}
+    monkeypatch.setattr(webhook.support_service, "is_admin_phone", lambda _p: True)
+    monkeypatch.setattr(
+        webhook.whatsapp_service,
+        "send_reaction",
+        lambda to, message_id, emoji="\U0001f44d": reactions.append(
+            (to, message_id, emoji)
+        )
+        or {"ok": True},
+    )
+    monkeypatch.setattr(
+        webhook, "process_message", lambda *a: called.update(done=True)
+    )
+
+    webhook._process_text("23234094465", "OK", "wamid.1")
+
+    assert reactions == [("23234094465", "wamid.1", "\U0001f44d")]
+    assert called == {}
+
+
+def test_process_text_admin_ack_falls_back_to_text_when_reaction_fails(monkeypatch):
+    sends = []
+    monkeypatch.setattr(webhook.support_service, "is_admin_phone", lambda _p: True)
+    monkeypatch.setattr(
+        webhook.whatsapp_service, "send_reaction", lambda *a, **k: None
+    )
+    monkeypatch.setattr(
+        webhook.whatsapp_service,
+        "send_message",
+        lambda to, text: sends.append((to, text)),
+    )
+    monkeypatch.setattr(webhook, "process_message", lambda *a: None)
+
+    webhook._process_text("23234094465", "thanks", "wamid.2")
+
+    assert sends == [("23234094465", "\U0001f44d")]
 
 
 def test_process_image_records_for_paused_chat(monkeypatch):

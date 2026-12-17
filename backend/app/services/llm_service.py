@@ -40,9 +40,9 @@ VISION_FALLBACK_MODELS = (
     "meta-llama/llama-4-scout-17b-16e-instruct",
     "meta-llama/llama-4-maverick-17b-128e-instruct",
 )
-# Larger payloads are refused before base64 encoding; phones usually send
-# well under 1 MB after WhatsApp compression.
-MAX_IMAGE_BYTES = 4 * 1024 * 1024
+# Larger payloads are refused before base64 encoding; WhatsApp allows images up
+# to about 5 MB, so keep headroom above that.
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
 
 
 def _models() -> list[str]:
@@ -69,6 +69,7 @@ def chat_completion(
     json_mode: bool = False,
     timeout: float | None = None,
     models: list[str] | None = None,
+    per_request_timeout: float | None = None,
 ) -> str | None:
     """Return the first usable completion or ``None`` after the model fallbacks."""
     if not messages or not settings.GROQ_API_KEY:
@@ -80,8 +81,9 @@ def chat_completion(
     # finishes before the outer deadline; otherwise keep the default budget.
     budget = TOTAL_TIMEOUT_SECONDS
     if timeout is not None:
-        budget = min(TOTAL_TIMEOUT_SECONDS, max(0.5, float(timeout)))
+        budget = max(0.5, float(timeout))
     deadline = time.monotonic() + budget
+    request_timeout = per_request_timeout or CHAT_TIMEOUT_SECONDS
 
     for model in (models or _models()):
         remaining = deadline - time.monotonic()
@@ -101,7 +103,7 @@ def chat_completion(
                 payload["response_format"] = {"type": "json_object"}
 
             try:
-                with httpx.Client(timeout=min(CHAT_TIMEOUT_SECONDS, remaining)) as client:
+                with httpx.Client(timeout=max(0.5, min(request_timeout, remaining))) as client:
                     response = client.post(url, headers=headers, json=payload)
             except Exception:  # noqa: BLE001 - fallback is best-effort
                 logger.exception("Groq chat request failed (model=%s)", model)
@@ -207,6 +209,41 @@ def answer_image(
     return chat_completion(
         messages,
         temperature=0.2,
-        timeout=timeout,
+        timeout=timeout or settings.VISION_TIMEOUT_SECONDS,
         models=_vision_models(),
+        per_request_timeout=settings.VISION_REQUEST_TIMEOUT_SECONDS,
     )
+
+
+def extract_image_text(
+    image_bytes: bytes,
+    mime_type: str,
+    timeout: float | None = None,
+) -> str | None:
+    """Transcribe visible text from an image using a vision model.
+
+    Used when the direct image answer is missing or looks like a refusal, so
+    the transcribed text can go through the normal lookup/RAG pipeline.
+    """
+    if not image_bytes or not settings.GROQ_API_KEY:
+        return None
+    if len(image_bytes) > MAX_IMAGE_BYTES:
+        logger.info("Image too large for transcription bytes=%d", len(image_bytes))
+        return None
+    mime = (mime_type or "image/jpeg").split(";")[0].strip().lower()
+    if not mime.startswith("image/"):
+        return None
+    encoded = base64.b64encode(image_bytes).decode("ascii")
+    messages = prompts.build_transcription_messages(
+        image_data_url=f"data:{mime};base64,{encoded}"
+    )
+    text = chat_completion(
+        messages,
+        temperature=0.0,
+        max_tokens=1500,
+        timeout=timeout or settings.VISION_TIMEOUT_SECONDS,
+        models=_vision_models(),
+        per_request_timeout=settings.VISION_REQUEST_TIMEOUT_SECONDS,
+    )
+    cleaned = (text or "").strip()
+    return cleaned or None

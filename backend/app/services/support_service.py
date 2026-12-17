@@ -189,8 +189,24 @@ def _notify_whatsapp_admin(name: str, phone: str, message_text: str) -> None:
         )
 
 
+def is_admin_phone(phone: str | None) -> bool:
+    """True when ``phone`` belongs to the configured admin WhatsApp number."""
+    admin = "".join(ch for ch in str(settings.ADMIN_PHONE or "") if ch.isdigit())
+    current = "".join(ch for ch in str(phone or "") if ch.isdigit())
+    if not admin or not current:
+        return False
+    if admin == current:
+        return True
+    return len(admin) >= 9 and len(current) >= 9 and (
+        admin.endswith(current) or current.endswith(admin)
+    )
+
+
 def _notify_new_ticket(user: User, message_text: str) -> None:
     name, text = _notification_summary(user, message_text)
+
+    # Send the WhatsApp alert first so a slow SMTP server cannot delay it.
+    _notify_whatsapp_admin(name, user.phone, text)
 
     recipients = _notify_recipients()
     if not recipients:
@@ -209,8 +225,6 @@ def _notify_new_ticket(user: User, message_text: str) -> None:
                 email_service.send_email(recipient, subject, body)
             except Exception:  # noqa: BLE001 - notification is best-effort
                 logger.exception("Support notification email to %s failed", mask_phone(recipient))
-
-    _notify_whatsapp_admin(name, user.phone, text)
 
 
 def notification_status() -> dict:

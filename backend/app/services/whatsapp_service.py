@@ -205,6 +205,36 @@ def send_template(
     return response.json()
 
 
+def send_reaction(
+    to_number: str, message_id: str, emoji: str = "\U0001f44d"
+) -> dict | None:
+    """React to an inbound WhatsApp message with an emoji (best-effort)."""
+    phone_number_id, access_token = _credentials()
+    if not phone_number_id or not access_token or not message_id:
+        return None
+
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json",
+    }
+    body = {
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "to": to_number,
+        "type": "reaction",
+        "reaction": {"message_id": message_id, "emoji": emoji},
+    }
+
+    try:
+        with httpx.Client(timeout=10) as client:
+            response = client.post(_messages_url(phone_number_id), headers=headers, json=body)
+        response.raise_for_status()
+        return response.json()
+    except Exception:  # noqa: BLE001 - reaction is best-effort
+        logger.exception("Failed to react to message %s", message_id)
+        return None
+
+
 def send_audio(to_number: str, media_id: str) -> dict | None:
     """Send a WhatsApp voice message using an uploaded media id."""
     phone_number_id, access_token = _credentials()

@@ -3,6 +3,7 @@ import hmac
 import json
 import logging
 import os
+import re
 
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 from starlette.concurrency import run_in_threadpool
@@ -48,6 +49,17 @@ def reset_dedupe() -> None:
 def _process_text(from_number: str, message_text: str, message_id: str) -> None:
     if not dedupe.claim_outbound(message_id, from_number):
         logger.info("Reply for message id=%s already sent; skipping", message_id)
+        return
+    if support_service.is_admin_phone(from_number) and reply_engine.is_acknowledgement(
+        message_text
+    ):
+        logger.info("Acknowledging admin message from %s", mask_phone(from_number))
+        try:
+            reaction = whatsapp_service.send_reaction(from_number, message_id)
+            if reaction is None:
+                whatsapp_service.send_message(from_number, "\U0001f44d")
+        except Exception:  # noqa: BLE001 - ack must never break the webhook
+            logger.exception("Failed to acknowledge admin message")
         return
     process_message(from_number, message_text)
 
@@ -208,6 +220,31 @@ def process_audio_message(from_number: str, media_id: str) -> None:
         whatsapp_service.send_audio(from_number, outbound_media_id)
 
 
+_IMAGE_REFUSAL_RE = re.compile(
+    r"(?:i\s*(?:can't|cannot|can not|am unable|'m unable|couldn't|could not)\s*"
+    r"(?:read|see|understand|make out|tell|help|answer)|"
+    r"i\s*(?:don't|do not)\s*(?:understand|know)|"
+    r"(?:don't|do not)\s*know\s*what|"
+    r"not sure what (?:the|this|that)|"
+    r"i\s*(?:don't|do not)\s*have\s*(?:enough\s*)?information|"
+    r"unable to (?:read|determine|make out|understand))",
+    re.I,
+)
+
+
+def _looks_like_image_refusal(text: str) -> bool:
+    return bool(_IMAGE_REFUSAL_RE.search(text or ""))
+
+
+def _extract_image_text(image_bytes: bytes, mime_type: str) -> str:
+    try:
+        extracted = llm_service.extract_image_text(image_bytes, mime_type)
+    except Exception:  # noqa: BLE001 - transcription is best-effort
+        logger.exception("Image text extraction failed")
+        return ""
+    return chat_store.clean_text(extracted or "").strip()
+
+
 def _send_and_record(
     from_number: str,
     user_text: str,
@@ -269,7 +306,7 @@ def process_image_message(
     except Exception:  # noqa: BLE001 - vision must never break the webhook
         logger.exception("Vision answer failed for %s", mask_phone(from_number))
 
-    if generated:
+    if generated and not _looks_like_image_refusal(generated):
         _send_and_record(
             from_number,
             caption or "[image]",
@@ -280,8 +317,23 @@ def process_image_message(
         )
         return
 
-    # No vision answer (no key, oversized image or all models down): a caption
-    # is still a normal question, so answer it through the regular pipeline.
+    # The direct vision answer was missing or sounded like a refusal: transcribe
+    # the visible text and route it through the normal lookup/RAG pipeline.
+    extracted = _extract_image_text(image_bytes, mime_type)
+    if extracted:
+        query = extracted
+        if caption and caption.lower() not in extracted.lower():
+            query = f"{caption}\n\n{extracted}"
+        try:
+            _answer_and_persist(from_number, query, input_type="image")
+        except Exception:
+            logger.exception(
+                "Transcribed image fallback failed for %s", mask_phone(from_number)
+            )
+        return
+
+    # No readable text (or transcription unavailable): a caption is still a
+    # normal question, so answer it through the regular pipeline.
     if caption:
         try:
             _answer_and_persist(from_number, caption, input_type="image")
@@ -292,9 +344,8 @@ def process_image_message(
     _send_and_record(
         from_number,
         "[image]",
-        "I received your image but I can't read images right now. Please type "
-        "your question or describe what you need help with.\n\n"
-        + reply_engine.MENU_HINT,
+        "I couldn't read the text in that image clearly. Please type your "
+        "question or send a clearer picture.\n\n" + reply_engine.MENU_HINT,
         "image",
         "fallback",
         "image",
