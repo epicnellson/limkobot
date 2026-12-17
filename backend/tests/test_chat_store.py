@@ -86,6 +86,7 @@ class _Student:
     full_name = None
     programme = None
     id_number = None
+    otp_verified = True
     onboarding_state = onboarding.COMPLETE
 
 
@@ -96,8 +97,29 @@ def test_personal_reply_name_returns_triple():
     reply = chat_store._personal_reply(None, student, "what is my name")
 
     assert reply is not None
-    assert reply[0].startswith("Your name is Alice Banda.")
+    assert reply[0].startswith("Your name is Alice.")
     assert reply[1:] == ("personal", "personal")
+
+
+def test_personal_reply_hides_an_unverified_roster_name(monkeypatch):
+    from app.services import verification
+
+    monkeypatch.setattr(
+        verification,
+        "start_verification",
+        lambda *_args, **_kwargs: ("handoff", "Please wait for staff."),
+    )
+    student = _Student()
+    student.full_name = "Alice Banda"
+    student.id_number = "905004466"
+    student.otp_verified = False
+    student.registered_phone = None
+    student.phone_number = "23225000000"
+    student.wa_id = None
+
+    reply = chat_store._personal_reply(None, student, "what is my name")
+
+    assert reply == ("Please wait for staff.", "personal", "personal")
 
 
 def test_personal_reply_unknown_name_asks_and_starts_capture():

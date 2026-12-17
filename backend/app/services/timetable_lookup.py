@@ -170,7 +170,11 @@ def _candidate_keys(db, student, include_alias_codes: bool = True) -> list[str]:
         keys.append(programme_key)
     names = [getattr(student, "programme", None)]
 
-    student_id = (getattr(student, "id_number", None) or "").strip()
+    student_id = (
+        (getattr(student, "id_number", None) or "").strip()
+        if getattr(student, "otp_verified", False) is True
+        else ""
+    )
     if student_id and db is not None:
         try:
             docs = (

@@ -756,9 +756,14 @@ def _router_reply(
     conversation_history: str | None = None,
 ) -> tuple[str, str | None, str] | None:
     """Optional LLM router; ``None`` keeps the normal fallback path."""
+    profile = (
+        getattr(student, "full_name", None)
+        if getattr(student, "otp_verified", False) is True
+        else None
+    )
     decision = router_service.classify(
         message_text,
-        student_profile=getattr(student, "full_name", None),
+        student_profile=profile,
         pending_intent=getattr(student, "pending_intent", None),
         conversation_history=conversation_history,
     )

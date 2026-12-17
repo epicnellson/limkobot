@@ -27,6 +27,8 @@ _sentiment_flags = {}
 _otps = {}
 _otp_requests = {}
 _last_intents = {}
+_whatsapp_verifications = {}
+_verification_locks = {}
 
 OTP_TTL_SECONDS = 5 * 60
 OTP_MAX_ATTEMPTS = 5
@@ -72,6 +74,8 @@ def reset() -> None:
         _otps.clear()
         _otp_requests.clear()
         _last_intents.clear()
+        _whatsapp_verifications.clear()
+        _verification_locks.clear()
 
 
 def get_or_create_student(phone_number: str) -> dict:
@@ -83,6 +87,9 @@ def get_or_create_student(phone_number: str) -> dict:
                 "phone_number": phone_number,
                 "full_name": None,
                 "programme": None,
+                "id_number": None,
+                "registered_phone": None,
+                "wa_id": None,
                 "otp_verified": False,
                 "created_at": _now(),
             }
@@ -180,6 +187,50 @@ def force_expire_otp(phone_number: str) -> None:
             otp["expires_at"] = (
                 datetime.now(timezone.utc) - timedelta(seconds=1)
             ).isoformat()
+
+
+def whatsapp_verifications() -> list[dict]:
+    """All WhatsApp verification rows (live dicts used by verification)."""
+    with _lock:
+        return list(_whatsapp_verifications.values())
+
+
+def add_whatsapp_verification(
+    wa_id: str, id_number: str, code_hash: str, expires_at, now
+) -> dict:
+    def _iso(value):
+        return value.isoformat() if hasattr(value, "isoformat") else value
+
+    row = {
+        "id": _new_id(),
+        "wa_id": wa_id,
+        "id_number": id_number,
+        "code_hash": code_hash,
+        "expires_at": _iso(expires_at),
+        "attempts": 0,
+        "used": False,
+        "created_at": _iso(now),
+    }
+    with _lock:
+        _whatsapp_verifications[row["id"]] = row
+    return row
+
+
+def get_verification_lock(scope: str, value: str) -> dict | None:
+    with _lock:
+        lock = _verification_locks.get((scope, value))
+        return dict(lock) if lock else None
+
+
+def set_verification_lock(scope: str, value: str, until, reason: str) -> None:
+    locked_until = until.isoformat() if hasattr(until, "isoformat") else until
+    with _lock:
+        _verification_locks[(scope, value)] = {
+            "scope": scope,
+            "lock_value": value,
+            "locked_until": locked_until,
+            "reason": reason,
+        }
 
 
 def _log_message(

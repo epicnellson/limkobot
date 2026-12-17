@@ -1,7 +1,17 @@
 from types import SimpleNamespace
 
+import pytest
+
 from app.models import User
-from app.services import class_lookup, onboarding
+from app.services import class_lookup, memory_store, onboarding
+
+
+@pytest.fixture(autouse=True)
+def _reset_memory_store():
+    memory_store.reset()
+    yield
+    memory_store.reset()
+
 
 SAMPLE = """[Auto-detected metadata]
 Semester(s): 1
@@ -56,7 +66,9 @@ def _student(**overrides):
         "programme": None,
         "onboarding_state": "skipped",
         "phone_number": "23225000000",
-        "otp_verified": False,
+        "registered_phone": "23225000000",
+        "wa_id": None,
+        "otp_verified": True,
     }
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -143,28 +155,29 @@ def test_resolve_identity_does_not_overwrite_a_real_name():
     assert student.full_name == "Mary Mahoi"
 
 
-def test_roster_match_verifies_the_student_and_dashboard_user():
-    student = _student(id_number="905004466")
+def test_roster_match_does_not_verify_an_unverified_student():
+    student = _student(id_number="905004466", otp_verified=False)
     user = SimpleNamespace(phone="23225000000", is_verified=False)
 
     class_lookup.resolve_identity(_Db([_doc()], [user]), student)
 
-    assert student.otp_verified is True
-    assert user.is_verified is True
+    assert student.full_name == "Mary Rashidatu Maiteh Mahoi"
+    assert student.otp_verified is False
+    assert user.is_verified is False
 
 
-def test_roster_match_verifies_when_answering_a_class_question():
-    student = _student(id_number="905004466")
-    user = SimpleNamespace(phone="23225000000", is_verified=False)
+def test_unverified_id_asks_for_verification_instead_of_answering():
+    student = _student(id_number="905004466", otp_verified=False)
 
-    class_lookup.answer(_Db([_doc()], [user]), student)
+    reply, intent, _ = class_lookup.answer(_Db([_doc()]), student)
 
-    assert student.otp_verified is True
-    assert user.is_verified is True
+    assert reply == onboarding.NEED_ID
+    assert intent == "class_lookup"
+    assert student.onboarding_state == onboarding.ID_ONLY
 
 
 def test_unmatched_id_does_not_verify_the_student():
-    student = _student(id_number="111111111")
+    student = _student(id_number="111111111", otp_verified=False)
     user = SimpleNamespace(phone="23225000000", is_verified=False)
 
     assert class_lookup.resolve_identity(_Db([_doc()], [user]), student) is None

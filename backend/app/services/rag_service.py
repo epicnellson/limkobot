@@ -600,8 +600,9 @@ def _profile_text(student) -> str | None:
     """One-line verified profile for the answer prompt; placeholders skipped."""
     if student is None:
         return None
+    verified = getattr(student, "otp_verified", False) is True
     name = (getattr(student, "full_name", None) or "").strip()
-    if not name or name.lower().startswith("whatsapp "):
+    if not verified or not name or name.lower().startswith("whatsapp "):
         name = ""
     parts: list[str] = []
     if name:
@@ -612,7 +613,9 @@ def _profile_text(student) -> str | None:
     semester = str(getattr(student, "semester", None) or "").strip()
     if semester:
         parts.append(f"Semester: {semester}")
-    student_id = (getattr(student, "id_number", None) or "").strip()
+    student_id = (
+        (getattr(student, "id_number", None) or "").strip() if verified else ""
+    )
     if student_id:
         parts.append(f"Student ID: {student_id}")
     return "; ".join(parts) or None

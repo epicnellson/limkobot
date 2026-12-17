@@ -70,7 +70,14 @@ class _Db:
 
 
 def _student(programme=PROGRAMME, id_number=None):
-    return SimpleNamespace(programme=programme, id_number=id_number)
+    return SimpleNamespace(
+        programme=programme,
+        id_number=id_number,
+        phone_number="23225000000",
+        registered_phone="23225000000",
+        wa_id=None,
+        otp_verified=True,
+    )
 
 
 def _doc(content, title, category="Exams"):

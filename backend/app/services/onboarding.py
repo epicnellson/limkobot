@@ -5,13 +5,15 @@ the menu-style welcome and all public questions are answered immediately.
 Identity is collected only when a personal question needs it: class and
 timetable lookups ask for the student ID, and the answer is stored on the
 student row so later messages skip the prompt. Students may reply SKIP.
+
+A student ID is trusted only after verification (see ``verification``): a code
+is sent to the number on file, or the ID is confirmed automatically when the
+sender's number matches it. Nothing about the student is revealed before that.
 """
 
 from __future__ import annotations
 
 import re
-
-from app.services import reply_engine
 
 NEW = "new"
 AWAITING_IDENTITY = "awaiting_identity"
@@ -21,39 +23,32 @@ COMPLETE = "complete"
 SKIPPED = "skipped"
 
 _DONE = (
-    "Thanks {name}! I saved your details (ID {student_id}). "
-    "You can now ask me things like \"what class am I in?\".\n\n"
-    + reply_engine.MENU_HINT
+    "Thanks {name}! I verified your student ID {student_id}. "
+    "You can now ask me things like \"what class am I in?\"."
 )
-_SAVED_ID = (
-    "Thanks{suffix}, I saved your student ID {student_id}.\n\n"
-    + reply_engine.MENU_HINT
-)
+_SAVED_ID = "Thanks{suffix}, I verified your student ID {student_id}."
 _SAVED_NAME = (
     "Thanks{suffix}, I saved your name. Share your student ID "
-    "(for example 905004466) whenever you want class details.\n\n"
-    + reply_engine.MENU_HINT
+    "(for example 905004466) whenever you want class details."
 )
 _SKIPPED = (
     "No problem. You can ask me anything about Limkokwing, and share your "
-    "student ID later if you want class details.\n\n"
-    + reply_engine.MENU_HINT
+    "student ID later if you want class details."
 )
 NEED_ID = (
     "I need your student ID number to look that up. Reply with it, "
     "for example 905004466."
 )
 _SAVED_NOT_FOUND = (
-    "Thanks, I saved your student ID {student_id}. I could not find it in the "
-    "class lists I have right now, so I cannot confirm your class yet. Please "
-    "check the number, or ask a staff member to update the list. In the "
-    "meantime, tell me your programme and semester and I can still help with "
-    "your timetable.\n\n" + reply_engine.MENU_HINT
+    "Thanks{suffix}, I verified your student ID {student_id}. I could not find "
+    "it in the class lists I have right now, so I cannot confirm your class "
+    "yet. Please check the number, or ask a staff member to update the list. "
+    "In the meantime, tell me your programme and semester and I can still help "
+    "with your timetable."
 )
 _ID_ALREADY_SAVED = (
     "Your student ID {student_id} is already saved. Ask me \"what class am I "
-    "in?\" or \"what is my timetable?\" and I will look it up.\n\n"
-    + reply_engine.MENU_HINT
+    "in?\" or \"what is my timetable?\" and I will look it up."
 )
 
 _SKIP_WORDS = {"skip", "no", "nope", "no thanks", "later", "not now", "prefer not"}
@@ -188,6 +183,77 @@ def _saved_reply(student, student_id: str) -> tuple[str, str, str]:
     )
 
 
+def _saved_not_found(student, student_id: str) -> tuple[str, str, str]:
+    return _reply(
+        _SAVED_NOT_FOUND.format(
+            suffix=_name_suffix(getattr(student, "full_name", None)),
+            student_id=student_id,
+        )
+    )
+
+
+def _sender_id(student) -> str:
+    return str(
+        getattr(student, "wa_id", None)
+        or getattr(student, "phone_number", None)
+        or ""
+    ).strip()
+
+
+def _claim_reply(db, student, student_id: str) -> tuple[str, str, str] | None:
+    """Ask ``verification`` to confirm the ID; a reply means it is not yet done."""
+    from app.services import verification
+
+    status, reply = verification.start_verification(
+        db, student, _sender_id(student), student_id
+    )
+    if status == "verified":
+        return None
+    return _reply(reply or verification.HANDOFF)
+
+
+def _handle_code(db, student, body: str) -> tuple[str, str, str] | None:
+    from app.services import verification
+
+    status, reply = verification.verify_code(db, student, _sender_id(student), body)
+    if status == "verified":
+        return _finish_verified(
+            db, student, (getattr(student, "id_number", None) or "").strip()
+        )
+    if status == "no_code":
+        return None
+    return _reply(reply or verification.INVALID_CODE)
+
+
+def _is_bare_code(body: str) -> bool:
+    return body.isdigit() and len(body) == 6
+
+
+def _confirmation_text(student, student_id: str) -> str:
+    if _has_real_name(getattr(student, "full_name", None)):
+        return _DONE.format(name=student.full_name, student_id=student_id)
+    return _SAVED_ID.format(
+        suffix=_name_suffix(getattr(student, "full_name", None)),
+        student_id=student_id,
+    )
+
+
+def _finish_verified(db, student, student_id: str) -> tuple[str, str, str]:
+    """Mark the ID verified and answer the pending personal question if any."""
+    student.onboarding_state = COMPLETE
+    resolved = _resolve(db, student)
+    resumed = _resume_pending(db, student)
+    if resumed is not None:
+        return (
+            _confirmation_text(student, student_id) + "\n\n" + resumed[0],
+            resumed[1],
+            resumed[2],
+        )
+    if db is not None and resolved is None:
+        return _saved_not_found(student, student_id)
+    return _saved_reply(student, student_id)
+
+
 def _resume_pending(db, student) -> tuple[str, str, str] | None:
     """Answer the personal question that asked for the ID, now that it is saved."""
     pending = (getattr(student, "pending_intent", None) or "").strip()
@@ -203,6 +269,13 @@ def _resume_pending(db, student) -> tuple[str, str, str] | None:
         from app.services import timetable_lookup
 
         answer = timetable_lookup.answer(db, student)
+        if answer is not None:
+            student.pending_intent = None
+            return answer
+    if pending == "exam_schedule" and db is not None:
+        from app.services import exam_lookup
+
+        answer = exam_lookup.answer(db, student)
         if answer is not None:
             student.pending_intent = None
             return answer
@@ -303,21 +376,16 @@ def _correction_reply(db, student, body: str) -> tuple[str, str, str] | None:
             return None
     elif not _has_id_cue(body):
         return None
-    student.id_number = student_id
     if (
         name
         and not _has_real_name(getattr(student, "full_name", None))
         and _volunteered_name(body, name)
     ):
         student.full_name = name
-    student.onboarding_state = COMPLETE
-    resolved = _resolve(db, student)
-    resumed = _resume_pending(db, student)
-    if resumed is not None:
-        return resumed
-    if db is not None and resolved is None:
-        return _reply(_SAVED_NOT_FOUND.format(student_id=student_id))
-    return _saved_reply(student, student_id)
+    blocked = _claim_reply(db, student, student_id)
+    if blocked is not None:
+        return blocked
+    return _finish_verified(db, student, student_id)
 
 
 def step(student, message_text: str, db=None) -> tuple[str, str, str] | None:
@@ -331,6 +399,10 @@ def step(student, message_text: str, db=None) -> tuple[str, str, str] | None:
     """
     state = (getattr(student, "onboarding_state", None) or NEW).strip().lower()
     body = (message_text or "").strip()
+    if _is_bare_code(body):
+        # A 6-digit reply is a verification code, never a student ID. When no
+        # code is active let the normal reply path handle the message.
+        return _handle_code(db, student, body)
     if state == SKIPPED:
         return None
     if state == COMPLETE:
@@ -349,9 +421,7 @@ def step(student, message_text: str, db=None) -> tuple[str, str, str] | None:
             )
         student.full_name = name
         student.onboarding_state = COMPLETE
-        return _reply(
-            _DONE.format(name=name, student_id=getattr(student, "id_number", None) or "")
-        )
+        return _reply(_SAVED_NAME.format(suffix=_name_suffix(name)))
 
     if state == ID_ONLY:
         _, student_id = parse_identity(body)
@@ -361,15 +431,10 @@ def step(student, message_text: str, db=None) -> tuple[str, str, str] | None:
             if _looks_like_question(body):
                 return None
             return _reply(NEED_ID)
-        student.id_number = student_id
-        student.onboarding_state = COMPLETE
-        resolved = _resolve(db, student)
-        resumed = _resume_pending(db, student)
-        if resumed is not None:
-            return resumed
-        if db is not None and resolved is None:
-            return _reply(_SAVED_NOT_FOUND.format(student_id=student_id))
-        return _saved_reply(student, student_id)
+        blocked = _claim_reply(db, student, student_id)
+        if blocked is not None:
+            return blocked
+        return _finish_verified(db, student, student_id)
 
     name, student_id = parse_identity(body)
 
@@ -377,17 +442,12 @@ def step(student, message_text: str, db=None) -> tuple[str, str, str] | None:
         volunteered = _bare_id(body) or _strong_identity_signal(body, name)
         if state == NEW and not volunteered:
             return None
-        student.id_number = student_id
         if name:
             student.full_name = name
-        student.onboarding_state = COMPLETE
-        resolved = _resolve(db, student)
-        resumed = _resume_pending(db, student)
-        if resumed is not None:
-            return resumed
-        if db is not None and resolved is None:
-            return _reply(_SAVED_NOT_FOUND.format(student_id=student_id))
-        return _saved_reply(student, student_id)
+        blocked = _claim_reply(db, student, student_id)
+        if blocked is not None:
+            return blocked
+        return _finish_verified(db, student, student_id)
 
     # A new student may volunteer their name without an ID; save it so later
     # personal questions can use it. Only clear introductions count, so a

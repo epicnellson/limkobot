@@ -130,6 +130,7 @@ class _FakeSession:
 
 def _new_student(phone):
     student = Student(phone_number=phone, full_name=f"WhatsApp {phone}")
+    student.registered_phone = phone
     student.student_id = 1
     return student
 
@@ -215,7 +216,7 @@ def test_name_question_after_id_returns_the_roster_name(flow):
 
     reply, _ = _send(PHONE, "What is my name?")
 
-    assert reply.startswith("Your name is Moses Bangura.")
+    assert reply.startswith("Your name is Moses.")
 
 
 def test_class_question_is_not_saved_as_a_name(flow):

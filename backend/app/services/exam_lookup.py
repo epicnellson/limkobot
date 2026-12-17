@@ -555,7 +555,19 @@ def answer_hint(db, student, message_text: str):
 
     id_match = _ID_RE.match(text)
     if id_match is not None:
-        student.id_number = id_match.group(1)
+        claimed = id_match.group(1)
+        from app.services import verification
+
+        current = (getattr(student, "id_number", None) or "").strip()
+        if current == claimed and getattr(student, "otp_verified", False) is True:
+            return answer(db, student)
+        status, prompt = verification.start_verification(
+            db, student, verification.wa_id_for(student), claimed
+        )
+        if status != "verified":
+            student.pending_intent = "exam_schedule"
+            return prompt or verification.HANDOFF, "exam_schedule", "exam"
+        student.pending_intent = None
         return answer(db, student)
 
     if "?" in text or _HINT_QUESTION_RE.match(text):

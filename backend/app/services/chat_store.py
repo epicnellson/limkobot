@@ -223,8 +223,22 @@ def _personal_reply(
     full_name = (getattr(student, "full_name", None) or "").strip()
     if any(phrase in low for phrase in _NAME_QUESTIONS):
         if full_name and not full_name.lower().startswith("whatsapp "):
+            student_id = (getattr(student, "id_number", None) or "").strip()
+            if student_id and getattr(student, "otp_verified", False) is not True:
+                from app.services import verification
+
+                status, prompt = verification.start_verification(
+                    db, student, verification.wa_id_for(student), student_id
+                )
+                if status != "verified":
+                    return (
+                        prompt or verification.HANDOFF,
+                        "personal",
+                        "personal",
+                    )
             return (
-                f"Your name is {full_name}.\n\n" + reply_engine.MENU_HINT,
+                f"Your name is {full_name.split()[0]}.\n\n"
+                + reply_engine.MENU_HINT,
                 "personal",
                 "personal",
             )
@@ -266,7 +280,10 @@ def _personal_reply(
         # ID is known but was not found in a class list, and remember the
         # question so the next useful answer completes it.
         student.pending_intent = "timetable_lookup"
-        if (getattr(student, "id_number", None) or "").strip():
+        if (
+            (getattr(student, "id_number", None) or "").strip()
+            and getattr(student, "otp_verified", False) is True
+        ):
             return timetable_lookup.ASK_PROGRAMME, "timetable", "timetable"
         student.onboarding_state = onboarding.ID_ONLY
         return onboarding.NEED_ID, "timetable", "timetable"
@@ -289,7 +306,12 @@ def _structured_reply(db: Session, student, message_text: str, last_intent: str 
 
     # A verified student ID lets us resolve their programme from the class
     # list first, so a bare "how much are my fees?" returns only their tier.
-    if wants_fee and student.id_number and not student.programme:
+    if (
+        wants_fee
+        and student.id_number
+        and not student.programme
+        and getattr(student, "otp_verified", False) is True
+    ):
         class_lookup.answer(db, student)
 
     reply = structured_info.answer(db, message_text, programme=student.programme)

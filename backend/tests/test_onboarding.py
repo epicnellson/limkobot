@@ -1,6 +1,15 @@
 from types import SimpleNamespace
 
-from app.services import onboarding
+import pytest
+
+from app.services import memory_store, onboarding
+
+
+@pytest.fixture(autouse=True)
+def _reset_memory_store():
+    memory_store.reset()
+    yield
+    memory_store.reset()
 
 
 def _student(**overrides):
@@ -9,6 +18,10 @@ def _student(**overrides):
         "full_name": "WhatsApp 23225000000",
         "id_number": None,
         "programme": None,
+        "phone_number": "23225000000",
+        "registered_phone": "23225000000",
+        "wa_id": None,
+        "otp_verified": False,
     }
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -134,6 +147,41 @@ def test_awaiting_name_does_not_save_a_question_as_a_name():
     assert student.full_name == "WhatsApp 23225000000"
     assert student.onboarding_state == onboarding.AWAITING_NAME
     assert "full name" in reply
+
+
+def test_id_from_another_number_needs_a_code(monkeypatch):
+    from app.services import verification
+
+    sent = {}
+
+    def fake_send(registered, code):
+        sent["phone"] = registered
+        sent["code"] = code
+        return True
+
+    monkeypatch.setattr(verification, "_deliver_code", fake_send)
+    student = _student(
+        registered_phone="23225000001", onboarding_state=onboarding.ID_ONLY
+    )
+
+    reply, _, _ = onboarding.step(student, "905004466")
+
+    assert student.id_number is None
+    assert student.otp_verified is False
+    assert "6-digit verification code" in reply
+    assert "23225000001" not in reply
+    assert sent["phone"] == "23225000001"
+
+    reply, _, _ = onboarding.step(student, "000000")
+
+    assert student.otp_verified is False
+    assert "not correct" in reply
+
+    reply, _, _ = onboarding.step(student, sent["code"])
+
+    assert student.id_number == "905004466"
+    assert student.otp_verified is True
+    assert "verified your student ID 905004466" in reply
 
 
 def test_parse_identity_strips_trailing_punctuation():

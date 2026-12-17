@@ -67,7 +67,12 @@ class _Db:
 
 
 def _student(**overrides):
-    values = {"id_number": None, "programme": None, "onboarding_state": "complete"}
+    values = {
+        "id_number": None,
+        "programme": None,
+        "onboarding_state": "complete",
+        "otp_verified": True,
+    }
     values.update(overrides)
     return SimpleNamespace(**values)
 
