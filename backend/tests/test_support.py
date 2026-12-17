@@ -335,3 +335,169 @@ def test_notification_status_ready_with_admin_fallback(monkeypatch):
     assert status["email_configured"] is True
     assert status["recipients"] == 1
     assert status["uses_admin_email"] is True
+
+
+def test_notify_new_ticket_alerts_admin_on_whatsapp(monkeypatch):
+    messages = []
+    monkeypatch.setattr(support_service.settings, "SUPPORT_NOTIFY_EMAILS", "a@x")
+    monkeypatch.setattr(support_service.settings, "ADMIN_PHONE", "+23277000001")
+    monkeypatch.setattr(support_service.whatsapp_service, "is_configured", lambda: True)
+    monkeypatch.setattr(
+        support_service.whatsapp_service,
+        "send_message",
+        lambda to, text: messages.append((to, text)) or {},
+    )
+    monkeypatch.setattr(support_service.email_service, "send_email", lambda *a, **k: None)
+
+    support_service._notify_new_ticket(
+        _user(phone="+23276000000", name="Aminata Kamara"), "How do I pay fees?"
+    )
+
+    assert len(messages) == 1
+    to, text = messages[0]
+    assert to == "+23277000001"
+    assert "Aminata Kamara" in text
+    assert "+23276000000" in text
+    assert "How do I pay fees?" in text
+
+
+def test_notify_new_ticket_whatsapp_works_without_email_recipients(monkeypatch):
+    messages = []
+    monkeypatch.setattr(support_service.settings, "SUPPORT_NOTIFY_EMAILS", "")
+    monkeypatch.setattr(support_service.settings, "ADMIN_EMAIL", "")
+    monkeypatch.setattr(support_service.settings, "ADMIN_PHONE", "+23277000001")
+    monkeypatch.setattr(support_service.whatsapp_service, "is_configured", lambda: True)
+    monkeypatch.setattr(
+        support_service.whatsapp_service,
+        "send_message",
+        lambda to, text: messages.append((to, text)) or {},
+    )
+
+    def fail_email(*args, **kwargs):
+        raise AssertionError("email should not be sent")
+
+    monkeypatch.setattr(support_service.email_service, "send_email", fail_email)
+
+    support_service._notify_new_ticket(_user(), "I need help")
+
+    assert [to for to, _ in messages] == ["+23277000001"]
+
+
+def test_notify_new_ticket_whatsapp_falls_back_to_template(monkeypatch):
+    templates = []
+    monkeypatch.setattr(support_service.settings, "SUPPORT_NOTIFY_EMAILS", "")
+    monkeypatch.setattr(support_service.settings, "ADMIN_EMAIL", "")
+    monkeypatch.setattr(support_service.settings, "ADMIN_PHONE", "+23277000001")
+    monkeypatch.setattr(
+        support_service.settings, "SUPPORT_NOTIFY_TEMPLATE_NAME", "new_support_ticket"
+    )
+    monkeypatch.setattr(support_service.settings, "SUPPORT_NOTIFY_TEMPLATE_LANG", "en_US")
+    monkeypatch.setattr(support_service.whatsapp_service, "is_configured", lambda: True)
+
+    def fail_message(to, text):
+        raise RuntimeError("outside 24h window")
+
+    monkeypatch.setattr(support_service.whatsapp_service, "send_message", fail_message)
+    monkeypatch.setattr(
+        support_service.whatsapp_service,
+        "send_template",
+        lambda to, name, lang, params: templates.append((to, name, lang, params)) or {},
+    )
+
+    support_service._notify_new_ticket(_user(), "I need help")
+
+    assert templates == [
+        (
+            "+23277000001",
+            "new_support_ticket",
+            "en_US",
+            ["Student One", "+23277000000", "I need help"],
+        )
+    ]
+
+
+def test_notify_new_ticket_whatsapp_failure_is_best_effort(monkeypatch):
+    monkeypatch.setattr(support_service.settings, "SUPPORT_NOTIFY_EMAILS", "")
+    monkeypatch.setattr(support_service.settings, "ADMIN_EMAIL", "")
+    monkeypatch.setattr(support_service.settings, "ADMIN_PHONE", "+23277000001")
+    monkeypatch.setattr(support_service.settings, "SUPPORT_NOTIFY_TEMPLATE_NAME", "")
+    monkeypatch.setattr(support_service.whatsapp_service, "is_configured", lambda: True)
+
+    def fail_message(to, text):
+        raise RuntimeError("Meta rejected the message")
+
+    def fail_template(*args, **kwargs):
+        raise AssertionError("template should not be sent without a configured name")
+
+    monkeypatch.setattr(support_service.whatsapp_service, "send_message", fail_message)
+    monkeypatch.setattr(support_service.whatsapp_service, "send_template", fail_template)
+
+    support_service._notify_new_ticket(_user(), "I need help")
+
+
+def test_notification_status_reports_whatsapp_configuration(monkeypatch):
+    monkeypatch.setattr(support_service.settings, "ADMIN_PHONE", "+23277000001")
+    monkeypatch.setattr(
+        support_service.settings, "SUPPORT_NOTIFY_TEMPLATE_NAME", "new_support_ticket"
+    )
+    monkeypatch.setattr(support_service.whatsapp_service, "is_configured", lambda: True)
+
+    status = support_service.notification_status()
+
+    assert status["whatsapp_configured"] is True
+    assert status["whatsapp_template_configured"] is True
+
+
+def test_notification_status_whatsapp_missing_credentials(monkeypatch):
+    monkeypatch.setattr(support_service.settings, "ADMIN_PHONE", "+23277000001")
+    monkeypatch.setattr(support_service.settings, "SUPPORT_NOTIFY_TEMPLATE_NAME", "")
+    monkeypatch.setattr(support_service.whatsapp_service, "is_configured", lambda: False)
+
+    status = support_service.notification_status()
+
+    assert status["whatsapp_configured"] is False
+    assert status["whatsapp_template_configured"] is False
+
+
+def test_send_template_posts_template_payload(monkeypatch):
+    captured = {}
+
+    class _Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"messages": [{"id": "wamid.1"}]}
+
+    class _Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            captured["url"] = url
+            captured["payload"] = json
+            return _Response()
+
+    monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "12345")
+    monkeypatch.setenv("WHATSAPP_ACCESS_TOKEN", "token-abc")
+    monkeypatch.setattr(whatsapp_service.httpx, "Client", _Client)
+
+    result = whatsapp_service.send_template(
+        "+23277000001", "new_support_ticket", "en_US", ["A", "B", "C"]
+    )
+
+    assert result == {"messages": [{"id": "wamid.1"}]}
+    assert captured["url"].endswith("/12345/messages")
+    payload = captured["payload"]
+    assert payload["type"] == "template"
+    assert payload["to"] == "+23277000001"
+    assert payload["template"]["name"] == "new_support_ticket"
+    assert payload["template"]["language"] == {"code": "en_US"}
+    params = payload["template"]["components"][0]["parameters"]
+    assert [param["text"] for param in params] == ["A", "B", "C"]

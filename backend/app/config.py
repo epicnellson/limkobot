@@ -20,7 +20,7 @@ def _database_url() -> str:
 
 class Settings:
     APP_NAME = "LimkoBot API"
-    APP_VERSION = "0.2.4"
+    APP_VERSION = "0.2.5"
     DEBUG = os.getenv("DEBUG", "false").lower() == "true"
     # "production" enables stricter startup checks (real JWT secret, Meta app
     # secret). Defaults to development so local runs and tests are unchanged.
@@ -127,6 +127,10 @@ class Settings:
     # Comma-separated staff addresses notified of a new WhatsApp support request.
     # Falls back to ADMIN_EMAIL when unset.
     SUPPORT_NOTIFY_EMAILS = os.getenv("SUPPORT_NOTIFY_EMAILS", "")
+    # Optional approved WhatsApp template used to alert ADMIN_PHONE when the
+    # free-form text cannot be delivered (for example outside the 24h window).
+    SUPPORT_NOTIFY_TEMPLATE_NAME = os.getenv("SUPPORT_NOTIFY_TEMPLATE_NAME", "")
+    SUPPORT_NOTIFY_TEMPLATE_LANG = os.getenv("SUPPORT_NOTIFY_TEMPLATE_LANG", "en_US")
 
     FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
     BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")

@@ -44,3 +44,5 @@ class SupportNotificationsOut(BaseModel):
     email_configured: bool
     recipients: int
     uses_admin_email: bool
+    whatsapp_configured: bool = False
+    whatsapp_template_configured: bool = False

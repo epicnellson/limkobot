@@ -152,6 +152,59 @@ def send_message(to_number: str, text: str) -> dict | None:
     return response.json()
 
 
+def is_configured() -> bool:
+    """Whether the Meta WhatsApp Cloud API credentials are available."""
+    phone_number_id, access_token = _credentials()
+    return bool(phone_number_id and access_token)
+
+
+def send_template(
+    to_number: str,
+    template_name: str,
+    language_code: str = "en_US",
+    body_params: list[str] | None = None,
+) -> dict | None:
+    """Send an approved WhatsApp template message via Meta's Graph API."""
+    phone_number_id, access_token = _credentials()
+    if not phone_number_id or not access_token or not template_name:
+        logger.info(
+            "WhatsApp credentials or template missing; skipping template send to %s",
+            mask_phone(to_number),
+        )
+        return None
+
+    template = {
+        "name": template_name,
+        "language": {"code": language_code or "en_US"},
+    }
+    if body_params:
+        template["components"] = [
+            {
+                "type": "body",
+                "parameters": [
+                    {"type": "text", "text": _as_text(str(param))} for param in body_params
+                ],
+            }
+        ]
+
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json",
+    }
+    body = {
+        "messaging_product": "whatsapp",
+        "to": to_number,
+        "type": "template",
+        "template": template,
+    }
+
+    with httpx.Client(timeout=10) as client:
+        response = client.post(_messages_url(phone_number_id), headers=headers, json=body)
+
+    response.raise_for_status()
+    return response.json()
+
+
 def send_audio(to_number: str, media_id: str) -> dict | None:
     """Send a WhatsApp voice message using an uploaded media id."""
     phone_number_id, access_token = _credentials()

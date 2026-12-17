@@ -189,15 +189,18 @@ export default function SupportInbox() {
                 }
             />
 
-            {notifications && !notifications.email_configured ? (
+            {notifications &&
+            !notifications.email_configured &&
+            !notifications.whatsapp_configured ? (
                 <Alert className="mb-4">
                     <TriangleAlert aria-hidden="true" />
                     <AlertDescription>
-                        Email alerts are not set up yet. Add{" "}
+                        Support alerts are not set up yet. Add{" "}
                         <code className="font-mono text-xs">EMAIL_USER</code>,{" "}
                         <code className="font-mono text-xs">EMAIL_PASSWORD</code> and{" "}
-                        <code className="font-mono text-xs">SUPPORT_NOTIFY_EMAILS</code>{" "}
-                        on Render so staff are emailed when a student asks for support.
+                        <code className="font-mono text-xs">SUPPORT_NOTIFY_EMAILS</code>, or set{" "}
+                        <code className="font-mono text-xs">ADMIN_PHONE</code>, on Render so staff
+                        are alerted when a student asks for support.
                     </AlertDescription>
                 </Alert>
             ) : null}

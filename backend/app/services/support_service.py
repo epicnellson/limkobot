@@ -20,7 +20,7 @@ from app.config import settings
 from app.database import SessionLocal
 from app.services.privacy import mask_phone
 from app.models import Conversation, SupportTicket, User
-from app.services import chat_store, email_service
+from app.services import chat_store, email_service, whatsapp_service
 
 logger = logging.getLogger(__name__)
 
@@ -143,30 +143,78 @@ def _notify_recipients() -> list[str]:
     return [address.strip() for address in addresses if address.strip()]
 
 
-def _notify_new_ticket(user: User, message_text: str) -> None:
-    recipients = _notify_recipients()
-    if not recipients:
-        logger.info("No support notification address configured; skipping email")
+def _notification_summary(user: User, message_text: str) -> tuple[str, str]:
+    name = user.full_name or "A student"
+    text = (message_text or "").strip()
+    if len(text) > 500:
+        text = text[:497] + "..."
+    return name, text
+
+
+def _notify_whatsapp_admin(name: str, phone: str, message_text: str) -> None:
+    """Alert the admin's WhatsApp number about a new support request."""
+    admin_phone = (settings.ADMIN_PHONE or "").strip()
+    if not admin_phone:
+        logger.info("No ADMIN_PHONE configured; skipping WhatsApp support alert")
+        return
+    if not whatsapp_service.is_configured():
+        logger.info("WhatsApp credentials missing; skipping WhatsApp support alert")
         return
 
-    name = user.full_name or "A student"
-    subject = f"New WhatsApp support request from {name}"
-    body = (
-        "A student asked for human support on WhatsApp.\n\n"
+    text = (
+        "New support request from a student on WhatsApp.\n\n"
         f"Name: {name}\n"
-        f"Phone: {user.phone}\n"
+        f"Phone: {phone}\n"
         f"Message: {message_text}\n\n"
         "Open the Support Inbox in the dashboard to claim it."
     )
-    for recipient in recipients:
-        try:
-            email_service.send_email(recipient, subject, body)
-        except Exception:  # noqa: BLE001 - notification is best-effort
-            logger.exception("Support notification email to %s failed", mask_phone(recipient))
+    try:
+        whatsapp_service.send_message(admin_phone, text)
+        return
+    except Exception:  # noqa: BLE001 - try the approved template next
+        logger.exception(
+            "Support notification WhatsApp to admin %s failed", mask_phone(admin_phone)
+        )
+
+    template = (settings.SUPPORT_NOTIFY_TEMPLATE_NAME or "").strip()
+    if not template:
+        return
+    language = (settings.SUPPORT_NOTIFY_TEMPLATE_LANG or "en_US").strip()
+    try:
+        whatsapp_service.send_template(admin_phone, template, language, [name, phone, message_text])
+    except Exception:  # noqa: BLE001 - notification is best-effort
+        logger.exception(
+            "Support notification WhatsApp template to admin %s failed",
+            mask_phone(admin_phone),
+        )
+
+
+def _notify_new_ticket(user: User, message_text: str) -> None:
+    name, text = _notification_summary(user, message_text)
+
+    recipients = _notify_recipients()
+    if not recipients:
+        logger.info("No support notification address configured; skipping email")
+    else:
+        subject = f"New WhatsApp support request from {name}"
+        body = (
+            "A student asked for human support on WhatsApp.\n\n"
+            f"Name: {name}\n"
+            f"Phone: {user.phone}\n"
+            f"Message: {text}\n\n"
+            "Open the Support Inbox in the dashboard to claim it."
+        )
+        for recipient in recipients:
+            try:
+                email_service.send_email(recipient, subject, body)
+            except Exception:  # noqa: BLE001 - notification is best-effort
+                logger.exception("Support notification email to %s failed", mask_phone(recipient))
+
+    _notify_whatsapp_admin(name, user.phone, text)
 
 
 def notification_status() -> dict:
-    """Whether the dashboard should warn that email alerts are not wired up."""
+    """Whether the dashboard should warn that alerts are not wired up."""
     recipients = _notify_recipients()
     return {
         "email_configured": bool(recipients)
@@ -174,4 +222,9 @@ def notification_status() -> dict:
         "recipients": len(recipients),
         "uses_admin_email": not settings.SUPPORT_NOTIFY_EMAILS
         and bool(settings.ADMIN_EMAIL),
+        "whatsapp_configured": bool((settings.ADMIN_PHONE or "").strip())
+        and whatsapp_service.is_configured(),
+        "whatsapp_template_configured": bool(
+            (settings.SUPPORT_NOTIFY_TEMPLATE_NAME or "").strip()
+        ),
     }
