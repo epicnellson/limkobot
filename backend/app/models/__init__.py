@@ -11,6 +11,7 @@ from app.models.message import Message
 from app.models.outbound_reply import OutboundReply
 from app.models.programme_alias import ProgrammeAlias
 from app.models.rate_limit_hit import RateLimitHit
+from app.models.registered_phone_import import RegisteredPhoneImport
 from app.models.seen_message import SeenMessage
 from app.models.sentiment_flag import SentimentFlag
 from app.models.student import Student
@@ -35,6 +36,7 @@ __all__ = [
     "OutboundReply",
     "ProgrammeAlias",
     "RateLimitHit",
+    "RegisteredPhoneImport",
     "SeenMessage",
     "SentimentFlag",
     "Student",

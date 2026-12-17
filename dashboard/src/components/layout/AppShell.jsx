@@ -8,6 +8,7 @@ import {
     LayoutDashboard,
     LogOut,
     Menu,
+    Phone,
     UsersRound,
     X,
 } from "lucide-react"
@@ -22,6 +23,7 @@ const navigation = [
     { to: "/support", label: "Support Inbox", icon: Headphones },
     { to: "/flagged", label: "Flagged Conversations", icon: Flag },
     { to: "/students", label: "Student Lookup", icon: UsersRound },
+    { to: "/registered-phones", label: "Registered Phones", icon: Phone },
 ]
 
 function initialsFor(name) {

@@ -38,7 +38,9 @@ export class ApiError extends Error {
 
 function errorMessage(status, data) {
   if (status === 503) return "Backend database not configured yet.";
-  if (status === 413) return "File is too large (10 MB limit).";
+  if (status === 413) {
+    return (data && typeof data.detail === "string" && data.detail) || "File is too large.";
+  }
   if (data && data.detail) {
     return typeof data.detail === "string"
       ? data.detail

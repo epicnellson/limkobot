@@ -22,7 +22,13 @@ from app.models import (
 )
 from app.schemas.auth import UserOut
 from app.schemas.sentiment import SentimentFlagOut
-from app.services import class_lists, ingest_service, llm_service, voice_service
+from app.services import (
+    class_lists,
+    identity_import,
+    ingest_service,
+    llm_service,
+    voice_service,
+)
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 logger = logging.getLogger(__name__)
@@ -330,6 +336,51 @@ def voice_diagnostics(_admin: User = Depends(require_admin)) -> dict:
 def warm_krio_voice(_admin: User = Depends(require_admin)) -> dict:
     """Load the local Krio model and run one silent decode, reporting timing."""
     return voice_service.warm_krio()
+
+
+@router.post("/registered-phones/import", response_model=dict)
+async def import_registered_phones(
+    file: UploadFile = File(...),
+    dry_run: bool = Form(default=True),
+    id_column: str | None = Form(default=None),
+    phone_column: str | None = Form(default=None),
+    name_column: str | None = Form(default=None),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    content = await file.read(identity_import.MAX_IMPORT_BYTES + 1)
+    if len(content) > identity_import.MAX_IMPORT_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Roster file is larger than 2 MB.",
+        )
+    mapping = {
+        "id": (id_column or "").strip() or None,
+        "phone": (phone_column or "").strip() or None,
+        "name": (name_column or "").strip() or None,
+    }
+    try:
+        return await run_in_threadpool(
+            identity_import.run_import,
+            db,
+            content,
+            dry_run=dry_run,
+            filename=file.filename or "",
+            imported_by=getattr(_admin, "id", None),
+            mapping=mapping,
+        )
+    except identity_import.ImportFormatError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+
+
+@router.get("/registered-phones/imports", response_model=list[dict])
+def list_registered_phone_imports(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    return identity_import.recent_imports(db)
 
 
 @router.get("/analytics/feedback", response_model=dict)

@@ -244,10 +244,46 @@ def _within(row, now: datetime, seconds: int) -> bool:
     return (now - created).total_seconds() < seconds
 
 
+def _roster_row(db, id_number: str, exclude=None):
+    """The imported registrar row carrying ``registered_phone`` for an ID."""
+    if not _use_db(db):
+        return None
+    try:
+        rows = db.query(Student).filter(Student.id_number == id_number).all()
+    except Exception:  # noqa: BLE001 - never block the reply on a lookup
+        return None
+    for row in rows:
+        if row is exclude:
+            continue
+        if str(getattr(row, "registered_phone", "") or "").strip():
+            return row
+    return None
+
+
+def _adopt_roster(db, student, id_number: str) -> None:
+    roster = _roster_row(db, id_number, exclude=student)
+    if roster is None:
+        return
+    if not str(_get(student, "registered_phone") or "").strip():
+        registered = str(getattr(roster, "registered_phone", "") or "").strip()
+        if registered:
+            _set(student, "registered_phone", registered)
+    roster_name = str(getattr(roster, "full_name", "") or "").strip()
+    current_name = str(_get(student, "full_name") or "").strip()
+    if roster_name and (not current_name or current_name.startswith("WhatsApp ")):
+        _set(student, "full_name", roster_name)
+    for field in ("programme", "semester"):
+        if not str(_get(student, field) or "").strip():
+            value = str(getattr(roster, field, "") or "").strip()
+            if value:
+                _set(student, field, value)
+
+
 def _bind(db, student, wa_id: str, id_number: str) -> None:
     _set(student, "id_number", id_number)
     _set(student, "wa_id", wa_id)
     _set(student, "otp_verified", True)
+    _adopt_roster(db, student, id_number)
     phone = str(_get(student, "phone_number") or "").strip()
     if not phone or not _use_db(db):
         return
@@ -312,6 +348,10 @@ def start_verification(db, student, wa_id: str, id_number: str) -> tuple[str, st
         return "handoff", HANDOFF
 
     registered = str(_get(student, "registered_phone") or "").strip()
+    if not registered:
+        roster = _roster_row(db, claimed, exclude=student)
+        if roster is not None:
+            registered = str(getattr(roster, "registered_phone", "") or "").strip()
     if not registered:
         _handoff(db, wa, claimed)
         return "handoff", HANDOFF

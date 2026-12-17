@@ -191,3 +191,100 @@ def test_verified_number_cannot_be_relinked_silently():
 def test_wa_id_for_prefers_the_bound_whatsapp_number():
     assert verification.wa_id_for(_student(wa_id="23225000009")) == "23225000009"
     assert verification.wa_id_for(_student(wa_id=None)) == "23225000000"
+
+
+class _RosterQuery:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def filter(self, *criteria):
+        return self
+
+    def all(self):
+        return list(self._rows)
+
+    def one_or_none(self):
+        return None
+
+
+class _RosterDb:
+    def __init__(self, students):
+        self._students = students
+        self.added = []
+
+    def query(self, model):
+        if model is verification.Student:
+            return _RosterQuery(self._students)
+        if model is verification.WhatsAppVerification:
+            return _RosterQuery(
+                [
+                    row
+                    for row in self.added
+                    if isinstance(row, verification.WhatsAppVerification)
+                ]
+            )
+        return _RosterQuery([])
+
+    def add(self, obj):
+        self.added.append(obj)
+
+
+def test_roster_registered_phone_is_used_when_sender_row_has_none():
+    sender = _student(registered_phone=None)
+    roster = _student(
+        id_number="905004466",
+        full_name="Aminata Kamara",
+        phone_number="23225000000",
+        registered_phone="23225000000",
+        programme="BSc Software Engineering",
+        semester="4",
+    )
+    db = _RosterDb([sender, roster])
+
+    status, reply = verification.start_verification(
+        db, sender, "23225000000", "905004466"
+    )
+
+    assert status == "verified"
+    assert reply is None
+    assert sender.id_number == "905004466"
+    assert sender.registered_phone == "23225000000"
+    assert sender.wa_id == "23225000000"
+    assert sender.otp_verified is True
+    assert sender.full_name == "Aminata Kamara"
+    assert sender.programme == "BSc Software Engineering"
+    assert sender.semester == "4"
+
+
+def test_roster_code_is_sent_and_roster_profile_adopted_after_verification(monkeypatch):
+    sent = _capture_code(monkeypatch)
+    sender = _student(
+        registered_phone=None,
+        phone_number="23225000001",
+        full_name="WhatsApp 23225000001",
+    )
+    roster = _student(
+        id_number="905004467",
+        full_name="Moses Bangura",
+        phone_number="23225000001",
+        registered_phone="23225000002",
+    )
+    db = _RosterDb([sender, roster])
+
+    status, reply = verification.start_verification(
+        db, sender, "23225000001", "905004467"
+    )
+
+    assert status == "code_sent"
+    assert sent["phone"] == "23225000002"
+    assert "23225000002" not in reply
+    assert sender.otp_verified is False
+    assert sender.full_name == "WhatsApp 23225000001"
+
+    verified, _ = verification.verify_code(
+        db, sender, "23225000001", sent["code"]
+    )
+
+    assert verified == "verified"
+    assert sender.registered_phone == "23225000002"
+    assert sender.full_name == "Moses Bangura"

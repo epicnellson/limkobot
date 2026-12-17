@@ -5,6 +5,7 @@ import FlaggedConversations from "@/pages/FlaggedConversations"
 import KnowledgeBase from "@/pages/KnowledgeBase"
 import KnowledgeDocument from "@/pages/KnowledgeDocument"
 import Login from "@/pages/Login"
+import RegisteredPhoneImport from "@/pages/RegisteredPhoneImport"
 import StudentLookup from "@/pages/StudentLookup"
 import SupportInbox from "@/pages/SupportInbox"
 import Dashboard from "@/pages/Dashboard"
@@ -65,6 +66,14 @@ export default function App() {
                     element={
                         <Protected>
                             <StudentLookup />
+                        </Protected>
+                    }
+                />
+                <Route
+                    path="/registered-phones"
+                    element={
+                        <Protected>
+                            <RegisteredPhoneImport />
                         </Protected>
                     }
                 />
