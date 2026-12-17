@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.database import get_db
 from app.dependencies import require_admin
@@ -21,23 +22,39 @@ from app.models import (
 )
 from app.schemas.auth import UserOut
 from app.schemas.sentiment import SentimentFlagOut
-from app.services import class_lists, ingest_service, voice_service
+from app.services import class_lists, ingest_service, llm_service, voice_service
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 logger = logging.getLogger(__name__)
 
 ALLOWED_ROLES = ("student", "admin")
-ALLOWED_EXTENSIONS = {".pdf", ".txt", ".md", ".markdown", ".html", ".htm"}
+ALLOWED_EXTENSIONS = {
+    ".pdf",
+    ".txt",
+    ".md",
+    ".markdown",
+    ".html",
+    ".htm",
+    ".jpg",
+    ".jpeg",
+    ".png",
+}
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
+IMAGE_MIME_TYPES = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+}
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 
-def _extract_text(filename: str, content: bytes) -> tuple[str, str]:
+async def _extract_text(filename: str, content: bytes) -> tuple[str, str]:
     """Return (source_type, text) for a supported knowledge-base file."""
     suffix = Path(filename or "").suffix.lower()
     if suffix not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Unsupported file type. Use PDF, TXT, MD or HTML.",
+            detail="Unsupported file type. Use PDF, TXT, MD, HTML, JPG or PNG.",
         )
 
     source_type = suffix.lstrip(".")
@@ -45,6 +62,26 @@ def _extract_text(filename: str, content: bytes) -> tuple[str, str]:
         source_type = "html"
     elif source_type == "markdown":
         source_type = "md"
+
+    if suffix in IMAGE_EXTENSIONS:
+        source_type = "image"
+        if len(content) > llm_service.MAX_IMAGE_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Image exceeds the 8 MB limit. Upload a smaller image.",
+            )
+        text = await run_in_threadpool(
+            llm_service.extract_image_text,
+            content,
+            IMAGE_MIME_TYPES[suffix],
+        )
+        if not text:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="No readable text found in this image. "
+                "Upload a clearer photo or a PDF.",
+            )
+        return source_type, text.strip()
 
     if source_type == "pdf":
         try:
@@ -194,7 +231,7 @@ async def upload_knowledge_base(
             detail="Category must be 50 characters or fewer",
         )
 
-    source_type, text = _extract_text(file.filename or "", content)
+    source_type, text = await _extract_text(file.filename or "", content)
 
     text, detected, applied = class_lists.enrich(
         text, hint=f"{clean_title} {file.filename or ''}"

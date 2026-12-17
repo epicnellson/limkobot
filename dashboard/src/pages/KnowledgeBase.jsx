@@ -30,6 +30,7 @@ const sourceLabels = {
     markdown: "Markdown",
     html: "HTML",
     htm: "HTML",
+    image: "Image",
 }
 
 function sourceLabel(value) {

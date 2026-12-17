@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.database import get_db
 from app.dependencies import require_admin
+from app.routers import admin as admin_router
 from app.services import memory_store
 from main import app
 
@@ -284,6 +285,46 @@ def test_admin_knowledge_base_rejects_empty_text():
         "/admin/knowledge-base",
         data={"title": "Blank"},
         files={"file": ("blank.txt", b"   ", "text/plain")},
+    )
+    assert response.status_code == 422
+
+
+def test_admin_knowledge_base_upload_image(monkeypatch):
+    db = _use_upload_db()
+    calls = []
+
+    def fake_extract(image_bytes, mime_type, timeout=None):
+        calls.append((image_bytes, mime_type))
+        return "Open Day 12 March 2026 at Main Campus"
+
+    monkeypatch.setattr(
+        admin_router.llm_service, "extract_image_text", fake_extract
+    )
+    response = client.post(
+        "/admin/knowledge-base",
+        data={"title": "Open Day Poster", "category": "Events"},
+        files={"file": ("poster.png", b"\x89PNG fake", "image/png")},
+    )
+
+    assert response.status_code == 201
+    assert response.json()["title"] == "Open Day Poster"
+    assert calls == [(b"\x89PNG fake", "image/png")]
+    saved = db.added[0]
+    assert saved.source_type == "image"
+    assert saved.content == "Open Day 12 March 2026 at Main Campus"
+
+
+def test_admin_knowledge_base_rejects_unreadable_image(monkeypatch):
+    _use_upload_db()
+    monkeypatch.setattr(
+        admin_router.llm_service,
+        "extract_image_text",
+        lambda *args, **kwargs: None,
+    )
+    response = client.post(
+        "/admin/knowledge-base",
+        data={"title": "Blank photo"},
+        files={"file": ("blank.jpg", b"\xff\xd8 fake", "image/jpeg")},
     )
     assert response.status_code == 422
 

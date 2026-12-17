@@ -23,9 +23,19 @@ import { api, getUser } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024
-const ACCEPTED_EXTENSIONS = [".pdf", ".txt", ".md", ".markdown", ".html", ".htm"]
+const ACCEPTED_EXTENSIONS = [
+    ".pdf",
+    ".txt",
+    ".md",
+    ".markdown",
+    ".html",
+    ".htm",
+    ".jpg",
+    ".jpeg",
+    ".png",
+]
 const ACCEPTED_TYPES =
-    ".pdf,.txt,.md,.markdown,.html,.htm,application/pdf,text/plain,text/markdown,text/html"
+    ".pdf,.txt,.md,.markdown,.html,.htm,.jpg,.jpeg,.png,application/pdf,text/plain,text/markdown,text/html,image/jpeg,image/png"
 const CATEGORY_SUGGESTIONS = [
     "Admissions",
     "Fees",
@@ -135,7 +145,8 @@ export default function AddKnowledge() {
                 .slice(candidate.name.lastIndexOf("."))
                 .toLowerCase()
             if (!ACCEPTED_EXTENSIONS.includes(extension)) {
-                errorMessage = "Unsupported file type. Use PDF, TXT, MD or HTML."
+                errorMessage =
+                    "Unsupported file type. Use PDF, TXT, MD, HTML, JPG or PNG."
                 continue
             }
             if (candidate.size > MAX_FILE_BYTES) {
@@ -372,7 +383,7 @@ export default function AddKnowledge() {
                             </h2>
                             <p className="mt-0.5 text-xs text-muted-foreground">
                                 {mode === "file"
-                                    ? "PDF, TXT, MD or HTML — up to 10 MB."
+                                    ? "PDF, TXT, MD, HTML, JPG or PNG — up to 10 MB."
                                     : "Add policies, notices or answers the assistant should use."}
                             </p>
                         </div>
@@ -507,7 +518,7 @@ export default function AddKnowledge() {
                                 >
                                     {files.length > 1
                                         ? `${files.length} files selected — filenames are used as titles.`
-                                        : "PDF, TXT, MD or HTML · 10 MB maximum per file."}
+                                        : "PDF, TXT, MD, HTML, JPG or PNG · 10 MB maximum per file."}
                                 </p>
                             </div>
                         ) : null}
