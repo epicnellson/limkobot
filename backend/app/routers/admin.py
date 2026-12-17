@@ -76,6 +76,11 @@ async def _extract_text(filename: str, content: bytes) -> tuple[str, str]:
             IMAGE_MIME_TYPES[suffix],
         )
         if not text:
+            logger.warning(
+                "Image transcription returned no text filename=%s bytes=%d",
+                filename,
+                len(content),
+            )
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="No readable text found in this image. "

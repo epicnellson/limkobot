@@ -212,6 +212,17 @@ def test_answer_image_falls_back_across_vision_models(monkeypatch):
     assert fake.payloads[1]["model"] == llm_service.VISION_FALLBACK_MODELS[0]
 
 
+def test_vision_models_include_qwen_fallback(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_VISION_MODEL", "old-vision-model")
+    models = llm_service._vision_models()
+    assert models == [
+        "old-vision-model",
+        *llm_service.VISION_FALLBACK_MODELS,
+    ]
+    assert "qwen/qwen3.8-27b" in models
+    assert models.index("qwen/qwen3.8-27b") == 1
+
+
 def test_extract_image_text_transcribes_with_vision_model(monkeypatch):
     monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
     ok = _FakeResponse(

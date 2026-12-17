@@ -37,6 +37,7 @@ FALLBACK_MODELS = (
 
 # Vision-capable Groq models, tried in order after GROQ_VISION_MODEL.
 VISION_FALLBACK_MODELS = (
+    "qwen/qwen3.8-27b",
     "meta-llama/llama-4-scout-17b-16e-instruct",
     "meta-llama/llama-4-maverick-17b-128e-instruct",
 )
