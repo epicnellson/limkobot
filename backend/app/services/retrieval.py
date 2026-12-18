@@ -10,8 +10,6 @@ from __future__ import annotations
 
 import logging
 import re
-import threading
-import time
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
@@ -20,6 +18,7 @@ from sqlalchemy import text
 
 from app.config import settings
 from app.services import embeddings
+from app.services.cache import InMemoryLRUCache
 
 logger = logging.getLogger(__name__)
 
@@ -125,13 +124,11 @@ class RetrievedChunk:
     chunk_index: int | None = None
 
 
-_cache: dict[tuple, tuple[float, list[RetrievedChunk]]] = {}
-_cache_lock = threading.Lock()
+_cache = InMemoryLRUCache(max_entries=int(settings.RAG_CACHE_MAX_ENTRIES))
 
 
 def clear_cache() -> None:
-    with _cache_lock:
-        _cache.clear()
+    _cache.clear()
 
 
 def normalize_query(query: str) -> str:
@@ -474,30 +471,15 @@ def _dedupe_chunks(
 def _cache_get(key: tuple, ttl: int) -> list[RetrievedChunk] | None:
     if ttl <= 0:
         return None
-    with _cache_lock:
-        entry = _cache.get(key)
-        if entry is None:
-            return None
-        stored_at, chunks = entry
-        if time.monotonic() - stored_at > ttl:
-            _cache.pop(key, None)
-            return None
-        return list(chunks)
+    chunks = _cache.get(key, ttl_seconds=ttl)
+    return list(chunks) if chunks is not None else None
 
 
 def _cache_set(key: tuple, chunks: list[RetrievedChunk]) -> None:
     ttl = int(settings.RAG_CACHE_TTL_SECONDS)
     if ttl <= 0:
         return
-
-    max_entries = max(1, int(settings.RAG_CACHE_MAX_ENTRIES))
-    now = time.monotonic()
-    with _cache_lock:
-        for stale_key in [k for k, (at, _) in _cache.items() if now - at > ttl]:
-            _cache.pop(stale_key, None)
-        while len(_cache) >= max_entries:
-            _cache.pop(next(iter(_cache)))
-        _cache[key] = (now, list(chunks))
+    _cache.set(key, list(chunks), ttl_seconds=ttl)
 
 
 def _set_statement_timeout(db, milliseconds: int) -> None:

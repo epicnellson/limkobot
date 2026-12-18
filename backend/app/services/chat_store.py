@@ -29,6 +29,7 @@ from app.services import (
     onboarding,
     reply_engine,
     reply_format,
+    state_store,
     structured_info,
     memory_store,
     timetable_lookup,
@@ -347,7 +348,9 @@ def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, 
                 with _known_lock:
                     _known_numbers.add(phone_number)
             else:
-                return reply_engine.WELCOME_TEXT, "welcome", "welcome"
+                welcome = (reply_engine.WELCOME_TEXT, "welcome", "welcome")
+                _remember_turn(None, phone_number, welcome, new_student=True)
+                return welcome
 
         db_result = _database_quick_reply(phone_number, message_text)
         if db_result is not None:
@@ -368,7 +371,34 @@ def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, 
 
     reply = reply_engine.select_reply(message_text, last_intent)
     _track_intent(phone_number, reply[1], reply[2])
+    _remember_turn(None, phone_number, reply)
     return reply
+
+
+def _remember_turn(
+    db: Session | None,
+    phone_number: str,
+    reply: tuple[str, str | None, str],
+    student=None,
+    new_student: bool = False,
+) -> None:
+    """Persist the durable conversation state for this reply (best-effort)."""
+    try:
+        target = state_store.state_for_turn(
+            reply, student=student, new_student=new_student
+        )
+        current = state_store.get(phone_number, db=db)
+        if current is not None and target == state_store.IN_FLOW:
+            if current.state in (
+                state_store.AWAITING_VERIFICATION,
+                state_store.HUMAN_HANDOFF,
+            ):
+                target = current.state
+        state_store.save(
+            phone_number, state=target, data={"last_intent": reply[1]}, db=db
+        )
+    except Exception:  # noqa: BLE001 - state must never break a reply
+        logger.exception("Could not persist conversation state for %s", phone_number)
 
 
 def _remember_unanswered(db: Session, phone_number: str, question: str) -> None:
@@ -439,17 +469,17 @@ def _database_quick_reply(
         if pending and reply_engine.is_affirmative(message_text):
             from app.services import support_service
 
+            reply = (reply_engine.SUPPORT_OFFER_CONFIRM_TEXT, "support", "support")
+            _remember_turn(db, phone_number, reply, student)
             db.commit()
             support_service.open_support_ticket(phone_number, pending)
             with _known_lock:
                 _known_numbers.add(phone_number)
-            return (
-                (reply_engine.SUPPORT_OFFER_CONFIRM_TEXT, "support", "support"),
-                last_intent,
-            )
+            return reply, last_intent
         if last_intent == reply_engine.SUPPORT_OFFER_INTENT:
             handled = _support_offer_reply(db, phone_number, message_text)
             if handled is not None:
+                _remember_turn(db, phone_number, handled, student)
                 db.commit()
                 with _known_lock:
                     _known_numbers.add(phone_number)
@@ -469,6 +499,7 @@ def _database_quick_reply(
             )
             if reply_engine.is_generic_fallback(reply[0]):
                 _remember_unanswered(db, phone_number, message_text)
+        _remember_turn(db, phone_number, reply, student)
         db.commit()
         with _known_lock:
             _known_numbers.add(phone_number)
@@ -611,6 +642,9 @@ def _answer_in_db(
         reply, intent_type, routing = reply
 
     _track_intent(phone_number, intent_type, routing)
+    _remember_turn(
+        db, phone_number, (reply, intent_type, routing), student, student_created
+    )
     return _persist_exchange(
         db,
         phone_number,

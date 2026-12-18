@@ -10,6 +10,7 @@ import logging
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from typing import Protocol
 
 from sqlalchemy import func, text
 
@@ -21,6 +22,14 @@ logger = logging.getLogger(__name__)
 
 _PRUNE_EVERY = 200
 _prune_counter = 0
+
+
+class RateLimiter(Protocol):
+    """Decides whether a key is still inside its rate-limit window."""
+
+    def allow(self, key: str) -> bool: ...
+
+    def reset(self) -> None: ...
 
 
 class SlidingWindowLimiter:
@@ -59,7 +68,59 @@ class SlidingWindowLimiter:
             self._hits.clear()
 
 
+class PostgresRateLimiter:
+    """Count hits per sender in the shared ``rate_limit_hits`` table.
+
+    Returns None when the database is unavailable or errors so the caller can
+    fail open. ``SessionLocal``/``engine`` are read from the module at call time
+    so a late database init or a test double is picked up live.
+    """
+
+    def allow(self, sender: str, limit: int, window_seconds: float) -> bool | None:
+        if SessionLocal is None:
+            return None
+        global _prune_counter
+        try:
+            with SessionLocal() as db:
+                # Serialise counting per sender so two instances cannot both pass
+                # the last slot of the window. Postgres advisory locks release
+                # with the transaction; other backends simply skip the lock.
+                if engine is not None and engine.dialect.name == "postgresql":
+                    db.execute(
+                        text("SELECT pg_advisory_xact_lock(hashtext(:sender))"),
+                        {"sender": sender},
+                    )
+                _prune_counter += 1
+                if _prune_counter % _PRUNE_EVERY == 0:
+                    _prune_old_hits(db, window_seconds)
+                cutoff = datetime.now(timezone.utc) - timedelta(seconds=window_seconds)
+                recent = (
+                    db.query(func.count(RateLimitHit.id))
+                    .filter(
+                        RateLimitHit.sender == sender,
+                        RateLimitHit.created_at > cutoff,
+                    )
+                    .scalar()
+                    or 0
+                )
+                if recent >= limit:
+                    db.commit()
+                    return False
+                db.add(RateLimitHit(sender=sender))
+                db.commit()
+                return True
+        except Exception:  # noqa: BLE001 - a DB hiccup must not drop messages
+            logger.warning(
+                "Shared rate-limit check failed for %s; allowing", sender, exc_info=True
+            )
+            return None
+
+    def reset(self) -> None:
+        return None
+
+
 _limiter = SlidingWindowLimiter(0, 60)
+_shared_limiter = PostgresRateLimiter()
 
 
 def _sync_config() -> tuple[int, float]:
@@ -81,41 +142,7 @@ def _prune_old_hits(db, window_seconds: float) -> None:
 
 def _allow_shared(sender: str, limit: int, window_seconds: float) -> bool | None:
     """Count this sender's window across instances, or None when unavailable."""
-    if SessionLocal is None:
-        return None
-    global _prune_counter
-    try:
-        with SessionLocal() as db:
-            # Serialise counting per sender so two instances cannot both pass the
-            # last slot of the window. Postgres advisory locks release with the
-            # transaction; other backends simply skip the lock.
-            if engine is not None and engine.dialect.name == "postgresql":
-                db.execute(
-                    text("SELECT pg_advisory_xact_lock(hashtext(:sender))"),
-                    {"sender": sender},
-                )
-            _prune_counter += 1
-            if _prune_counter % _PRUNE_EVERY == 0:
-                _prune_old_hits(db, window_seconds)
-            cutoff = datetime.now(timezone.utc) - timedelta(seconds=window_seconds)
-            recent = (
-                db.query(func.count(RateLimitHit.id))
-                .filter(
-                    RateLimitHit.sender == sender,
-                    RateLimitHit.created_at > cutoff,
-                )
-                .scalar()
-                or 0
-            )
-            if recent >= limit:
-                db.commit()
-                return False
-            db.add(RateLimitHit(sender=sender))
-            db.commit()
-            return True
-    except Exception:  # noqa: BLE001 - a DB hiccup must not drop messages
-        logger.warning("Shared rate-limit check failed for %s; allowing", sender, exc_info=True)
-        return None
+    return _shared_limiter.allow(sender, limit, window_seconds)
 
 
 def allow_inbound(from_number: str) -> bool:

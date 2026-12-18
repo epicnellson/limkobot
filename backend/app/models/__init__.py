@@ -1,8 +1,10 @@
 from app.models.admin_user import AdminUser
+from app.models.cache_entry import CacheEntry
 from app.models.cached_answer import CachedAnswer
 from app.models.chunk import Chunk
 from app.models.conversation import Conversation
 from app.models.conversation_log import ConversationLog
+from app.models.conversation_state import ConversationState
 from app.models.document import Document
 from app.models.document_request import DocumentRequest
 from app.models.feedback import Feedback
@@ -23,10 +25,12 @@ from app.models.verification import VerificationLock, WhatsAppVerification
 
 __all__ = [
     "AdminUser",
+    "CacheEntry",
     "CachedAnswer",
     "Chunk",
     "Conversation",
     "ConversationLog",
+    "ConversationState",
     "Document",
     "DocumentRequest",
     "Feedback",

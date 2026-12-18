@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from app.models import Student, User, VerificationLock, WhatsAppVerification
-from app.services import memory_store, whatsapp_service
+from app.services import memory_store, state_store, whatsapp_service
 from app.services.auth_service import generate_otp
 from app.services.privacy import mask_phone
 
@@ -322,6 +322,12 @@ def _handoff(db, wa_id: str, id_number: str) -> None:
         )
     except Exception:  # noqa: BLE001 - the student still gets a reply
         logger.exception("Could not open verification handoff ticket")
+    try:
+        state_store.transition(
+            wa_id, state_store.HUMAN_HANDOFF, db=db, last_intent="verification"
+        )
+    except Exception:  # noqa: BLE001 - state must never break the reply
+        logger.exception("Could not record verification handoff state")
 
 
 def _deliver_code(registered: str, code: str) -> bool:
@@ -332,6 +338,16 @@ def _deliver_code(registered: str, code: str) -> bool:
         logger.exception("Failed to send verification code to %s", mask_phone(registered))
         return False
     return sent is not None
+
+
+def _record_state(wa_id: str, state: str, db) -> None:
+    """Keep the durable conversation state in step with verification."""
+    try:
+        state_store.transition(
+            wa_id, state, db=db, last_intent="verification"
+        )
+    except Exception:  # noqa: BLE001 - state must never break verification
+        logger.exception("Could not record verification state")
 
 
 def start_verification(db, student, wa_id: str, id_number: str) -> tuple[str, str | None]:
@@ -366,6 +382,7 @@ def start_verification(db, student, wa_id: str, id_number: str) -> tuple[str, st
 
     if _digits(registered) == _digits(wa):
         _bind(db, student, wa, claimed)
+        _record_state(wa, state_store.IN_FLOW, db)
         return "verified", None
 
     now = _utcnow()
@@ -393,6 +410,7 @@ def start_verification(db, student, wa_id: str, id_number: str) -> tuple[str, st
         _set(row, "used", True)
         _handoff(db, wa, claimed)
         return "handoff", HANDOFF
+    _record_state(wa, state_store.AWAITING_VERIFICATION, db)
     return "code_sent", CODE_SENT.format(
         student_id=claimed, phone=mask_phone(registered)
     )
@@ -435,13 +453,16 @@ def verify_code(db, student, wa_id: str, code: str) -> tuple[str, str | None]:
             _set_lock(db, "wa", wa, until, "too_many_attempts")
             if claimed_id:
                 _set_lock(db, "id", claimed_id, until, "too_many_attempts")
+            _record_state(wa, state_store.AWAITING_VERIFICATION, db)
             return "locked", LOCKED.format(minutes=LOCK_MINUTES)
+        _record_state(wa, state_store.AWAITING_VERIFICATION, db)
         return "invalid", INVALID_CODE
 
     _set(row, "used", True)
     if not claimed_id:
         return "no_code", NO_ACTIVE_CODE
     _bind(db, student, wa, claimed_id)
+    _record_state(wa, state_store.IN_FLOW, db)
     return "verified", None
 
 

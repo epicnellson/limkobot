@@ -20,7 +20,7 @@ def _database_url() -> str:
 
 class Settings:
     APP_NAME = "LimkoBot API"
-    APP_VERSION = "0.2.12"
+    APP_VERSION = "0.2.13"
     DEBUG = os.getenv("DEBUG", "false").lower() == "true"
     # "production" enables stricter startup checks (real JWT secret, Meta app
     # secret). Defaults to development so local runs and tests are unchanged.
@@ -41,6 +41,14 @@ class Settings:
     DB_POOL_TIMEOUT_SECONDS = int(os.getenv("DB_POOL_TIMEOUT_SECONDS", "20"))
     DB_POOL_RECYCLE_SECONDS = int(os.getenv("DB_POOL_RECYCLE_SECONDS", "1800"))
     DB_CONNECT_TIMEOUT_SECONDS = int(os.getenv("DB_CONNECT_TIMEOUT_SECONDS", "5"))
+
+    # Durable conversation state. A sender's session is reset after this many
+    # hours of inactivity. Set to 0 to disable expiry.
+    SESSION_TTL_HOURS = float(os.getenv("SESSION_TTL_HOURS", "24"))
+
+    # Generic Postgres-backed cache used for cross-instance lookups.
+    CACHE_TTL_SECONDS = int(os.getenv("CACHE_TTL_SECONDS", "300"))
+    CACHE_MAX_ENTRIES = int(os.getenv("CACHE_MAX_ENTRIES", "512"))
 
     # Durable webhook queue worker (one daemon thread per process).
     JOB_WORKER_ENABLED = os.getenv("JOB_WORKER_ENABLED", "true").lower() == "true"

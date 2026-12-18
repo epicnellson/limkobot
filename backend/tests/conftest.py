@@ -10,7 +10,7 @@ import pytest  # noqa: E402
 
 from app.config import settings  # noqa: E402
 from app.routers import auth  # noqa: E402
-from app.services import dedupe, rate_limit  # noqa: E402
+from app.services import dedupe, rate_limit, state_store  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -26,6 +26,8 @@ def offline_whatsapp(monkeypatch):
     monkeypatch.setattr(auth, "send_message", lambda *args, **kwargs: None)
     dedupe.reset_dedupe()
     rate_limit.reset()
+    state_store.reset_local()
     yield
     dedupe.reset_dedupe()
     rate_limit.reset()
+    state_store.reset_local()

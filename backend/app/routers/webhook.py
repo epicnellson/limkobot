@@ -19,6 +19,7 @@ from app.services import (
     rate_limit,
     reply_engine,
     reply_format,
+    state_store,
     support_service,
     timing,
     voice_service,
@@ -147,6 +148,7 @@ def _answer_and_persist(
         # A staff member owns this chat; store the message so it shows up in
         # the Support Inbox and stay silent.
         chat_store.record_user_message(from_number, message_text, input_type=input_type)
+        state_store.transition(from_number, state_store.HUMAN_HANDOFF)
         logger.info("Bot paused for %s; message stored for staff", mask_phone(from_number))
         return None
 
