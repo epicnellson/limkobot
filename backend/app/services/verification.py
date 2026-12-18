@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from app.models import Student, User, VerificationLock, WhatsAppVerification
-from app.services import memory_store, state_store, whatsapp_service
+from app.services import lookup_cache, memory_store, state_store, whatsapp_service
 from app.services.auth_service import generate_otp
 from app.services.privacy import mask_phone
 
@@ -248,15 +248,27 @@ def _roster_row(db, id_number: str, exclude=None):
     """The imported registrar row carrying ``registered_phone`` for an ID."""
     if not _use_db(db):
         return None
-    try:
-        rows = db.query(Student).filter(Student.id_number == id_number).all()
-    except Exception:  # noqa: BLE001 - never block the reply on a lookup
-        return None
-    for row in rows:
-        if row is exclude:
+    use_cache = lookup_cache.is_real_session(db)
+    snapshots = lookup_cache.get_roster(id_number) if use_cache else None
+    if snapshots is None:
+        try:
+            rows = db.query(Student).filter(Student.id_number == id_number).all()
+        except Exception:  # noqa: BLE001 - never block the reply on a lookup
+            return None
+        snapshots = [
+            lookup_cache.roster_snapshot(row)
+            for row in rows
+            if str(getattr(row, "registered_phone", "") or "").strip()
+        ]
+        if use_cache:
+            lookup_cache.set_roster(id_number, snapshots)
+    exclude_id = ""
+    if exclude is not None:
+        exclude_id = str(getattr(exclude, "student_id", "") or "")
+    for snapshot in snapshots:
+        if exclude_id and snapshot.get("student_id") == exclude_id:
             continue
-        if str(getattr(row, "registered_phone", "") or "").strip():
-            return row
+        return lookup_cache.roster_from_snapshot(snapshot)
     return None
 
 

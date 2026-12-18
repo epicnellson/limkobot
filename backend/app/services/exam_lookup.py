@@ -14,6 +14,7 @@ from app.models import Document
 from app.services import (
     class_lists,
     class_lookup,
+    lookup_cache,
     programme_aliases,
     timetable_lookup,
 )
@@ -129,6 +130,12 @@ def _is_schedule_document(doc) -> bool:
 def _schedule_documents(db) -> list:
     if db is None:
         return []
+    use_cache = lookup_cache.is_real_session(db)
+    if use_cache:
+        cached = lookup_cache.get_exam_documents()
+        if cached is not None:
+            return [lookup_cache.document_from_snapshot(item) for item in cached]
+    failed = False
     try:
         rows = (
             db.query(Document)
@@ -149,7 +156,13 @@ def _schedule_documents(db) -> list:
         )
     except Exception:  # noqa: BLE001 - table/columns may be unavailable
         rows = []
-    return [doc for doc in rows if _is_schedule_document(doc)]
+        failed = True
+    documents = [doc for doc in rows if _is_schedule_document(doc)]
+    if use_cache and not failed:
+        lookup_cache.set_exam_documents(
+            [lookup_cache.document_snapshot(doc) for doc in documents]
+        )
+    return documents
 
 
 def _blocks(content: str) -> list[str]:
@@ -416,18 +429,7 @@ def _student_semester(db, student) -> str | None:
     student_id = (getattr(student, "id_number", None) or "").strip()
     if not student_id or db is None:
         return None
-    try:
-        docs = (
-            db.query(Document)
-            .filter(
-                Document.category == "Academics",
-                Document.content.like(f"%{student_id}%"),
-            )
-            .limit(8)
-            .all()
-        )
-    except Exception:  # noqa: BLE001 - lookup is best effort
-        docs = []
+    docs = class_lookup._documents_for(db, student_id)
     for doc in docs:
         info = class_lookup._extract(doc.content or "", student_id)
         if info and info.get("semester"):

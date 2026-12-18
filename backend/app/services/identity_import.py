@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from app.models import RegisteredPhoneImport, Student
+from app.services import lookup_cache
 from app.services.privacy import mask_phone
 
 MAX_IMPORT_BYTES = 2 * 1024 * 1024
@@ -499,6 +500,7 @@ def run_import(
     )
     db.add(audit)
     db.commit()
+    lookup_cache.invalidate_roster()
     report["import_id"] = str(audit.id)
     return report
 

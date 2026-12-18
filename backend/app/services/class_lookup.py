@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from app.models import Document
-from app.services import class_lists, onboarding
+from app.services import class_lists, lookup_cache, onboarding
 
 _CLASS_QUESTION_RE = re.compile(
     r"(?i)\b(?:"
@@ -151,8 +151,13 @@ def _extract(content: str, student_id: str) -> dict | None:
 def _documents_for(db, student_id: str) -> list[Document]:
     if db is None:
         return []
+    use_cache = lookup_cache.is_real_session(db)
+    if use_cache:
+        cached = lookup_cache.get_academics(student_id)
+        if cached is not None:
+            return [lookup_cache.document_from_snapshot(item) for item in cached]
     try:
-        return (
+        rows = (
             db.query(Document)
             .filter(
                 Document.category == "Academics",
@@ -163,6 +168,11 @@ def _documents_for(db, student_id: str) -> list[Document]:
         )
     except Exception:  # noqa: BLE001 - lookups are best effort
         return []
+    if use_cache:
+        lookup_cache.set_academics(
+            student_id, [lookup_cache.document_snapshot(doc) for doc in rows]
+        )
+    return rows
 
 
 def _apply_profile(student, info: dict) -> None:

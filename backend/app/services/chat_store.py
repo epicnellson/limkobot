@@ -373,32 +373,6 @@ def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, 
     """Answer without waiting on database writes so the student is served fast."""
     last_intent = _cached_intent(phone_number)
     if database_available():
-        with _known_lock:
-            known = phone_number in _known_numbers
-        if not known:
-            db = SessionLocal()
-            try:
-                exists = (
-                    db.query(Student.student_id)
-                    .filter(Student.phone_number == phone_number)
-                    .first()
-                    is not None
-                )
-                if exists:
-                    last_intent = _last_intent(db, phone_number)
-            except Exception:  # noqa: BLE001 - still answer the student
-                logger.exception("Student lookup failed for %s; replying anyway", phone_number)
-                exists = True
-            finally:
-                db.close()
-            if exists:
-                with _known_lock:
-                    _known_numbers.add(phone_number)
-            else:
-                welcome = (reply_engine.WELCOME_TEXT, "welcome", "welcome")
-                _remember_turn(None, phone_number, welcome, new_student=True)
-                return welcome
-
         db_result = _database_quick_reply(phone_number, message_text)
         if db_result is not None:
             reply, last_intent = db_result
@@ -521,7 +495,14 @@ def _database_quick_reply(
     """Return (personal_reply_or_None, last_intent) or None when the DB fails."""
     db = SessionLocal()
     try:
-        student, _ = _get_or_create_student(db, phone_number)
+        student, student_created = _get_or_create_student(db, phone_number)
+        if student_created:
+            welcome = (reply_engine.WELCOME_TEXT, "welcome", "welcome")
+            _remember_turn(db, phone_number, welcome, student, new_student=True)
+            db.commit()
+            with _known_lock:
+                _known_numbers.add(phone_number)
+            return welcome, None
         last_intent = _last_intent(db, phone_number)
         pending = _pop_unanswered(db, phone_number)
         if pending and reply_engine.is_affirmative(message_text):
