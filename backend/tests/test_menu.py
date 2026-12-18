@@ -34,7 +34,7 @@ def test_menu_fees():
     payload = _ask("1")
     assert payload["routing"] == "menu"
     assert payload["bot_message"]["intent_type"] == "fees"
-    assert "Fees" in payload["bot_message"]["message_text"]
+    assert "Anything else" in payload["bot_message"]["message_text"]
 
 
 def test_menu_exam_schedule():

@@ -411,9 +411,11 @@ def state_for_turn(reply: Any, student: Any = None, new_student: bool = False) -
         return MENU_SHOWN
     if routing in _SUPPORT_ROUTINGS or intent == "support":
         return HUMAN_HANDOFF
+    onboarding_state = str(getattr(student, "onboarding_state", "") or "").lower()
+    if routing == "onboarding" and onboarding_state not in _ACTIVE_ONBOARDING:
+        return FREE_CHAT
     if routing in _ACTIVE_ROUTINGS:
         return IN_FLOW
-    onboarding_state = str(getattr(student, "onboarding_state", "") or "").lower()
     if onboarding_state in _ACTIVE_ONBOARDING or getattr(student, "pending_intent", None):
         return IN_FLOW
     return FREE_CHAT

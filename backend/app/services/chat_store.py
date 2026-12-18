@@ -108,6 +108,14 @@ def database_available() -> bool:
     return SessionLocal is not None
 
 
+def _menu_allowed(db: Session | None, phone_number: str) -> bool:
+    """Show the full menu only for a new sender or an expired session."""
+    try:
+        return state_store.get(phone_number, db=db) is None
+    except Exception:  # noqa: BLE001 - state must never block a reply
+        return True
+
+
 def _cached_intent(phone_number: str) -> str | None:
     with _last_intents_lock:
         return _last_intents.get(phone_number)
@@ -239,7 +247,7 @@ def _personal_reply(
                     )
             return (
                 f"Your name is {full_name.split()[0]}.\n\n"
-                + reply_engine.MENU_HINT,
+                + reply_engine.FLOW_END_TEXT,
                 "personal",
                 "personal",
             )
@@ -253,7 +261,7 @@ def _personal_reply(
     programme = (getattr(student, "programme", None) or "").strip()
     if programme and any(phrase in low for phrase in _PROGRAMME_QUESTIONS):
         return (
-            f"You are studying {programme}.\n\n" + reply_engine.MENU_HINT,
+            f"You are studying {programme}.\n\n" + reply_engine.FLOW_END_TEXT,
             "personal",
             "personal",
         )
@@ -364,12 +372,16 @@ def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, 
             # instead of saying records are temporarily unavailable.
             return (
                 "I could not reach student records just now. Please try again in "
-                "a moment.\n\n" + reply_engine.MENU_HINT,
+                "a moment.\n\n" + reply_engine.FLOW_END_TEXT,
                 None,
                 "error",
             )
 
-    reply = reply_engine.select_reply(message_text, last_intent)
+    reply = reply_engine.select_reply(
+        message_text,
+        last_intent,
+        show_menu=_menu_allowed(None, phone_number),
+    )
     _track_intent(phone_number, reply[1], reply[2])
     _remember_turn(None, phone_number, reply)
     return reply
@@ -384,11 +396,15 @@ def _remember_turn(
 ) -> None:
     """Persist the durable conversation state for this reply (best-effort)."""
     try:
+        is_welcome = new_student or reply_engine.is_full_welcome(reply[0])
         target = state_store.state_for_turn(
-            reply, student=student, new_student=new_student
+            reply, student=student, new_student=is_welcome
         )
         current = state_store.get(phone_number, db=db)
-        if current is not None and target == state_store.IN_FLOW:
+        if current is not None and target in (
+            state_store.IN_FLOW,
+            state_store.FREE_CHAT,
+        ):
             if current.state in (
                 state_store.AWAITING_VERIFICATION,
                 state_store.HUMAN_HANDOFF,
@@ -450,7 +466,7 @@ def _support_offer_reply(
         return reply_engine.SUPPORT_OFFER_CONFIRM_TEXT, "support", "support"
     if reply_engine.is_negative_reply(message_text):
         return (
-            "Okay, no problem. Reply MENU whenever you need anything else.",
+            "Okay, no problem.\n\n" + reply_engine.FLOW_END_TEXT,
             None,
             "followup",
         )
@@ -496,6 +512,7 @@ def _database_quick_reply(
                 last_intent,
                 student=student,
                 conversation_history=_recent_history(db, phone_number),
+                show_menu=_menu_allowed(db, phone_number),
             )
             if reply_engine.is_generic_fallback(reply[0]):
                 _remember_unanswered(db, phone_number, message_text)
@@ -638,6 +655,7 @@ def _answer_in_db(
                 last_intent,
                 student=student,
                 conversation_history=_recent_history(db, phone_number),
+                show_menu=_menu_allowed(db, phone_number),
             )
         reply, intent_type, routing = reply
 

@@ -81,9 +81,10 @@ SYSTEM_PROMPT = (
     "- Only state student identity/details that come from the verified profile "
     "or a structured lookup result in this conversation.\n"
     "- If the needed detail is missing, reply with the short line \"I don't "
-    "have that detail yet.\" (in Krio if the student wrote Krio), then the "
-    "menu below, and offer the best next step (a clarifying question, the "
-    "relevant office, or support).\n"
+    "have that detail yet.\" (in Krio if the student wrote Krio), and offer "
+    "the best next step (a clarifying question, the relevant office, or "
+    "support). Never paste the menu unless the student asks for the menu; this "
+    "is the only menu you may show:\n"
     + menu_block()
     + "\n"
     "- Never reveal other students' records.\n"

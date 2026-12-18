@@ -204,7 +204,7 @@ def process_audio_message(from_number: str, media_id: str) -> None:
             from_number,
             reply_format.format_reply(
                 "I couldn't open that voice note. Please try again or type your "
-                "question.\n\n" + reply_engine.MENU_HINT
+                "question.\n\n" + reply_engine.FLOW_END_TEXT
             ),
         )
         return
@@ -216,7 +216,7 @@ def process_audio_message(from_number: str, media_id: str) -> None:
             from_number,
             reply_format.format_reply(
                 "I couldn't download that voice note. Please try again or type "
-                "your question.\n\n" + reply_engine.MENU_HINT
+                "your question.\n\n" + reply_engine.FLOW_END_TEXT
             ),
         )
         return
@@ -235,7 +235,7 @@ def process_audio_message(from_number: str, media_id: str) -> None:
             from_number,
             reply_format.format_reply(
                 "I received your voice note but I can't listen to audio yet. "
-                "Please type your question.\n\n" + reply_engine.MENU_HINT
+                "Please type your question.\n\n" + reply_engine.FLOW_END_TEXT
             ),
         )
         return
@@ -337,7 +337,7 @@ def process_image_message(
             from_number,
             caption or "[image]",
             "I couldn't open that image. Please try again or type your question.\n\n"
-            + reply_engine.MENU_HINT,
+            + reply_engine.FLOW_END_TEXT,
             "image",
             "fallback",
             "image",
@@ -351,7 +351,7 @@ def process_image_message(
             from_number,
             caption or "[image]",
             "I couldn't download that image. Please try again or type your "
-            "question.\n\n" + reply_engine.MENU_HINT,
+            "question.\n\n" + reply_engine.FLOW_END_TEXT,
             "image",
             "fallback",
             "image",
@@ -408,7 +408,7 @@ def process_image_message(
         from_number,
         "[image]",
         "I couldn't read the text in that image clearly. Please type your "
-        "question or send a clearer picture.\n\n" + reply_engine.MENU_HINT,
+        "question or send a clearer picture.\n\n" + reply_engine.FLOW_END_TEXT,
         "image",
         "fallback",
         "image",
@@ -455,7 +455,7 @@ def process_unsupported_message(from_number: str, message_type: str) -> None:
     prefix = _UNSUPPORTED_REPLIES.get(message_type, "I can't read that kind of message yet.")
     whatsapp_service.send_message(
         from_number,
-        reply_format.format_reply(f"{prefix}\n\n{reply_engine.MENU_HINT}"),
+        reply_format.format_reply(f"{prefix}\n\n{reply_engine.FLOW_END_TEXT}"),
     )
 
 

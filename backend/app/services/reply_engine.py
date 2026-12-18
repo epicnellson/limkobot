@@ -11,15 +11,13 @@ from difflib import SequenceMatcher
 from app.services import router_service, structured_info, timing
 from app.services.llm_service import answer as llm_answer
 from app.services.rag_service import FALLBACK_TEXT, try_answer as rag_try_answer
-from app.services.reply_format import menu_block
+from app.services.reply_format import FLOW_END_TEXT, menu_block
 
 WELCOME_TEXT = (
     "Welcome to Limkokwing University! How can I help you today?\n\n"
     + menu_block()
     + "\n\nOr type your question and I will do my best to help."
 )
-
-MENU_HINT = menu_block()
 
 CLARIFY_TEXT = (
     "Sorry, I didn't catch that. Reply a number from 1 to 5 to pick a topic, "
@@ -46,8 +44,8 @@ IDENTITY_TEXT = (
     "I'm LimkoBot, Limkokwing University's WhatsApp assistant. I can help with "
     "fees, admissions, programmes, exams, registration, documents, campus "
     "contacts and your class details.\n\n"
-    + MENU_HINT
-    + "\n\nAsk me anything about Limkokwing."
+    "Ask me anything about Limkokwing.\n\n"
+    + FLOW_END_TEXT
 )
 
 KRIO_WELCOME_TEXT = (
@@ -87,8 +85,20 @@ def _last_bot_message_was_welcome(conversation_history: str | None) -> bool:
     return False
 
 
-def _greeting_reply(message_text: str, conversation_history: str | None) -> str:
-    if _is_krio(message_text.lower()):
+def is_full_welcome(text: str | None) -> bool:
+    """True when the reply is the first-contact welcome containing the menu."""
+    return (text or "").strip() in (WELCOME_TEXT, KRIO_WELCOME_TEXT)
+
+
+def _greeting_reply(
+    message_text: str,
+    conversation_history: str | None,
+    show_menu: bool | None = None,
+) -> str:
+    krio = _is_krio(message_text.lower())
+    if show_menu is False:
+        return KRIO_WELCOME_BACK_TEXT if krio else WELCOME_BACK_TEXT
+    if krio:
         if _last_bot_message_was_welcome(conversation_history):
             return KRIO_WELCOME_BACK_TEXT
         return KRIO_WELCOME_TEXT
@@ -211,10 +221,7 @@ RULE_INTENTS = {
     },
     "thanks": {
         "keywords": ("thank", "thanks", "appreciate", "tenki", "tɛnki"),
-        "reply": (
-            "You're welcome! Is there anything else I can help you with?\n\n"
-            + MENU_HINT
-        ),
+        "reply": "You're welcome!\n\n" + FLOW_END_TEXT,
     },
     "bye": {
         "keywords": ("bye", "goodbye", "see you", "aro", "arɔ"),
@@ -237,7 +244,18 @@ NEGATIVE_WORDS = (
 NEGATIVE_SCORE = -0.8
 FLAG_SEVERITY = "high"
 
-MENU_TRIGGERS = ("menu", "start", "main menu", "options", "0")
+MENU_TRIGGERS = (
+    "menu",
+    "main menu",
+    "show menu",
+    "back to menu",
+    "start",
+    "home",
+    "back",
+    "options",
+    "help",
+    "0",
+)
 
 _MENU_DIGIT = re.compile(r"^([0-5])[.)\]:]$")
 _MENU_OUT_OF_RANGE = re.compile(r"^([6-9])[.)\]:]?$")
@@ -266,8 +284,7 @@ SUPPORT_TEXT = (
     "You can also reach the university:\n"
     "• Phone: +23279301395 or +23299200919\n"
     "• Website: www.limkokwing.edu.sl\n\n"
-    "Reply with your question and I will pass it to support.\n\n"
-    + menu_block()
+    "Reply with your question and I will pass it to support."
 )
 
 # Offered when the knowledge base has no grounded answer. A "yes" turns the
@@ -276,7 +293,7 @@ SUPPORT_OFFER_INTENT = "support_offer"
 SUPPORT_OFFER_TEXT = FALLBACK_TEXT
 SUPPORT_OFFER_CONFIRM_TEXT = (
     "Thanks. I've passed your question to a staff member, and they will follow "
-    "up on this chat.\n\n" + menu_block()
+    "up on this chat.\n\n" + FLOW_END_TEXT
 )
 NO_MORE_PROGRAMMES_TEXT = (
     "I couldn't find that in the university information I have. Those are all "
@@ -328,7 +345,7 @@ def _support_reply(student=None, conversation_history: str | None = None) -> str
 LOCATION_FALLBACK_TEXT = (
     "Thanks for sharing your location. I can't give turn-by-turn directions "
     "from a pin yet. Please reply 5 for Support or type your question.\n\n"
-    + MENU_HINT
+    + FLOW_END_TEXT
 )
 
 
@@ -531,7 +548,7 @@ def registration_form_reply(student=None) -> str:
             "For the programme field, use the name of the programme you are "
             "registered for (for example, BSc (Hons) Software Engineering with "
             "Multimedia). Send your student ID and I can confirm yours.\n\n"
-            + menu_block()
+            + FLOW_END_TEXT
         )
     lines = [f"For the programme field, reply: {programme}"]
     if semester:
@@ -540,7 +557,7 @@ def registration_form_reply(student=None) -> str:
         "If the form asks for a class code, use the code on your class timetable "
         "(for example BSEM 3101)."
     )
-    return "\n".join(lines) + "\n\n" + menu_block()
+    return "\n".join(lines) + "\n\n" + FLOW_END_TEXT
 
 
 def _continue_intent(
@@ -703,6 +720,72 @@ def _matches(text: str, keyword: str) -> bool:
     return False
 
 
+_TYPO_MENU_TRIGGERS = frozenset({"menu", "options", "start"})
+
+
+def _is_menu_typo(word: str, trigger: str) -> bool:
+    """True for a small edit to a trigger, with tight guards on short words."""
+    if abs(len(word) - len(trigger)) > 1:
+        return False
+    if len(word) == len(trigger):
+        diffs = [
+            index
+            for index, (left, right) in enumerate(zip(word, trigger))
+            if left != right
+        ]
+        if len(diffs) == 1:
+            if trigger not in _TYPO_MENU_TRIGGERS and len(trigger) < 6:
+                return False
+            return word[:2] == trigger[:2]
+        if len(diffs) == 2 and diffs[1] == diffs[0] + 1:
+            first, second = diffs
+            return (
+                word[first] == trigger[second]
+                and word[second] == trigger[first]
+            )
+        return False
+    if word[0] != trigger[0]:
+        return False
+    shorter, longer = (word, trigger) if len(word) < len(trigger) else (trigger, word)
+    i = j = 0
+    skipped = False
+    while i < len(shorter) and j < len(longer):
+        if shorter[i] == longer[j]:
+            i += 1
+            j += 1
+            continue
+        if skipped:
+            return False
+        skipped = True
+        j += 1
+    return True
+
+
+def is_menu_request(message_text: str) -> bool:
+    """True for menu keywords (menu/start/home/back/options/help) and typos."""
+    raw = (message_text or "").lower().strip().strip(" .!?:,;")
+    if not raw:
+        return False
+    if raw in MENU_TRIGGERS:
+        return True
+    words = re.findall(r"[a-z]+", raw)
+    if " ".join(words) in MENU_TRIGGERS:
+        return True
+    if len(words) != 1:
+        return False
+    word = words[0]
+    if len(word) < 4:
+        return False
+    if any(_matches(word, keyword) for keyword in RULE_INTENTS["greeting"]["keywords"]):
+        return False
+    for trigger in MENU_TRIGGERS:
+        if " " in trigger or len(trigger) < 4:
+            continue
+        if _is_menu_typo(word, trigger):
+            return True
+    return False
+
+
 def _menu_option(text: str) -> dict | None:
     """Resolve ``1``, ``1.``, ``1)`` and similar dot-number menu forms."""
     option = MENU.get(text)
@@ -754,6 +837,7 @@ def _router_reply(
     message_text: str,
     student,
     conversation_history: str | None = None,
+    show_menu: bool | None = None,
 ) -> tuple[str, str | None, str] | None:
     """Optional LLM router; ``None`` keeps the normal fallback path."""
     profile = (
@@ -797,7 +881,11 @@ def _router_reply(
             return reply, intent, "rag"
         return None
     if intent == "greeting":
-        return _greeting_reply(message_text, conversation_history), "greeting", "rule"
+        return (
+            _greeting_reply(message_text, conversation_history, show_menu),
+            "greeting",
+            "rule",
+        )
     return None
 
 
@@ -806,13 +894,16 @@ def select_reply(
     last_intent: str | None = None,
     student=None,
     conversation_history: str | None = None,
+    show_menu: bool | None = None,
 ) -> tuple[str, str | None, str]:
     """Return (reply, intent_type, routing) for a message.
 
-    Order: menu/dot-number -> follow-up continuation -> Krio RAG/LLM -> keyword
-    rules -> RAG -> general LLM -> static fallback. ``last_intent`` lets a short
-    "yes"/"no" continue the previous topic instead of re-showing the menu. RAG
-    is used only above ``RAG_MIN_SCORE``. When ``student`` is given, fee answers
+    Order: menu/dot-number -> menu keywords -> follow-up continuation -> Krio
+    RAG/LLM -> keyword rules -> RAG -> general LLM -> static fallback.
+    ``show_menu=False`` keeps the full menu out of greeting replies; the menu
+    keyword still shows it. ``None`` keeps the legacy history-based greeting.
+    ``last_intent`` lets a short "yes"/"no" continue the previous topic. RAG is
+    used only above ``RAG_MIN_SCORE``. When ``student`` is given, fee answers
     are narrowed to that student's programme tier. ``conversation_history`` is
     the recent exchange transcript, passed to the router/RAG/LLM prompts.
     """
@@ -833,13 +924,13 @@ def select_reply(
             reply = menu_option.get("reply") or _topic_fallback(intent)
         return reply, intent, "menu"
 
-    if text in MENU_TRIGGERS:
+    if is_menu_request(text):
         return WELCOME_TEXT, "menu", "menu"
 
     if _MENU_OUT_OF_RANGE.match(text):
         return (
             "Please reply a number from 1 to 5 to choose a topic, or type your "
-            "question.\n\n" + MENU_HINT,
+            "question.",
             None,
             "menu",
         )
@@ -853,7 +944,7 @@ def select_reply(
                 return SUPPORT_OFFER_CONFIRM_TEXT, "support", "support"
             if _is_negative_reply(text):
                 return (
-                    "Okay, no problem. Reply MENU whenever you need anything else.",
+                    "Okay, no problem.\n\n" + FLOW_END_TEXT,
                     None,
                     "followup",
                 )
@@ -869,7 +960,7 @@ def select_reply(
             )
         if _is_negative_reply(text):
             return (
-                "Okay, no problem. Reply MENU whenever you need anything else.",
+                "Okay, no problem.\n\n" + FLOW_END_TEXT,
                 None,
                 "followup",
             )
@@ -903,7 +994,11 @@ def select_reply(
         if chosen in ("greeting", "identity") and topics:
             chosen = topics[0]
         if chosen == "greeting":
-            return _greeting_reply(text, conversation_history), chosen, "rule"
+            return (
+                _greeting_reply(text, conversation_history, show_menu),
+                chosen,
+                "rule",
+            )
         if chosen == "support":
             return _support_reply(student, conversation_history), chosen, "rule"
         if chosen in RAG_FIRST_INTENTS:
@@ -924,7 +1019,12 @@ def select_reply(
             return rag_reply, None, "rag"
 
     if not llm_attempted:
-        routed = _router_reply(message_text, student, conversation_history)
+        routed = _router_reply(
+            message_text,
+            student,
+            conversation_history,
+            show_menu=show_menu,
+        )
         if routed is not None:
             return routed
         generated = _ask_llm(message_text, conversation_history)

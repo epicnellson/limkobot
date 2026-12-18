@@ -17,7 +17,7 @@ def test_falls_back_to_memory_when_database_missing(monkeypatch):
 
     assert result["persisted"] is False
     assert result["routing"] == "menu"
-    assert "Fees" in result["bot_message"]["message_text"]
+    assert "Anything else" in result["bot_message"]["message_text"]
 
 
 def test_database_available_reflects_session_maker(monkeypatch):

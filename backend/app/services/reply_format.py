@@ -30,8 +30,11 @@ _RULE_RE = re.compile(r"^\s*[-*_]{3,}\s*$", re.MULTILINE)
 _QUOTE_RE = re.compile(r"^\s*>\s?", re.MULTILINE)
 
 
+FLOW_END_TEXT = "Anything else I can help with? Type *menu* for options."
+
+
 def menu_block() -> str:
-    """Return the canonical numbered menu used at the end of helpful replies."""
+    """Return the canonical numbered menu shown on first contact or on request."""
     return "Reply a number:\n" + "\n".join(MENU_OPTIONS)
 
 

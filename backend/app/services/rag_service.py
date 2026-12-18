@@ -22,14 +22,14 @@ from app.config import settings
 from app.database import SessionLocal
 from app.services import answer_cache, retrieval, structured_info
 from app.services.llm_service import answer as llm_answer
-from app.services.reply_format import menu_block
+from app.services.reply_format import FLOW_END_TEXT
 
 logger = logging.getLogger(__name__)
 
 FALLBACK_TEXT = (
     "I couldn't find that in the university information I have. If you want, "
     "reply YES and I'll pass your question to a staff member.\n\n"
-    + menu_block()
+    + FLOW_END_TEXT
 )
 
 MAX_CONTEXT_CHARS = 4800

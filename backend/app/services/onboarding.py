@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import re
 
+from app.services.reply_format import FLOW_END_TEXT
+
 NEW = "new"
 AWAITING_IDENTITY = "awaiting_identity"
 AWAITING_NAME = "awaiting_name"
@@ -33,7 +35,7 @@ _SAVED_NAME = (
 )
 _SKIPPED = (
     "No problem. You can ask me anything about Limkokwing, and share your "
-    "student ID later if you want class details."
+    "student ID later if you want class details.\n\n" + FLOW_END_TEXT
 )
 NEED_ID = (
     "I need your student ID number to look that up. Reply with it, "
@@ -174,12 +176,14 @@ def _saved_reply(student, student_id: str) -> tuple[str, str, str]:
     if _has_real_name(getattr(student, "full_name", None)):
         return _reply(
             _DONE.format(name=student.full_name, student_id=student_id)
+            + "\n\n" + FLOW_END_TEXT
         )
     return _reply(
         _SAVED_ID.format(
             suffix=_name_suffix(getattr(student, "full_name", None)),
             student_id=student_id,
         )
+        + "\n\n" + FLOW_END_TEXT
     )
 
 
@@ -421,7 +425,10 @@ def step(student, message_text: str, db=None) -> tuple[str, str, str] | None:
             )
         student.full_name = name
         student.onboarding_state = COMPLETE
-        return _reply(_SAVED_NAME.format(suffix=_name_suffix(name)))
+        return _reply(
+            _SAVED_NAME.format(suffix=_name_suffix(name))
+            + "\n\n" + FLOW_END_TEXT
+        )
 
     if state == ID_ONLY:
         _, student_id = parse_identity(body)
@@ -455,7 +462,10 @@ def step(student, message_text: str, db=None) -> tuple[str, str, str] | None:
     if state == NEW and name and _volunteered_name(body, name):
         student.full_name = name
         student.onboarding_state = COMPLETE
-        return _reply(_SAVED_NAME.format(suffix=_name_suffix(name)))
+        return _reply(
+            _SAVED_NAME.format(suffix=_name_suffix(name))
+            + "\n\n" + FLOW_END_TEXT
+        )
 
     # Legacy prompt still awaiting an answer. A name alone is saved, and the ID
     # can be supplied later when a personal lookup asks for it.
@@ -464,6 +474,7 @@ def step(student, message_text: str, db=None) -> tuple[str, str, str] | None:
         student.onboarding_state = COMPLETE
         return _reply(
             _SAVED_NAME.format(suffix=_name_suffix(name))
+            + "\n\n" + FLOW_END_TEXT
         )
 
     return None
