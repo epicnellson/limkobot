@@ -300,6 +300,38 @@ NO_MORE_PROGRAMMES_TEXT = (
     "the programmes I can confirm.\n\n"
     "If you tell me the name of a programme, I can check what I have on it."
 )
+FALLBACK_CLARIFY_TEXT = (
+    "I'm not sure I caught that. Could you tell me a bit more, or choose one "
+    "of these topics?"
+)
+FALLBACK_SUGGESTIONS = (
+    ("topic_fees", "Fees"),
+    ("topic_exam_schedule", "Exam schedule"),
+    ("topic_registration", "Registration"),
+)
+FALLBACK_SUGGESTION_QUERIES = {
+    "topic_fees": "How much are the fees?",
+    "topic_exam_schedule": "What is the exam schedule?",
+    "topic_registration": "How do I register?",
+}
+
+
+def fallback_chain_reply(
+    previous_misses: int,
+) -> tuple[str, str | None, str]:
+    """Escalate a question the bot could not answer.
+
+    The first miss asks one clarifying question (with suggested topics); the
+    second consecutive miss offers a human handoff instead of looping.
+    """
+    if previous_misses >= 1:
+        return SUPPORT_OFFER_TEXT, None, "rag"
+    return FALLBACK_CLARIFY_TEXT, "clarify", "clarify"
+
+
+def suggestion_query(button_id: str | None) -> str | None:
+    """Map a quick-reply button id back to a normal question."""
+    return FALLBACK_SUGGESTION_QUERIES.get((button_id or "").strip())
 
 
 def _rag(

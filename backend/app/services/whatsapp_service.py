@@ -152,6 +152,69 @@ def send_message(to_number: str, text: str) -> dict | None:
     return response.json()
 
 
+def send_buttons(
+    to_number: str,
+    body_text: str,
+    buttons: list[tuple[str, str]] | tuple[tuple[str, str], ...],
+    footer: str | None = None,
+) -> dict | None:
+    """Send an interactive quick-reply message (up to 3 buttons)."""
+    body_text = _as_text(body_text).strip()
+    cleaned: list[tuple[str, str]] = []
+    for button in buttons or ():
+        if isinstance(button, dict):
+            button_id = str(button.get("id") or "")
+            title = str(button.get("title") or "")
+        else:
+            button_id, title = button
+        button_id = button_id.strip()[:256]
+        title = " ".join(str(title).split())[:20]
+        if button_id and title:
+            cleaned.append((button_id, title))
+    cleaned = cleaned[:3]
+    if not body_text or not cleaned:
+        logger.warning("Refusing to send buttons without text/buttons to %s",
+                       mask_phone(to_number))
+        return None
+    phone_number_id, access_token = _credentials()
+    if not phone_number_id or not access_token:
+        logger.info(
+            "WHATSAPP_PHONE_NUMBER_ID / WHATSAPP_ACCESS_TOKEN not set; "
+            "skipping buttons to %s",
+            mask_phone(to_number),
+        )
+        return None
+
+    interactive = {
+        "type": "button",
+        "body": {"text": body_text[:1024]},
+        "action": {
+            "buttons": [
+                {"type": "reply", "reply": {"id": button_id, "title": title}}
+                for button_id, title in cleaned
+            ]
+        },
+    }
+    if footer:
+        interactive["footer"] = {"text": str(footer)[:60]}
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json",
+    }
+    body = {
+        "messaging_product": "whatsapp",
+        "to": to_number,
+        "type": "interactive",
+        "interactive": interactive,
+    }
+
+    with httpx.Client(timeout=10) as client:
+        response = client.post(_messages_url(phone_number_id), headers=headers, json=body)
+
+    response.raise_for_status()
+    return response.json()
+
+
 def is_configured() -> bool:
     """Whether the Meta WhatsApp Cloud API credentials are available."""
     phone_number_id, access_token = _credentials()

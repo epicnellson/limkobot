@@ -32,7 +32,7 @@ def dispatch_job(kind: str, payload: dict | None) -> None:
     message_type = str(data.get("message_type") or "text")
 
     # Show the read receipt and typing indicator before the slow work starts.
-    if message_type in ("text", "audio", "image", "sticker", "location"):
+    if message_type in ("text", "audio", "image", "sticker", "location", "interactive"):
         try:
             webhook.whatsapp_service.mark_read_with_typing(message_id)
         except Exception:  # noqa: BLE001 - a typing indicator must never fail a job
@@ -54,6 +54,8 @@ def dispatch_job(kind: str, payload: dict | None) -> None:
         )
     elif message_type == "location":
         webhook._process_location(from_number, data.get("location") or {}, message_id)
+    elif message_type == "interactive":
+        webhook._process_text(from_number, str(data.get("text") or ""), message_id)
     else:
         webhook._process_unsupported(from_number, message_type, message_id)
 

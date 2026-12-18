@@ -169,7 +169,16 @@ def _answer_and_persist(
         reply = reply[0] if reply else ""
     reply = reply_format.format_for_routing(reply, routing)
     with timing.timed("send"):
-        whatsapp_service.send_message(from_number, reply)
+        sent_buttons = False
+        if routing == "clarify" and input_type == "text":
+            sent_buttons = (
+                whatsapp_service.send_buttons(
+                    from_number, reply, reply_engine.FALLBACK_SUGGESTIONS
+                )
+                is not None
+            )
+        if not sent_buttons:
+            whatsapp_service.send_message(from_number, reply)
     with timing.timed("record_exchange"):
         chat_store.record_exchange(
             from_number, message_text, reply, intent_type, routing, input_type=input_type
@@ -481,6 +490,14 @@ def _build_job_payload(
         payload["mime_hint"] = str(media.get("mime_type") or "")
     elif message_type == "location":
         payload["location"] = message.get("location") or {}
+    elif message_type == "interactive":
+        interactive = message.get("interactive") or {}
+        choice = interactive.get("button_reply") or interactive.get("list_reply") or {}
+        button_id = str(choice.get("id") or "")
+        title = str(choice.get("title") or "")
+        payload["text"] = chat_store.clean_text(
+            reply_engine.suggestion_query(button_id) or title or button_id
+        )
     return payload
 
 

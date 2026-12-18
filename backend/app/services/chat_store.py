@@ -116,6 +116,45 @@ def _menu_allowed(db: Session | None, phone_number: str) -> bool:
         return True
 
 
+def _fallback_misses(db: Session | None, phone_number: str) -> int:
+    """Count consecutive questions the bot could not answer."""
+    try:
+        session = state_store.get(phone_number, db=db)
+        if session is None:
+            return 0
+        return int((session.data or {}).get("fallback_misses", 0) or 0)
+    except Exception:  # noqa: BLE001 - state must never block a reply
+        return 0
+
+
+def _set_fallback_misses(
+    db: Session | None, phone_number: str, count: int
+) -> None:
+    try:
+        state_store.save(
+            phone_number,
+            data={"fallback_misses": max(int(count), 0)},
+            db=db,
+        )
+    except Exception:  # noqa: BLE001 - state must never block a reply
+        logger.exception("Could not update fallback count for %s", phone_number)
+
+
+def _apply_fallback_chain(
+    db: Session | None,
+    phone_number: str,
+    reply: tuple[str, str | None, str],
+) -> tuple[str, str | None, str]:
+    """Clarify once, then offer support after two consecutive misses."""
+    if reply[1] is not None or not reply_engine.is_generic_fallback(reply[0]):
+        if _fallback_misses(db, phone_number):
+            _set_fallback_misses(db, phone_number, 0)
+        return reply
+    previous = _fallback_misses(db, phone_number)
+    _set_fallback_misses(db, phone_number, previous + 1)
+    return reply_engine.fallback_chain_reply(previous)
+
+
 def _cached_intent(phone_number: str) -> str | None:
     with _last_intents_lock:
         return _last_intents.get(phone_number)
@@ -382,6 +421,7 @@ def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, 
         last_intent,
         show_menu=_menu_allowed(None, phone_number),
     )
+    reply = _apply_fallback_chain(None, phone_number, reply)
     _track_intent(phone_number, reply[1], reply[2])
     _remember_turn(None, phone_number, reply)
     return reply
@@ -463,8 +503,10 @@ def _support_offer_reply(
         support_service.open_support_ticket(
             phone_number, question or "Unanswered student question"
         )
+        _set_fallback_misses(db, phone_number, 0)
         return reply_engine.SUPPORT_OFFER_CONFIRM_TEXT, "support", "support"
     if reply_engine.is_negative_reply(message_text):
+        _set_fallback_misses(db, phone_number, 0)
         return (
             "Okay, no problem.\n\n" + reply_engine.FLOW_END_TEXT,
             None,
@@ -486,6 +528,7 @@ def _database_quick_reply(
             from app.services import support_service
 
             reply = (reply_engine.SUPPORT_OFFER_CONFIRM_TEXT, "support", "support")
+            _set_fallback_misses(db, phone_number, 0)
             _remember_turn(db, phone_number, reply, student)
             db.commit()
             support_service.open_support_ticket(phone_number, pending)
@@ -516,6 +559,7 @@ def _database_quick_reply(
             )
             if reply_engine.is_generic_fallback(reply[0]):
                 _remember_unanswered(db, phone_number, message_text)
+            reply = _apply_fallback_chain(db, phone_number, reply)
         _remember_turn(db, phone_number, reply, student)
         db.commit()
         with _known_lock:
@@ -657,6 +701,9 @@ def _answer_in_db(
                 conversation_history=_recent_history(db, phone_number),
                 show_menu=_menu_allowed(db, phone_number),
             )
+            if reply_engine.is_generic_fallback(reply[0]):
+                _remember_unanswered(db, phone_number, message_text)
+            reply = _apply_fallback_chain(db, phone_number, reply)
         reply, intent_type, routing = reply
 
     _track_intent(phone_number, intent_type, routing)
