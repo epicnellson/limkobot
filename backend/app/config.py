@@ -159,6 +159,11 @@ class Settings:
     RAG_CACHE_TTL_SECONDS = int(os.getenv("RAG_CACHE_TTL_SECONDS", "120"))
     RAG_CACHE_MAX_ENTRIES = int(os.getenv("RAG_CACHE_MAX_ENTRIES", "128"))
 
+    # Sentiment scoring: messages at or below this score are flagged for staff.
+    SENTIMENT_DISTRESS_THRESHOLD = float(
+        os.getenv("SENTIMENT_DISTRESS_THRESHOLD", "-0.5")
+    )
+
     # RAG (Track B: optional embedding provider, disabled by default)
     RAG_EMBEDDINGS_ENABLED = os.getenv("RAG_EMBEDDINGS_ENABLED", "false").lower() == "true"
     EMBEDDINGS_API_KEY = os.getenv("EMBEDDINGS_API_KEY", "")

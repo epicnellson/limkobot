@@ -36,7 +36,9 @@ def ask(payload: ChatAsk, student: dict = Depends(get_current_student)) -> dict:
             message_text=payload.message_text,
             intent_type=None,
             sentiment_score=(
-                reply_engine.NEGATIVE_SCORE if result.get("flagged") else None
+                result.get("sentiment_score")
+                if result.get("sentiment_score") is not None
+                else (reply_engine.NEGATIVE_SCORE if result.get("flagged") else None)
             ),
             timestamp=now,
         ).model_dump(),

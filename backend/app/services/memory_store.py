@@ -13,7 +13,7 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from app.services import reply_engine
+from app.services import reply_engine, sentiment
 from app.services.auth_service import generate_otp
 
 logger = logging.getLogger(__name__)
@@ -325,14 +325,22 @@ def ask(phone_number: str, message_text: str) -> dict:
         with _lock:
             _last_intents.pop(phone_number, None)
 
-    if reply_engine.is_negative(message_text):
-        flag = add_flag(user_message, reply_engine.FLAG_SEVERITY)
+    assessed = sentiment.score_message(message_text)
+    flagged = assessed.flagged or reply_engine.is_negative(message_text)
+    if flagged and not assessed.flagged:
+        assessed_score = reply_engine.NEGATIVE_SCORE
+        severity = reply_engine.FLAG_SEVERITY
+    else:
+        assessed_score = assessed.score
+        severity = assessed.severity or reply_engine.FLAG_SEVERITY
+    user_message["sentiment_score"] = assessed_score
+    if flagged:
+        flag = add_flag(user_message, severity)
         logger.info(
             "Created sentiment flag %s on log %s",
             flag["flag_id"],
             user_message["log_id"],
         )
-        user_message["sentiment_score"] = reply_engine.NEGATIVE_SCORE
 
     bot_message = _log_message(
         student["student_id"], bot_reply, intent_type=intent_type

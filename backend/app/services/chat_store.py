@@ -29,6 +29,7 @@ from app.services import (
     onboarding,
     reply_engine,
     reply_format,
+    sentiment,
     state_store,
     structured_info,
     memory_store,
@@ -734,13 +735,20 @@ def _persist_exchange(
     db.add(log)
     db.flush()
 
-    flagged = reply_engine.is_negative(message_text)
+    assessed = sentiment.score_message(message_text)
+    flagged = assessed.flagged or reply_engine.is_negative(message_text)
+    if flagged and not assessed.flagged:
+        assessed_score = reply_engine.NEGATIVE_SCORE
+        severity = reply_engine.FLAG_SEVERITY
+    else:
+        assessed_score = assessed.score
+        severity = assessed.severity or reply_engine.FLAG_SEVERITY
+    log.sentiment_score = Decimal(str(assessed_score))
     if flagged:
-        log.sentiment_score = Decimal(str(reply_engine.NEGATIVE_SCORE))
         db.add(
             SentimentFlag(
                 log_id=log.log_id,
-                severity=reply_engine.FLAG_SEVERITY,
+                severity=severity,
                 resolved=False,
             )
         )
@@ -768,6 +776,7 @@ def _persist_exchange(
         "conversation_id": str(conversation.id),
         "log_id": str(log.log_id),
         "flagged": flagged,
+        "sentiment_score": assessed_score,
     }
 
 
