@@ -215,6 +215,108 @@ def send_buttons(
     return response.json()
 
 
+MAX_LIST_ROWS = 10
+MAX_LIST_ROW_TITLE = 24
+MAX_LIST_ROW_DESCRIPTION = 72
+MAX_LIST_BUTTON_TITLE = 20
+MAX_LIST_SECTION_TITLE = 24
+
+
+def _normalise_list_sections(sections) -> list[dict]:
+    cleaned: list[dict] = []
+    total = 0
+    for section in sections or ():
+        if not isinstance(section, dict):
+            continue
+        rows: list[dict] = []
+        for row in section.get("rows") or ():
+            if total >= MAX_LIST_ROWS:
+                break
+            if not isinstance(row, dict):
+                continue
+            row_id = " ".join(str(row.get("id") or "").split())[:200]
+            title = " ".join(str(row.get("title") or "").split())[:MAX_LIST_ROW_TITLE]
+            if not row_id or not title:
+                continue
+            entry = {"id": row_id, "title": title}
+            description = " ".join(str(row.get("description") or "").split())[
+                :MAX_LIST_ROW_DESCRIPTION
+            ]
+            if description:
+                entry["description"] = description
+            rows.append(entry)
+            total += 1
+        if not rows:
+            continue
+        section_title = " ".join(
+            str(section.get("title") or "Options").split()
+        )[:MAX_LIST_SECTION_TITLE]
+        cleaned.append({"title": section_title or "Options", "rows": rows})
+    return cleaned
+
+
+def send_list(
+    to_number: str,
+    body_text: str,
+    button_title: str,
+    sections,
+    header_text: str | None = None,
+    footer: str | None = None,
+) -> dict | None:
+    """Send a WhatsApp interactive list (up to 10 rows across sections)."""
+    body_text = _as_text(body_text).strip()
+    button_title = " ".join(str(button_title or "See options").split())[
+        :MAX_LIST_BUTTON_TITLE
+    ]
+    cleaned = _normalise_list_sections(sections)
+    if not body_text or not button_title or not cleaned:
+        logger.warning(
+            "Refusing to send list without text/button/rows to %s",
+            mask_phone(to_number),
+        )
+        return None
+    phone_number_id, access_token = _credentials()
+    if not phone_number_id or not access_token:
+        logger.info(
+            "WHATSAPP_PHONE_NUMBER_ID / WHATSAPP_ACCESS_TOKEN not set; "
+            "skipping list to %s",
+            mask_phone(to_number),
+        )
+        return None
+
+    interactive: dict = {
+        "type": "list",
+        "body": {"text": body_text[:1024]},
+        "action": {"button": button_title, "sections": cleaned},
+    }
+    header = " ".join(str(header_text or "").split())[:60]
+    if header:
+        interactive["header"] = {"type": "text", "text": header}
+    if footer:
+        interactive["footer"] = {"text": str(footer)[:60]}
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json",
+    }
+    body = {
+        "messaging_product": "whatsapp",
+        "to": to_number,
+        "type": "interactive",
+        "interactive": interactive,
+    }
+
+    try:
+        with httpx.Client(timeout=10) as client:
+            response = client.post(
+                _messages_url(phone_number_id), headers=headers, json=body
+            )
+        response.raise_for_status()
+        return response.json()
+    except Exception:  # noqa: BLE001 - caller falls back to a text menu
+        logger.exception("Failed to send interactive list to %s", mask_phone(to_number))
+        return None
+
+
 def is_configured() -> bool:
     """Whether the Meta WhatsApp Cloud API credentials are available."""
     phone_number_id, access_token = _credentials()

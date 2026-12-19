@@ -320,6 +320,12 @@ def _personal_reply(
             "registration",
         )
 
+    from app.services import faculty_service
+
+    faculty_reply = faculty_service.question_reply(db, message_text, student)
+    if faculty_reply is not None:
+        return faculty_reply
+
     if last_intent == "exam_schedule":
         hinted = exam_lookup.answer_hint(db, student, message_text)
         if hinted is not None:

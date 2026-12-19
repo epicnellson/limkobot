@@ -8,7 +8,7 @@ retrieval, then the free Groq LLM, then the static fallback.
 import re
 from difflib import SequenceMatcher
 
-from app.services import router_service, structured_info, timing
+from app.services import menu_service, router_service, structured_info, timing
 from app.services.llm_service import answer as llm_answer
 from app.services.rag_service import FALLBACK_TEXT, try_answer as rag_try_answer
 from app.services.reply_format import FLOW_END_TEXT, menu_block
@@ -54,8 +54,12 @@ KRIO_WELCOME_TEXT = (
     "1. Fees\n"
     "2. Ɛksam shɛdul\n"
     "3. Rɛjistrɛshɔn\n"
-    "4. Prɔgram dɛm\n"
-    "5. Kɔntakt ɔfis\n\n"
+    "4. Fakɔlti\n"
+    "5. Kɔntakt ɔfis\n"
+    "6. Fainans\n"
+    "7. Kakaton\n"
+    "8. Fil trip\n"
+    "9. Limnayt\n\n"
     "Ɔ yu kin rait yu kwɛstyɔn ɛn a go ɛp yu."
 )
 
@@ -88,6 +92,20 @@ def _last_bot_message_was_welcome(conversation_history: str | None) -> bool:
 def is_full_welcome(text: str | None) -> bool:
     """True when the reply is the first-contact welcome containing the menu."""
     return (text or "").strip() in (WELCOME_TEXT, KRIO_WELCOME_TEXT)
+
+
+_MENU_BLOCK_MARKER = "Reply a number:"
+
+
+def shows_menu_block(text: str | None) -> bool:
+    """True when a reply embeds the numbered text menu (welcome/menu request)."""
+    return _MENU_BLOCK_MARKER in (text or "")
+
+
+def menu_list_body(reply: str | None) -> str:
+    """Intro text for the interactive list (menu block stripped)."""
+    prefix = (reply or "").split(_MENU_BLOCK_MARKER, 1)[0].strip()
+    return prefix or "How can I help you today?"
 
 
 def _greeting_reply(
@@ -257,25 +275,17 @@ MENU_TRIGGERS = (
     "0",
 )
 
-_MENU_DIGIT = re.compile(r"^([0-5])[.)\]:]$")
-_MENU_OUT_OF_RANGE = re.compile(r"^([6-9])[.)\]:]?$")
+_MENU_DIGIT = re.compile(r"^([1-9])[.)\]:]?$")
+_MENU_OUT_OF_RANGE = re.compile(r"^([1-9]\d?)[.)\]:]?$")
 
 MENU = {
-    "1": {
-        "intent": "fees",
-    },
-    "2": {
-        "intent": "exam_schedule",
-    },
-    "3": {
-        "intent": "registration",
-    },
-    "4": {
-        "intent": "programmes",
-    },
-    "5": {
-        "intent": "help",
-    },
+    str(index): {
+        "key": item["key"],
+        "intent": item["intent"],
+        "mode": item["mode"],
+        "query": item.get("query"),
+    }
+    for index, item in enumerate(menu_service.default_items(), start=1)
 }
 
 
@@ -404,6 +414,11 @@ MENU_RAG_QUERIES = {
     "exam_schedule": "examination timetable and exam dates",
     "registration": "student portal registration and semester course registration steps",
     "programmes": "full list of programmes and courses offered",
+    "faculty": "departments, programmes offered, head of department and year leaders",
+    "finance": "finance office fees payment methods and contact",
+    "hackathon": "Limkokwing hackathon dates, venue, fees, registration and contacts",
+    "field_trip": "Limkokwing field trip dates, venue, fees, registration and contacts",
+    "limnight": "Limnight event dates, venue, fees, registration and contacts",
 }
 
 # Useful, stable answers for menu topics when the knowledge base has no match,
@@ -420,7 +435,12 @@ MENU_FALLBACKS = {
 
 
 def _topic_fallback(intent: str | None) -> str:
-    return MENU_FALLBACKS.get(intent or "") or FALLBACK_TEXT
+    if intent in MENU_FALLBACKS:
+        return MENU_FALLBACKS[intent]
+    for item in menu_service.default_items():
+        if item["intent"] == intent and item.get("fallback"):
+            return item["fallback"]
+    return FALLBACK_TEXT
 
 
 # Short follow-ups such as "yes" continue the previous topic instead of
@@ -794,7 +814,11 @@ def _is_menu_typo(word: str, trigger: str) -> bool:
 
 
 def is_menu_request(message_text: str) -> bool:
-    """True for menu keywords (menu/start/home/back/options/help) and typos."""
+    """True for menu keywords (menu/start/home/options/help) and typos.
+
+    ``back`` is only a menu trigger when sent alone; Part D routes it through
+    the navigation stack inside an active flow.
+    """
     raw = (message_text or "").lower().strip().strip(" .!?:,;")
     if not raw:
         return False
@@ -819,14 +843,49 @@ def is_menu_request(message_text: str) -> bool:
 
 
 def _menu_option(text: str) -> dict | None:
-    """Resolve ``1``, ``1.``, ``1)`` and similar dot-number menu forms."""
-    option = MENU.get(text)
-    if option is not None:
-        return option
-    match = _MENU_DIGIT.match(text)
-    if match is not None:
-        return MENU.get(match.group(1))
+    """Resolve a menu number against the current (possibly DB-edited) menu."""
+    cleaned = (text or "").strip()
+    match = _MENU_DIGIT.match(cleaned)
+    if match is None:
+        return None
+    items = menu_service.menu_items()
+    index = int(match.group(1)) - 1
+    if 0 <= index < len(items):
+        return items[index]
     return None
+
+
+def _menu_reply(
+    item: dict, student=None, conversation_history: str | None = None
+) -> tuple[str, str | None, str]:
+    """Build the reply for one selected menu entry."""
+    intent = item.get("intent")
+    mode = item.get("mode")
+    if mode == "support":
+        return _support_reply(student, conversation_history), intent, "menu"
+    if mode == "faculty":
+        from app.services import faculty_service
+
+        return faculty_service.menu_reply(student), intent, "menu"
+    if mode == "finance":
+        from app.services import finance_service
+
+        return finance_service.menu_reply(student), intent, "menu"
+    content = (item.get("content") or "").strip()
+    if mode == "content":
+        if content:
+            return content + "\n\n" + FLOW_END_TEXT, intent, "menu"
+        query = item.get("query")
+        reply = _rag_call(query, student, conversation_history) if query else None
+        return reply or _topic_fallback(intent), intent, "menu"
+    query = item.get("query") or MENU_RAG_QUERIES.get(intent or "")
+    if query:
+        reply = _rag_call(query, student, conversation_history) or _topic_fallback(
+            intent
+        )
+    else:
+        reply = content or _topic_fallback(intent)
+    return reply, intent, "menu"
 
 
 def _is_low_information(text: str) -> bool:
@@ -944,25 +1003,16 @@ def select_reply(
 
     menu_option = _menu_option(text)
     if menu_option:
-        intent = menu_option["intent"]
-        if intent == "help":
-            return _support_reply(student, conversation_history), intent, "menu"
-        rag_query = MENU_RAG_QUERIES.get(intent)
-        if rag_query:
-            reply = _rag_call(rag_query, student, conversation_history) or (
-                _topic_fallback(intent)
-            )
-        else:
-            reply = menu_option.get("reply") or _topic_fallback(intent)
-        return reply, intent, "menu"
+        return _menu_reply(menu_option, student, conversation_history)
 
     if is_menu_request(text):
         return WELCOME_TEXT, "menu", "menu"
 
     if _MENU_OUT_OF_RANGE.match(text):
+        count = max(menu_service.option_count(), 1)
         return (
-            "Please reply a number from 1 to 5 to choose a topic, or type your "
-            "question.",
+            f"Please reply a number from 1 to {count} to choose a topic, or type "
+            "your question.",
             None,
             "menu",
         )

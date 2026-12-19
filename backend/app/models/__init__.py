@@ -5,10 +5,13 @@ from app.models.chunk import Chunk
 from app.models.conversation import Conversation
 from app.models.conversation_log import ConversationLog
 from app.models.conversation_state import ConversationState
+from app.models.department import Department, DepartmentProgramme
 from app.models.document import Document
 from app.models.document_request import DocumentRequest
 from app.models.feedback import Feedback
+from app.models.finance_record import FinanceRecord
 from app.models.job import InboundMessage, Job
+from app.models.menu_item import MenuItem
 from app.models.message import Message
 from app.models.outbound_reply import OutboundReply
 from app.models.programme_alias import ProgrammeAlias
@@ -31,11 +34,15 @@ __all__ = [
     "Conversation",
     "ConversationLog",
     "ConversationState",
+    "Department",
+    "DepartmentProgramme",
     "Document",
     "DocumentRequest",
     "Feedback",
+    "FinanceRecord",
     "InboundMessage",
     "Job",
+    "MenuItem",
     "Message",
     "OutboundReply",
     "ProgrammeAlias",

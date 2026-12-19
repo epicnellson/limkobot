@@ -217,11 +217,11 @@ def test_unrelated_short_message_is_not_fuzzy_matched():
 
 
 def test_out_of_range_menu_number_gets_guidance():
-    reply, intent, routing = reply_engine.select_reply("6")
+    reply, intent, routing = reply_engine.select_reply("12")
 
     assert routing == "menu"
     assert intent is None
-    assert "1 to 5" in reply
+    assert "1 to 9" in reply
 
 
 def test_low_information_message_skips_llm(monkeypatch):

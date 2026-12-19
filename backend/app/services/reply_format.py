@@ -10,19 +10,15 @@ from __future__ import annotations
 
 import re
 
+from app.services import menu_service
+
 MAX_REPLY_CHARS = 1600
 # Timetables need room for every row; stay under WhatsApp's 4096-char text cap
 # and never split a row.
 SCHEDULE_MAX_REPLY_CHARS = 4000
 SCHEDULE_ROUTINGS = frozenset({"exam", "timetable"})
 
-MENU_OPTIONS = (
-    "1. Fees",
-    "2. Exam schedule",
-    "3. Registration",
-    "4. Programmes",
-    "5. Support",
-)
+MENU_OPTIONS = menu_service.menu_options()
 
 _FENCE_RE = re.compile(r"```[a-zA-Z0-9_-]*\n?")
 _HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+", re.MULTILINE)
@@ -34,8 +30,8 @@ FLOW_END_TEXT = "Anything else I can help with? Type *menu* for options."
 
 
 def menu_block() -> str:
-    """Return the canonical numbered menu shown on first contact or on request."""
-    return "Reply a number:\n" + "\n".join(MENU_OPTIONS)
+    """Return the numbered menu shown on first contact or on request."""
+    return menu_service.menu_text()
 
 
 def _normalise_markup(text: str) -> str:

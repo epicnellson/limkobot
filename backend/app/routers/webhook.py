@@ -16,6 +16,7 @@ from app.services import (
     job_queue,
     job_worker,
     llm_service,
+    menu_service,
     rate_limit,
     reply_engine,
     reply_format,
@@ -169,15 +170,32 @@ def _answer_and_persist(
         reply = reply[0] if reply else ""
     reply = reply_format.format_for_routing(reply, routing)
     with timing.timed("send"):
-        sent_buttons = False
-        if routing == "clarify" and input_type == "text":
-            sent_buttons = (
+        sent = False
+        if (
+            routing in ("menu", "welcome")
+            and input_type == "text"
+            and reply_engine.shows_menu_block(reply)
+        ):
+            rows = menu_service.list_rows()
+            if rows:
+                sent = (
+                    whatsapp_service.send_list(
+                        from_number,
+                        reply_engine.menu_list_body(reply),
+                        "See options",
+                        [{"title": "Topics", "rows": rows}],
+                        header_text="LimkoBot",
+                    )
+                    is not None
+                )
+        if not sent and routing == "clarify" and input_type == "text":
+            sent = (
                 whatsapp_service.send_buttons(
                     from_number, reply, reply_engine.FALLBACK_SUGGESTIONS
                 )
                 is not None
             )
-        if not sent_buttons:
+        if not sent:
             whatsapp_service.send_message(from_number, reply)
     with timing.timed("record_exchange"):
         chat_store.record_exchange(
@@ -496,7 +514,10 @@ def _build_job_payload(
         button_id = str(choice.get("id") or "")
         title = str(choice.get("title") or "")
         payload["text"] = chat_store.clean_text(
-            reply_engine.suggestion_query(button_id) or title or button_id
+            reply_engine.suggestion_query(button_id)
+            or menu_service.digit_for_id(button_id)
+            or title
+            or button_id
         )
     return payload
 

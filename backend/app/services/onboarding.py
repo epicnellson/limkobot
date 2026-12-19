@@ -283,6 +283,18 @@ def _resume_pending(db, student) -> tuple[str, str, str] | None:
         if answer is not None:
             student.pending_intent = None
             return answer
+    if pending == "finance" and db is not None:
+        from app.services import finance_service
+
+        answer = finance_service.resume_reply(db, student)
+        if answer is not None:
+            return answer
+    if pending == "faculty" and db is not None:
+        from app.services import faculty_service
+
+        answer = faculty_service.resume_reply(db, student)
+        if answer is not None:
+            return answer
     return None
 
 

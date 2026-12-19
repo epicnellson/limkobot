@@ -101,6 +101,25 @@ def test_personal_reply_name_returns_triple():
     assert reply[1:] == ("personal", "personal")
 
 
+def test_personal_reply_routes_faculty_questions(monkeypatch):
+    from app.services import class_lookup, faculty_service
+
+    monkeypatch.setattr(class_lookup, "ensure_identity", lambda db, student: None)
+    monkeypatch.setattr(
+        class_lookup, "apply_correction", lambda db, student, text: None
+    )
+    monkeypatch.setattr(
+        faculty_service,
+        "question_reply",
+        lambda db, text, student=None: ("Faculties here", "faculty", "faculty"),
+    )
+    student = _Student()
+
+    reply = chat_store._personal_reply(None, student, "who is the HOD of DICT")
+
+    assert reply == ("Faculties here", "faculty", "faculty")
+
+
 def test_personal_reply_hides_an_unverified_roster_name(monkeypatch):
     from app.services import verification
 
