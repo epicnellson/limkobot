@@ -29,6 +29,7 @@ _otp_requests = {}
 _last_intents = {}
 _whatsapp_verifications = {}
 _verification_locks = {}
+_registered_phones = set()
 
 OTP_TTL_SECONDS = 5 * 60
 OTP_MAX_ATTEMPTS = 5
@@ -76,6 +77,28 @@ def reset() -> None:
         _last_intents.clear()
         _whatsapp_verifications.clear()
         _verification_locks.clear()
+        _registered_phones.clear()
+
+
+def _normalize_phone(phone_number: str) -> str:
+    return str(phone_number or "").strip()
+
+
+def register_phone(phone_number: str) -> None:
+    """Add a phone to the fallback allow-list used when no database is configured."""
+    phone = _normalize_phone(phone_number)
+    if not phone:
+        return
+    with _lock:
+        _registered_phones.add(phone)
+
+
+def is_registered_phone(phone_number: str) -> bool:
+    phone = _normalize_phone(phone_number)
+    if not phone:
+        return False
+    with _lock:
+        return phone in _registered_phones
 
 
 def get_or_create_student(phone_number: str) -> dict:

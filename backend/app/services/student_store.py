@@ -17,6 +17,7 @@ from app.database import SessionLocal
 from app.models import DocumentRequest, Student, StudentOtp
 from app.services import memory_store
 from app.services.auth_service import generate_otp
+from app.services.privacy import mask_phone
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,55 @@ def _student_dict(student: Student) -> dict:
             student.created_at.isoformat() if student.created_at is not None else None
         ),
     }
+
+
+def register_phone(phone_number: str) -> None:
+    """Add a phone to the OTP allow-list in the memory fallback store."""
+    phone = str(phone_number or "").strip()
+    if not phone:
+        return
+    if not database_available():
+        memory_store.register_phone(phone)
+        return
+    try:
+        with SessionLocal() as db:
+            student = (
+                db.query(Student)
+                .filter(Student.phone_number == phone)
+                .one_or_none()
+            )
+            if student is not None and not student.registered_phone:
+                student.registered_phone = phone
+                db.commit()
+    except Exception:  # noqa: BLE001 - fallback allow-list still works
+        logger.exception(
+            "Could not register %s in the database; using stub allow-list",
+            mask_phone(phone),
+        )
+        memory_store.register_phone(phone)
+
+
+def is_registered_phone(phone_number: str) -> bool:
+    """Return True only for numbers already registered with the university."""
+    phone = str(phone_number or "").strip()
+    if not phone:
+        return False
+    if not database_available():
+        return memory_store.is_registered_phone(phone)
+    try:
+        with SessionLocal() as db:
+            found = (
+                db.query(Student.student_id)
+                .filter(Student.registered_phone == phone)
+                .first()
+            )
+            return found is not None
+    except Exception:  # noqa: BLE001 - never block on an allow-list lookup
+        logger.exception(
+            "Database registered-phone lookup failed for %s; using stub allow-list",
+            mask_phone(phone),
+        )
+        return memory_store.is_registered_phone(phone)
 
 
 def _get_or_create_student(db, phone_number: str) -> tuple[Student, bool]:
@@ -100,7 +150,10 @@ def request_otp(phone_number: str) -> dict:
     except OTPRequestRateLimited:
         raise
     except Exception:  # noqa: BLE001 - never block a student behind a DB hiccup
-        logger.exception("Database OTP request failed for %s; using stub store", phone_number)
+        logger.exception(
+            "Database OTP request failed for %s; using stub store",
+            mask_phone(phone_number),
+        )
         return memory_store.request_otp(phone_number)
 
 
@@ -147,7 +200,10 @@ def verify_otp(phone_number: str, code: str) -> dict | None:
             db.commit()
             return _student_dict(student)
     except Exception:  # noqa: BLE001 - never block a student behind a DB hiccup
-        logger.exception("Database OTP verify failed for %s; using stub store", phone_number)
+        logger.exception(
+            "Database OTP verify failed for %s; using stub store",
+            mask_phone(phone_number),
+        )
         return memory_store.verify_otp(phone_number, code)
 
 
@@ -190,7 +246,8 @@ def create_document_request(phone_number: str, doc_type: str) -> dict:
             }
     except Exception:  # noqa: BLE001 - never block a student behind a DB hiccup
         logger.exception(
-            "Database document request failed for %s; using stub store", phone_number
+            "Database document request failed for %s; using stub store",
+            mask_phone(phone_number),
         )
         return memory_store.create_document_request(phone_number, doc_type)
 
@@ -227,6 +284,6 @@ def list_document_requests(phone_number: str) -> list[dict]:
     except Exception:  # noqa: BLE001 - never block a student behind a DB hiccup
         logger.exception(
             "Database document request list failed for %s; using stub store",
-            phone_number,
+            mask_phone(phone_number),
         )
         return memory_store.list_document_requests(phone_number)

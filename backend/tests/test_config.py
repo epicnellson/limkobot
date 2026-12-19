@@ -39,7 +39,29 @@ def test_production_requires_jwt_secret(monkeypatch):
 
 def test_production_requires_whatsapp_app_secret(monkeypatch):
     monkeypatch.setattr(settings, "ENVIRONMENT", "production")
-    monkeypatch.setattr(settings, "JWT_SECRET_KEY", "a-strong-secret-value")
+    monkeypatch.setattr(settings, "JWT_SECRET_KEY", "a-strong-secret-value-that-is-long-enough")
     monkeypatch.delenv("WHATSAPP_APP_SECRET", raising=False)
     with pytest.raises(RuntimeError, match="WHATSAPP_APP_SECRET"):
         _check_production_secrets()
+
+
+def test_production_rejects_short_jwt_secret(monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "JWT_SECRET_KEY", "x" * 31)
+    monkeypatch.setenv("WHATSAPP_APP_SECRET", "abc")
+    with pytest.raises(RuntimeError, match="JWT_SECRET_KEY"):
+        _check_production_secrets()
+
+
+def test_production_accepts_32_character_jwt_secret(monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "JWT_SECRET_KEY", "x" * 32)
+    monkeypatch.setenv("WHATSAPP_APP_SECRET", "abc")
+    _check_production_secrets()
+
+
+def test_development_allows_weak_secret(monkeypatch):
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    monkeypatch.setattr(settings, "JWT_SECRET_KEY", "short")
+    monkeypatch.delenv("WHATSAPP_APP_SECRET", raising=False)
+    _check_production_secrets()

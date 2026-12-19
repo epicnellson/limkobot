@@ -17,6 +17,7 @@ from app.config import settings
 from app.database import Base, SessionLocal, engine
 from app.models import User
 from app.services.auth_service import hash_password
+from app.services.privacy import mask_email
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ def ensure_admin(db: Session) -> User | None:
         if not user.hashed_password:
             user.hashed_password = hash_password(password)
             db.commit()
-            logger.info("Set password for existing account %s", email)
+            logger.info("Set password for existing account %s", mask_email(email))
         return user
 
     user = User(
@@ -50,7 +51,7 @@ def ensure_admin(db: Session) -> User | None:
     db.add(user)
     db.commit()
     db.refresh(user)
-    logger.info("Seeded admin account %s", email)
+    logger.info("Seeded admin account %s", mask_email(email))
     return user
 
 

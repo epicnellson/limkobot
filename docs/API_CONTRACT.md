@@ -26,11 +26,19 @@ Field names match the implemented schema (see [`docs/SYSTEM_SPECS.md`](./SYSTEM_
 | 10 | POST  | `/auth/staff/login`  | No   | Dashboard staff login (email + password) -> JWT              |
 | 11 | GET   | `/auth/me`           | Yes  | Current account (accepts a staff JWT or a student JWT)       |
 | 12 | GET   | `/documents`         | Yes  | Admin: list knowledge-base documents (CRUD is admin-only)    |
+| 13 | POST  | `/auth/staff/unlock` | Yes  | Admin: clear staff login throttling for an email (and optional IP) |
 
-**Yes** = `Authorization: Bearer <token>`. Admin routes (`/admin/*`, `/documents` CRUD) require a
-staff token whose `role` is `admin` (**403** otherwise). `/chat/ask`, `/documents/request` and
-`/documents/status` require a **student** JWT (24-hour token from `/auth/otp/verify`) and only
-accept the caller's own `phone_number` (**403** when the payload names another number).
+**Yes** = `Authorization: Bearer <token>`. Admin routes (`/admin/*`, `/documents` CRUD,
+`/auth/staff/unlock`) require a staff token whose `role` is `admin` (**403** otherwise).
+`/chat/ask`, `/documents/request` and `/documents/status` require a **student** JWT
+(24-hour token from `/auth/otp/verify`) and only accept the caller's own `phone_number`
+(**403** when the payload names another number).
+
+**Client IP behind the proxy:** authentication limits use `X-Forwarded-For` only for its
+right-most non-empty entry (the hop appended by Render's proxy), falling back to the socket
+peer when the header is absent or blank. Left-most entries are client-controlled and ignored.
+Production startup also requires `JWT_SECRET_KEY` to be at least 32 characters and non-default
+(alongside `WHATSAPP_APP_SECRET`).
 
 ---
 
@@ -100,9 +108,16 @@ Response — **200** (schema `OTPRequestSent`):
 | `status`             | string | `"sent"`              |
 | `expires_in_minutes` | int  | `5`                     |
 
-Server-side: upsert `students` row on `phone_number` (new rows start `otp_verified=false`),
-generate a 6-digit code, store it in the `student_otps` table (`code_hash`, `expires_at` 5 min, `used=false`),
-then send the code **over WhatsApp** via `send_message()` (never email).
+Server-side: the response is identical for every valid E.164 number so it does not reveal
+whether a number is registered. Rate limits are applied first:
+per-phone 3/minute and 10/hour, per-IP 10/10 minutes. Over a limit returns **429**
+`{"detail": "Too many verification requests. Please try again later."}`.
+
+For a **registered** number (`students.registered_phone == phone_number`) a background task
+upserts the `students` row (new rows start `otp_verified=false`), generates a 6-digit code,
+stores it in `student_otps` (`code_hash`, `expires_at` 5 min, `used=false`) and sends the code
+**over WhatsApp** via `send_message()` (never email). Unregistered numbers get the same **200**
+response but no student row, OTP, or WhatsApp message is created.
 
 ---
 
@@ -127,6 +142,9 @@ Response — **200** (schema `OTPVerified`):
 
 Server-side: match an unexpired, **unused** code in `student_otps` for that student → mark it `used`,
 set `students.otp_verified=true`, issue the JWT (protect endpoints via `get_current_student()`).
+Rate limits apply before verification: per-IP 20/15 minutes and per-phone 10/15 minutes; over a
+limit returns **429** `{"detail": "Too many verification attempts. Please try again later."}`.
+On success the phone's verification-attempt counter is cleared (the IP cap remains).
 Errors: **401** invalid/expired/used code, unknown phone, malformed/missing JWT.
 
 ---
@@ -300,13 +318,34 @@ Response **200** (`StaffLoginResponse`):
 
 The first administrator is seeded at startup from `ADMIN_EMAIL` / `ADMIN_PASSWORD`
 (optional `ADMIN_PHONE`, `ADMIN_NAME`) whenever `DATABASE_URL` is set; tables are created then too.
-Errors: **401** unknown email or wrong password, **503** database not configured.
+Login is throttled before the password check: per-email 5 attempts / 15 minutes and per-IP 10
+attempts / 15 minutes. Over a limit returns **429**
+`{"detail": "Too many login attempts. Please try again later."}` (same for unknown accounts).
+A successful login clears that email's failure counter.
+Errors: **401** unknown email or wrong password, **429** throttled, **503** database not configured.
 
 Login succeeds for any staff role; each admin route then enforces `role == "admin"` itself.
 
 ---
 
-## 11. `GET /auth/me` - current account
+## 12. `POST /auth/staff/unlock` - clear staff login throttling
+
+Auth: **Yes** (admin token)
+
+Request body (`StaffUnlock`):
+
+| Field   | Type   | Required | Constraint                     |
+|---------|--------|----------|--------------------------------|
+| `email` | string | Yes      | 3-120 chars, case-insensitive  |
+| `ip`    | string | No       | Up to 64 chars (right-most proxy entry or socket peer) |
+
+Response **200**: `{"status": "unlocked"}`. Clears the email's login attempt windows and,
+when `ip` is supplied, that IP's login attempt window. Errors: **401** missing/invalid token,
+**403** non-admin token, **503** database not configured while resolving the staff token.
+
+---
+
+## 13. `GET /auth/me` - current account
 
 Auth: **Yes**
 
@@ -335,9 +374,10 @@ resolving a staff token.
 |------|---------------------------------------------------------|---------------------------------------|
 | 400  | Bad payload                                             | `otp/verify` (phone E.164 / code format) |
 | 401  | Invalid/expired/used OTP, unknown phone, missing/invalid JWT | `otp/verify`, `admin/*`          |
-| 403  | Wrong verify token, non-admin on an admin route, or `phone_number` not owned by the token | webhook GET, `admin/*`, `chat/ask`, `documents/request\|status` |
+| 403  | Wrong verify token, non-admin on an admin route, or `phone_number` not owned by the token | webhook GET, `admin/*`, `auth/staff/unlock`, `chat/ask`, `documents/request\|status` |
 | 404  | Phone/user/conversation/message unknown                 | `chat/ask`, `messages`                |
 | 413  | Uploaded knowledge-base file too large                  | `admin/knowledge-base`                |
+| 429  | Throttled: generic "too many ..." detail                | `auth/otp/request`, `auth/otp/verify`, `auth/staff/login` |
 | 503  | Database is not configured (no `DATABASE_URL`)          | `auth/staff/login`, `admin/*`, `documents` CRUD |
 | 422  | Pydantic validation failure (field/type/pattern)        | Any JSON body                         |
 
@@ -346,9 +386,9 @@ resolving a staff token.
 | Endpoint(s)                                    | Table(s) touched                       |
 |------------------------------------------------|----------------------------------------|
 | `GET/POST /webhook/whatsapp`                   | `students`, `conversation_logs`        |
-| `POST /auth/otp/request`, `/auth/otp/verify`   | `students`, `student_otps`             |
+| `POST /auth/otp/request`, `/auth/otp/verify`   | `students`, `student_otps`, `rate_limit_hits` |
 | `POST /chat/ask`                               | `conversation_logs`, `sentiment_flags` |
 | `POST /documents/request`, `GET /documents/status` | `document_requests`               |
 | `POST /admin/knowledge-base`                   | `documents`, `chunks`                  |
 | `GET /admin/flags`                             | `sentiment_flags`, `conversation_logs` |
-| `POST /auth/staff/login`, `GET /auth/me`        | `users` (staff) / `students` (student token) |
+| `POST /auth/staff/login`, `POST /auth/staff/unlock`, `GET /auth/me` | `users` (staff) / `students` (student token), `rate_limit_hits` |

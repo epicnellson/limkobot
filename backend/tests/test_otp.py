@@ -9,6 +9,7 @@ PHONE = "+260760222222"
 
 def setup_function(_):
     memory_store.reset()
+    memory_store.register_phone(PHONE)
 
 
 def test_request_otp_sends_whatsapp_and_stores_code(monkeypatch):

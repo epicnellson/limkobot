@@ -54,3 +54,8 @@ class StaffLoginResponse(BaseModel):
     token_type: str = "bearer"
     expires_in: int
     user: UserOut
+
+
+class StaffUnlock(BaseModel):
+    email: str = Field(..., min_length=3, max_length=120)
+    ip: str | None = Field(default=None, max_length=64)

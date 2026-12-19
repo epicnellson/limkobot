@@ -11,6 +11,7 @@ PHONE = "+260760333333"
 
 def setup_function(_):
     memory_store.reset()
+    memory_store.register_phone(PHONE)
 
 
 def _headers() -> dict:

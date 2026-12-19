@@ -83,6 +83,7 @@ def _as_admin():
 
 
 def _student_headers(phone_number: str) -> dict:
+    memory_store.register_phone(phone_number)
     client.post("/auth/otp/request", json={"phone_number": phone_number})
     code = memory_store.get_active_otp(phone_number)["code"]
     verified = client.post(

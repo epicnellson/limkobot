@@ -27,6 +27,7 @@ from app.schemas.support import (
     SupportTicketOut,
 )
 from app.services import support_service, voice_service, whatsapp_service
+from app.services.privacy import mask_phone
 
 logger = logging.getLogger(__name__)
 
@@ -229,7 +230,7 @@ def reply_to_ticket(
         )
 
     if not whatsapp_service.send_message(user.phone, body):
-        logger.warning("WhatsApp reply could not be delivered to %s", user.phone)
+        logger.warning("WhatsApp reply could not be delivered to %s", mask_phone(user.phone))
 
     message = _store_agent_message(db, ticket, admin, body, "text")
     return _message_dict(message)
@@ -272,7 +273,7 @@ async def reply_with_voice(
     )
     delivered = whatsapp_service.send_audio(user.phone, media_id) if media_id else None
     if not delivered:
-        logger.warning("WhatsApp voice note could not be delivered to %s", user.phone)
+        logger.warning("WhatsApp voice note could not be delivered to %s", mask_phone(user.phone))
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="WhatsApp could not deliver the voice note; please retry",

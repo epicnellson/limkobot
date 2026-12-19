@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from app.bootstrap import init_database
-from app.config import settings
+from app.config import JWT_SECRET_MIN_LENGTH, settings
 from app.database import engine, warm_pool
 from app.services import job_worker, timing, voice_service
 from app.routers import (
@@ -47,9 +47,13 @@ def _check_production_secrets() -> None:
     """Refuse to boot production with default secrets or unsigned webhooks."""
     if settings.ENVIRONMENT not in _PRODUCTION_ENVIRONMENTS:
         return
-    if settings.JWT_SECRET_KEY in _DEFAULT_JWT_SECRETS:
+    if (
+        settings.JWT_SECRET_KEY in _DEFAULT_JWT_SECRETS
+        or len(settings.JWT_SECRET_KEY or "") < JWT_SECRET_MIN_LENGTH
+    ):
         raise RuntimeError(
-            "JWT_SECRET_KEY must be set to a strong secret when ENVIRONMENT=production"
+            "JWT_SECRET_KEY must be set to a strong secret of at least "
+            f"{JWT_SECRET_MIN_LENGTH} characters when ENVIRONMENT=production"
         )
     if not os.getenv("WHATSAPP_APP_SECRET", "").strip():
         raise RuntimeError(

@@ -1,11 +1,17 @@
-"""Per-sender inbound rate limiting for the WhatsApp webhook.
+"""Per-sender inbound rate limiting and shared action throttling.
 
 The limiter counts messages in process memory and, when a database is
 configured, also in a shared ``rate_limit_hits`` table so every Render instance
 sees the same window. The database check is best-effort: a hiccup allows the
 message instead of dropping a student's traffic.
+
+Authentication actions (OTP requests/verifies, staff login) use HMAC-hashed
+keys so raw phone numbers, emails and IPs are never stored in the table or
+logged on failure.
 """
 
+import hashlib
+import hmac
 import logging
 import threading
 import time
@@ -17,11 +23,27 @@ from sqlalchemy import func, text
 from app.config import settings
 from app.database import SessionLocal, engine
 from app.models import RateLimitHit
+from app.services.privacy import mask_identifier
 
 logger = logging.getLogger(__name__)
 
 _PRUNE_EVERY = 200
 _prune_counter = 0
+
+
+def hash_identifier(value: str) -> str:
+    """Return a stable keyed digest for a phone, email or IP address."""
+    secret = str(getattr(settings, "JWT_SECRET_KEY", "") or "limkobot").encode(
+        "utf-8"
+    )
+    return hmac.new(secret, str(value or "").strip().encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def action_key(scope: str, identifier: str, window_seconds: float) -> str:
+    """Build a bounded, non-PII key for one action window."""
+    window = max(1, int(window_seconds))
+    key = f"{scope}:{window}:{hash_identifier(identifier)}"
+    return key[:120]
 
 
 class RateLimiter(Protocol):
@@ -79,6 +101,8 @@ class PostgresRateLimiter:
     def allow(self, sender: str, limit: int, window_seconds: float) -> bool | None:
         if SessionLocal is None:
             return None
+        if limit <= 0:
+            return True
         global _prune_counter
         try:
             with SessionLocal() as db:
@@ -111,7 +135,9 @@ class PostgresRateLimiter:
                 return True
         except Exception:  # noqa: BLE001 - a DB hiccup must not drop messages
             logger.warning(
-                "Shared rate-limit check failed for %s; allowing", sender, exc_info=True
+                "Shared rate-limit check failed for %s; allowing",
+                mask_identifier(sender),
+                exc_info=True,
             )
             return None
 
@@ -121,6 +147,8 @@ class PostgresRateLimiter:
 
 _limiter = SlidingWindowLimiter(0, 60)
 _shared_limiter = PostgresRateLimiter()
+_action_hits: dict[str, list[float]] = {}
+_action_lock = threading.Lock()
 
 
 def _sync_config() -> tuple[int, float]:
@@ -145,6 +173,69 @@ def _allow_shared(sender: str, limit: int, window_seconds: float) -> bool | None
     return _shared_limiter.allow(sender, limit, window_seconds)
 
 
+def _allow_local_action(key: str, limit: int, window_seconds: float) -> bool:
+    now = time.monotonic()
+    cutoff = now - window_seconds
+    with _action_lock:
+        hits = [hit for hit in _action_hits.get(key, ()) if hit > cutoff]
+        if len(hits) >= limit:
+            _action_hits[key] = hits
+            return False
+        hits.append(now)
+        _action_hits[key] = hits
+        return True
+
+
+def allow_action(
+    scope: str, identifier: str, limit: int, window_seconds: float
+) -> bool:
+    """Allow one auth action if under both local and shared limits."""
+    if limit <= 0:
+        return True
+    key = action_key(scope, identifier, window_seconds)
+    shared = _allow_shared(key, limit, window_seconds)
+    if shared is False:
+        return False
+    if shared is None:
+        return _allow_local_action(key, limit, window_seconds)
+    # Keep local windows in sync for fast rejection if the DB later hiccups.
+    return _allow_local_action(key, limit, window_seconds)
+
+
+def clear_action(scope: str, identifier: str) -> None:
+    """Clear every window for one scope+identifier after a success or unlock."""
+    digest = hash_identifier(identifier)
+    prefix = f"{scope}:"
+    suffix = f":{digest}"
+    with _action_lock:
+        stale = [
+            key
+            for key in _action_hits
+            if key.startswith(prefix) and key.endswith(suffix)
+        ]
+        for key in stale:
+            _action_hits.pop(key, None)
+    if SessionLocal is None:
+        return
+    try:
+        escaped_prefix = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        escaped_suffix = suffix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        with SessionLocal() as db:
+            db.query(RateLimitHit).filter(
+                RateLimitHit.sender.like(
+                    f"{escaped_prefix}%{escaped_suffix}", escape="\\"
+                )
+            ).delete(synchronize_session=False)
+            db.commit()
+    except Exception:  # noqa: BLE001 - clearing is best-effort
+        logger.warning(
+            "Could not clear shared rate-limit action %s for %s",
+            scope,
+            mask_identifier(identifier),
+            exc_info=True,
+        )
+
+
 def allow_inbound(from_number: str) -> bool:
     """Return True when this sender is under the inbound message limit."""
     if not getattr(settings, "RATE_LIMIT_ENABLED", True):
@@ -154,7 +245,8 @@ def allow_inbound(from_number: str) -> bool:
     if limit <= 0:
         return True
 
-    sender = str(from_number)
+    # Hash the sender so raw phone numbers never land in rate_limit_hits.
+    sender = f"inbound:{hash_identifier(str(from_number))}"
     # Reject a known flood before touching the database.
     if not _limiter.allow(sender):
         return False
@@ -166,3 +258,5 @@ def allow_inbound(from_number: str) -> bool:
 
 def reset() -> None:
     _limiter.reset()
+    with _action_lock:
+        _action_hits.clear()

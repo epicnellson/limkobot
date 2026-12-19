@@ -207,6 +207,24 @@ def test_reply_requires_claim():
     assert response.status_code == 409
 
 
+def test_reply_delivery_failure_logs_masked_phone(monkeypatch, caplog):
+    ticket, student, admin, _, session = _fixture("assigned")
+    _use_db(session)
+    _as_admin(admin)
+    monkeypatch.setattr(whatsapp_service, "send_message", lambda to, text: False)
+
+    with caplog.at_level("WARNING", logger="app.routers.support"):
+        response = client.post(
+            f"/admin/support/tickets/{ticket.id}/messages", json={"body": "Hello"}
+        )
+
+    assert response.status_code == 201
+    assert student.phone not in caplog.text
+    from app.services.privacy import mask_phone
+
+    assert mask_phone(student.phone) in caplog.text
+
+
 def test_canned_replies():
     app.dependency_overrides[get_current_account] = lambda: SimpleNamespace(
         role="admin"

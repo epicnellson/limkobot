@@ -96,3 +96,71 @@ def test_shared_limiter_unavailable_without_database(monkeypatch):
     monkeypatch.setattr(rate_limit, "SessionLocal", None)
 
     assert rate_limit._allow_shared("sender", 1, 60) is None
+
+
+def test_allow_action_blocks_after_limit_and_resets(monkeypatch):
+    monkeypatch.setattr(rate_limit, "SessionLocal", None)
+    rate_limit.reset()
+    try:
+        assert rate_limit.allow_action("test_action", "+260760000001", 2, 60) is True
+        assert rate_limit.allow_action("test_action", "+260760000001", 2, 60) is True
+        assert rate_limit.allow_action("test_action", "+260760000001", 2, 60) is False
+        assert rate_limit.allow_action("test_action", "+260760000002", 2, 60) is True
+    finally:
+        rate_limit.reset()
+
+
+def test_clear_action_clears_only_matching_scope_and_identifier(monkeypatch):
+    monkeypatch.setattr(rate_limit, "SessionLocal", None)
+    rate_limit.reset()
+    try:
+        assert rate_limit.allow_action("scope_a", "alice@example.com", 1, 60) is True
+        assert rate_limit.allow_action("scope_a", "alice@example.com", 1, 60) is False
+        assert rate_limit.allow_action("scope_b", "alice@example.com", 1, 60) is True
+        assert rate_limit.allow_action("scope_a", "bob@example.com", 1, 60) is True
+
+        rate_limit.clear_action("scope_a", "alice@example.com")
+
+        assert rate_limit.allow_action("scope_a", "alice@example.com", 1, 60) is True
+        assert rate_limit.allow_action("scope_b", "alice@example.com", 1, 60) is False
+        assert rate_limit.allow_action("scope_a", "bob@example.com", 1, 60) is False
+    finally:
+        rate_limit.reset()
+
+
+def test_action_keys_hash_identifiers_and_store_no_raw_pii(monkeypatch):
+    factory = _sqlite_session(monkeypatch)
+    rate_limit.reset()
+    try:
+        assert rate_limit.allow_action("otp_action", "+260760123456", 3, 60) is True
+        with factory() as db:
+            rows = db.query(RateLimitHit).all()
+        assert len(rows) == 1
+        stored = rows[0].sender
+        assert stored.startswith("otp_action:60:")
+        assert "+260760123456" not in stored
+        assert len(stored) <= 120
+        assert stored == rate_limit.action_key("otp_action", "+260760123456", 60)
+
+        rate_limit.clear_action("otp_action", "+260760123456")
+        with factory() as db:
+            assert db.query(RateLimitHit).count() == 0
+    finally:
+        rate_limit.reset()
+
+
+def test_allow_inbound_stores_hashed_sender(monkeypatch):
+    factory = _sqlite_session(monkeypatch)
+    rate_limit.reset()
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(settings, "RATE_LIMIT_PER_MINUTE", 5)
+    monkeypatch.setattr(settings, "RATE_LIMIT_WINDOW_SECONDS", 60)
+    try:
+        assert rate_limit.allow_inbound("+260760999999") is True
+        with factory() as db:
+            rows = db.query(RateLimitHit).all()
+        assert len(rows) == 1
+        assert "+260760999999" not in rows[0].sender
+        assert rows[0].sender.startswith("inbound:")
+    finally:
+        rate_limit.reset()

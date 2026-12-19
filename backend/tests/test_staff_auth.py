@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.database import get_db
+from app.routers import auth
 from app.services import auth_service, memory_store
 from main import app
 
@@ -61,6 +62,7 @@ def _use_db(user):
 
 
 def _student_headers(phone_number: str) -> dict:
+    memory_store.register_phone(phone_number)
     client.post("/auth/otp/request", json={"phone_number": phone_number})
     code = memory_store.get_active_otp(phone_number)["code"]
     verified = client.post(
@@ -178,3 +180,103 @@ def test_documents_list_rejects_non_admin_token():
 
     response = client.get("/documents", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 403
+
+
+def test_staff_login_locks_after_five_failures_and_admin_unlock_restores():
+    user = _user()
+    _use_db(user)
+    email = "admin@limkobot.test"
+
+    for _ in range(5):
+        response = client.post(
+            "/auth/staff/login", json={"email": email, "password": "wrong-password"}
+        )
+        assert response.status_code == 401
+
+    blocked = client.post(
+        "/auth/staff/login", json={"email": email, "password": PASSWORD}
+    )
+    assert blocked.status_code == 429
+    assert blocked.json() == {"detail": auth.STAFF_LOGIN_GENERIC_DETAIL}
+
+    admin_token = auth_service.create_access_token(
+        str(user.id), user.phone, "admin"
+    )
+    unlocked = client.post(
+        "/auth/staff/unlock",
+        json={"email": email, "ip": "testclient"},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert unlocked.status_code == 200
+    assert unlocked.json() == {"status": "unlocked"}
+
+    restored = client.post(
+        "/auth/staff/login", json={"email": email, "password": PASSWORD}
+    )
+    assert restored.status_code == 200
+
+
+def test_staff_login_success_clears_email_failure_counter():
+    user = _user()
+    _use_db(user)
+    email = user.email
+
+    for _ in range(4):
+        response = client.post(
+            "/auth/staff/login", json={"email": email, "password": "wrong-password"}
+        )
+        assert response.status_code == 401
+
+    assert (
+        client.post(
+            "/auth/staff/login", json={"email": email, "password": PASSWORD}
+        ).status_code
+        == 200
+    )
+
+    for _ in range(5):
+        response = client.post(
+            "/auth/staff/login", json={"email": email, "password": "wrong-password"}
+        )
+        assert response.status_code == 401
+
+
+def test_staff_login_ip_limit_blocks_after_ten_attempts():
+    _use_db(None)
+
+    for index in range(10):
+        response = client.post(
+            "/auth/staff/login",
+            json={
+                "email": f"unknown{index}@limkobot.test",
+                "password": "wrong-password",
+            },
+        )
+        assert response.status_code == 401, (index, response.text)
+
+    blocked = client.post(
+        "/auth/staff/login",
+        json={"email": "another@limkobot.test", "password": "wrong-password"},
+    )
+    assert blocked.status_code == 429
+    assert blocked.json() == {"detail": auth.STAFF_LOGIN_GENERIC_DETAIL}
+
+
+def test_staff_unlock_requires_admin_role():
+    _use_db(_user(role="student", email="student@limkobot.test"))
+    student = _user(role="student", email="student@limkobot.test")
+    token = auth_service.create_access_token(
+        str(student.id), student.phone, "student"
+    )
+
+    unauth = client.post(
+        "/auth/staff/unlock", json={"email": "admin@limkobot.test"}
+    )
+    assert unauth.status_code == 401
+
+    forbidden = client.post(
+        "/auth/staff/unlock",
+        json={"email": "admin@limkobot.test"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert forbidden.status_code == 403
