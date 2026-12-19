@@ -1023,7 +1023,13 @@ def select_reply(
             for name in matched
             if name in RAG_FIRST_INTENTS or name == "support"
         ]
-        if chosen in ("greeting", "identity") and topics:
+        if chosen == "identity":
+            # "are you human" also matches the support keyword "human"; the
+            # identity question must win unless a real topic was asked too.
+            topic = next((name for name in topics if name in RAG_FIRST_INTENTS), None)
+            if topic:
+                chosen = topic
+        elif chosen == "greeting" and topics:
             chosen = topics[0]
         if chosen == "greeting":
             return (

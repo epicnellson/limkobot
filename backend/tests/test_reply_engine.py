@@ -539,3 +539,21 @@ def test_select_reply_forwards_history_to_llm(monkeypatch):
 def test_unsupported_text_mentions_images_and_locations():
     assert "images" in reply_engine.UNSUPPORTED_TEXT
     assert "locations" in reply_engine.UNSUPPORTED_TEXT
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["Who are you?", "what can you do", "What is LimkoBot?", "are you human"],
+)
+def test_identity_questions_answer_without_retrieval(monkeypatch, message):
+    def _no_rag(*args, **kwargs):
+        raise AssertionError("identity questions must not call RAG")
+
+    monkeypatch.setattr(reply_engine, "rag_try_answer", _no_rag)
+    monkeypatch.setattr(reply_engine, "_rag_call", _no_rag)
+
+    reply, intent, routing = reply_engine.select_reply(message)
+
+    assert intent == "identity"
+    assert routing == "rule"
+    assert reply == reply_engine.IDENTITY_TEXT
