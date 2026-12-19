@@ -297,3 +297,51 @@ def test_try_answer_forwards_conversation_history(monkeypatch):
 
     assert result == "Answer"
     assert captured["history"] == "Student: hi\nLimkoBot: hello"
+
+
+def test_pipeline_closes_owned_session_when_retrieval_raises(monkeypatch):
+    class _Db:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    db = _Db()
+    monkeypatch.setattr(rag_service, "SessionLocal", lambda: db)
+    monkeypatch.setattr(rag_service.structured_info, "answer", lambda *a, **k: None)
+    monkeypatch.setattr(rag_service.answer_cache, "get", lambda *a, **k: None)
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("pooler down")
+
+    monkeypatch.setattr(rag_service.retrieval, "search", _boom)
+
+    assert rag_service._run_pipeline("fees", None, None) is None
+    assert db.closed is True
+
+
+def test_run_with_timeout_releases_slot_after_abandoned_worker(monkeypatch):
+    import time
+
+    monkeypatch.setattr(rag_service.settings, "RAG_TIMEOUT_SECONDS", 0.2)
+
+    def slow_pipeline(*args, **kwargs):
+        time.sleep(0.5)
+        return "late answer"
+
+    monkeypatch.setattr(rag_service, "_run_pipeline", slow_pipeline)
+
+    started = time.monotonic()
+    assert rag_service._run_with_timeout("fees", None) is None
+    assert time.monotonic() - started < 0.5
+
+    deadline = time.monotonic() + 3
+    acquired = False
+    while time.monotonic() < deadline:
+        if rag_service._MAX_CONCURRENT.acquire(blocking=False):
+            acquired = True
+            break
+        time.sleep(0.02)
+
+    assert acquired is True
+    rag_service._MAX_CONCURRENT.release()

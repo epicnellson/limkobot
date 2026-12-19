@@ -8,7 +8,7 @@ from sqlalchemy import text
 
 from app.bootstrap import init_database
 from app.config import settings
-from app.database import engine
+from app.database import engine, warm_pool
 from app.services import job_worker, timing, voice_service
 from app.routers import (
     admin,
@@ -67,6 +67,12 @@ async def lifespan(_app: FastAPI):
         timing.seconds_since_start(),
     )
     init_database()
+    # Pay the TLS/pooler handshake at boot instead of on the first WhatsApp
+    # message, where it competes with the RAG timeout.
+    try:
+        warm_pool()
+    except Exception as exc:  # noqa: BLE001 - pre-warm must never block boot
+        logger.warning("Could not pre-warm database pool: %s", exc)
     _check_production_secrets()
     if not (settings.OPENAI_API_KEY or settings.GROQ_API_KEY):
         logger.warning(

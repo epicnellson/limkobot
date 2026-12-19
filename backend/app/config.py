@@ -36,11 +36,33 @@ class Settings:
     SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 
     DATABASE_URL = _database_url()
-    DB_POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "10"))
-    DB_MAX_OVERFLOW = int(os.getenv("DB_MAX_OVERFLOW", "10"))
+    # Keep pool_size + max_overflow below the pooler's client limit. Supabase's
+    # transaction pooler (port 6543) defaults to a small per-project cap, and
+    # several Render instances share it, so 5 + 5 per instance is safer than the
+    # old 10 + 10. Override per deployment if the plan allows more.
+    DB_POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "5"))
+    DB_MAX_OVERFLOW = int(os.getenv("DB_MAX_OVERFLOW", "5"))
     DB_POOL_TIMEOUT_SECONDS = int(os.getenv("DB_POOL_TIMEOUT_SECONDS", "20"))
     DB_POOL_RECYCLE_SECONDS = int(os.getenv("DB_POOL_RECYCLE_SECONDS", "1800"))
     DB_CONNECT_TIMEOUT_SECONDS = int(os.getenv("DB_CONNECT_TIMEOUT_SECONDS", "5"))
+    # Server-side ceiling for every statement on a pooled connection. A cold or
+    # overloaded pooler otherwise lets a single query hang for 10s+ while the
+    # RAG timeout abandons the thread and leaks a checked-out connection.
+    DB_STATEMENT_TIMEOUT_MS = int(os.getenv("DB_STATEMENT_TIMEOUT_MS", "5000"))
+    # Kill a session that checked out a connection and then stalled mid
+    # transaction, so the pooler cannot accumulate idle-in-transaction slots.
+    DB_IDLE_TX_TIMEOUT_MS = int(os.getenv("DB_IDLE_TX_TIMEOUT_MS", "15000"))
+    # TCP keepalives keep NAT/pooler idle sessions from silently dying, which
+    # turns the next query into a 4-27s reconnect.
+    DB_KEEPALIVE_IDLE_SECONDS = int(os.getenv("DB_KEEPALIVE_IDLE_SECONDS", "30"))
+    DB_KEEPALIVE_INTERVAL_SECONDS = int(
+        os.getenv("DB_KEEPALIVE_INTERVAL_SECONDS", "10")
+    )
+    DB_KEEPALIVE_COUNT = int(os.getenv("DB_KEEPALIVE_COUNT", "5"))
+    DB_APPLICATION_NAME = os.getenv("DB_APPLICATION_NAME", "limkobot")
+    # Open this many connections during startup so the first WhatsApp message
+    # does not pay the full TLS + pooler handshake. Keep it small.
+    DB_POOL_PREWARM_CONNECTIONS = int(os.getenv("DB_POOL_PREWARM_CONNECTIONS", "2"))
 
     # Durable conversation state. A sender's session is reset after this many
     # hours of inactivity. Set to 0 to disable expiry.
