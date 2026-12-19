@@ -1,5 +1,5 @@
 import { useRef, useState } from "react"
-import { CircleAlert, CircleCheck, Phone, Upload } from "lucide-react"
+import { CircleAlert, CircleCheck, Upload } from "lucide-react"
 import PageHeader from "@/components/layout/PageHeader"
 import ErrorState from "@/components/shared/ErrorState"
 import { Alert, AlertDescription } from "@/components/ui/alert"

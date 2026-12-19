@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react"
+import { useId, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import {
     ArrowLeft,
@@ -59,21 +59,18 @@ export default function KnowledgeDocument() {
         `/documents/${documentId}`
     )
 
-    const [loadedId, setLoadedId] = useState(null)
-    const [title, setTitle] = useState("")
-    const [category, setCategory] = useState("")
-    const [content, setContent] = useState("")
+    const [draft, setDraft] = useState(null)
     const [isSaving, setIsSaving] = useState(false)
     const [isDeleting, setIsDeleting] = useState(false)
     const [status, setStatus] = useState(null)
+    const active = draft && draft.id === data?.id ? draft : null
+    const title = active?.title ?? data?.title ?? ""
+    const category = active?.category ?? data?.category ?? ""
+    const content = active?.content ?? data?.content ?? ""
 
-    useEffect(() => {
-        if (!data || loadedId === data.id) return
-        setTitle(data.title ?? "")
-        setCategory(data.category ?? "")
-        setContent(data.content ?? "")
-        setLoadedId(data.id)
-    }, [data, loadedId])
+    function edit(fields) {
+        setDraft({ id: data.id, title, category, content, ...fields })
+    }
 
     if (!isAdmin) {
         return (
@@ -122,9 +119,12 @@ export default function KnowledgeDocument() {
                     content: trimmedContent,
                 },
             })
-            setTitle(result?.title ?? trimmedTitle)
-            setCategory(result?.category ?? "")
-            setContent(result?.content ?? trimmedContent)
+            setDraft({
+                id: data.id,
+                title: result?.title ?? trimmedTitle,
+                category: result?.category ?? "",
+                content: result?.content ?? trimmedContent,
+            })
             setStatus({
                 type: "success",
                 message: "Changes saved and re-indexed for search.",
@@ -248,7 +248,7 @@ export default function KnowledgeDocument() {
                                     <Input
                                         id="document-title"
                                         value={title}
-                                        onChange={(event) => setTitle(event.target.value)}
+                                        onChange={(event) => edit({ title: event.target.value })}
                                         maxLength={255}
                                         disabled={busy}
                                     />
@@ -265,7 +265,7 @@ export default function KnowledgeDocument() {
                                         list={categoryListId}
                                         value={category}
                                         onChange={(event) =>
-                                            setCategory(event.target.value)
+                                            edit({ category: event.target.value })
                                         }
                                         maxLength={50}
                                         disabled={busy}
@@ -283,7 +283,7 @@ export default function KnowledgeDocument() {
                                 <Textarea
                                     id="document-content"
                                     value={content}
-                                    onChange={(event) => setContent(event.target.value)}
+                                    onChange={(event) => edit({ content: event.target.value })}
                                     className="min-h-96 resize-y font-mono text-xs leading-relaxed"
                                     disabled={busy}
                                 />

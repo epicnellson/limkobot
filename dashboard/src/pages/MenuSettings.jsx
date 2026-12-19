@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { CircleAlert, CircleCheck, Save } from "lucide-react"
 import PageHeader from "@/components/layout/PageHeader"
 import ErrorState from "@/components/shared/ErrorState"
@@ -25,18 +25,15 @@ function toDraft(items) {
 
 export default function MenuSettings() {
     const { data, error, isLoading, refetch } = useApiData("/admin/menu")
-    const [draft, setDraft] = useState([])
+    const [draft, setDraft] = useState(null)
     const [busy, setBusy] = useState(false)
     const [message, setMessage] = useState(null)
     const [saveError, setSaveError] = useState(null)
-
-    useEffect(() => {
-        if (data) setDraft(toDraft(data))
-    }, [data])
+    const items = draft ?? (data ? toDraft(data) : [])
 
     function updateItem(index, field, value) {
         setDraft((current) =>
-            current.map((item, position) =>
+            (current ?? items).map((item, position) =>
                 position === index ? { ...item, [field]: value } : item
             )
         )
@@ -47,7 +44,7 @@ export default function MenuSettings() {
         setSaveError(null)
         setMessage(null)
         try {
-            const payload = draft.map((item) => ({
+            const payload = items.map((item) => ({
                 key: item.key,
                 title: item.title,
                 description: item.description,
@@ -57,6 +54,7 @@ export default function MenuSettings() {
             }))
             await api("/admin/menu", { method: "PUT", body: payload })
             setMessage("Menu saved. Students see the change within a minute.")
+            setDraft(null)
             refetch()
         } catch (raised) {
             setSaveError(raised.message)
@@ -103,7 +101,7 @@ export default function MenuSettings() {
                 <p className="text-sm text-muted-foreground">Loading menu...</p>
             ) : (
                 <div className="space-y-4">
-                    {draft.map((item, index) => (
+                    {items.map((item, index) => (
                         <Card key={item.key} className="p-4">
                             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                                 <div>
