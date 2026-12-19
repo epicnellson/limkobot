@@ -17,6 +17,7 @@ from app.services import dedupe, rate_limit, state_store  # noqa: E402
 def offline_whatsapp(monkeypatch):
     """Keep the test suite off external services and independent of local secrets."""
     monkeypatch.setattr(settings, "GROQ_API_KEY", "")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
     monkeypatch.setattr(settings, "EMBEDDINGS_API_KEY", "")
     monkeypatch.delenv("WHATSAPP_APP_SECRET", raising=False)
     # No access token means the best-effort Graph API helpers (typing indicator,

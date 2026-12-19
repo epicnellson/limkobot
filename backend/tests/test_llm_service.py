@@ -276,3 +276,87 @@ def test_answer_image_includes_history_and_profile(monkeypatch):
     assert "Name: Mary; Programme: BICT" in context
     assert "Pending intent/state: fees" in context
     assert "Application is NLE 250." in context
+
+
+def test_answer_retries_once_on_rate_limit(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    monkeypatch.setattr(settings, "LLM_429_MAX_WAIT_SECONDS", 0.01)
+    rate_limited = _FakeResponse(429, {"error": {"message": "rate limited"}})
+    ok = _FakeResponse(200, {"choices": [{"message": {"content": "Hi."}}]})
+    fake = _FakeClient([rate_limited, ok])
+    monkeypatch.setattr(llm_service.httpx, "Client", lambda timeout: fake)
+
+    assert llm_service.answer("Hello?") == "Hi."
+    assert len(fake.payloads) == 2
+    assert fake.payloads[0]["model"] == fake.payloads[1]["model"]
+
+
+def test_answer_moves_to_next_model_after_exhausted_retries(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    monkeypatch.setattr(settings, "LLM_429_MAX_RETRIES", 1)
+    monkeypatch.setattr(settings, "LLM_429_MAX_WAIT_SECONDS", 0.01)
+    rate_limited = _FakeResponse(429, {"error": {"message": "rate limited"}})
+    ok = _FakeResponse(200, {"choices": [{"message": {"content": "Hi."}}]})
+    fake = _FakeClient([rate_limited, rate_limited, ok])
+    monkeypatch.setattr(llm_service.httpx, "Client", lambda timeout: fake)
+
+    assert llm_service.answer("Hello?") == "Hi."
+    assert fake.payloads[0]["model"] == fake.payloads[1]["model"]
+    assert fake.payloads[2]["model"] != fake.payloads[0]["model"]
+
+
+def test_answer_falls_back_to_openai_after_groq_models_fail(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "openai-key")
+    monkeypatch.setattr(settings, "OPENAI_FALLBACK_ENABLED", True)
+    monkeypatch.setattr(settings, "LLM_MODEL", "gpt-4o-mini")
+    missing = [
+        _FakeResponse(
+            404,
+            {"error": {"message": "model_not_found", "code": "model_not_found"}},
+        )
+        for _ in llm_service._models()
+    ]
+    ok = _FakeResponse(
+        200, {"choices": [{"message": {"content": "OpenAI reply"}}]}
+    )
+    fake = _FakeClient([*missing, ok])
+    monkeypatch.setattr(llm_service.httpx, "Client", lambda timeout: fake)
+
+    assert llm_service.answer("Question") == "OpenAI reply"
+    assert fake.payloads[-1]["model"] == "gpt-4o-mini"
+
+
+def test_openai_fallback_skipped_without_key(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    missing = [
+        _FakeResponse(
+            404,
+            {"error": {"message": "model_not_found", "code": "model_not_found"}},
+        )
+        for _ in llm_service._models()
+    ]
+    fake = _FakeClient(missing)
+    monkeypatch.setattr(llm_service.httpx, "Client", lambda timeout: fake)
+
+    assert llm_service.answer("Question") is None
+    assert len(fake.payloads) == len(llm_service._models())
+
+
+def test_openai_fallback_skipped_for_vision_calls(monkeypatch):
+    monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "openai-key")
+    monkeypatch.setattr(settings, "OPENAI_FALLBACK_ENABLED", True)
+    missing = [
+        _FakeResponse(
+            404,
+            {"error": {"message": "model_not_found", "code": "model_not_found"}},
+        )
+        for _ in llm_service._vision_models()
+    ]
+    fake = _FakeClient(missing)
+    monkeypatch.setattr(llm_service.httpx, "Client", lambda timeout: fake)
+
+    assert llm_service.answer_image(b"img", "image/png") is None
+    assert len(fake.payloads) == len(llm_service._vision_models())

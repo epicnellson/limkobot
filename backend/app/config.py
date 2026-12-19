@@ -93,6 +93,13 @@ class Settings:
     GROQ_VISION_MODEL = os.getenv(
         "GROQ_VISION_MODEL", "qwen/qwen3.8-27b"
     )
+    # Optional second provider: when every Groq model fails (rate limit, outage)
+    # a configured OpenAI key gets one attempt with LLM_MODEL. Off without a key.
+    OPENAI_FALLBACK_ENABLED = (
+        os.getenv("OPENAI_FALLBACK_ENABLED", "true").lower() == "true"
+    )
+    LLM_429_MAX_RETRIES = int(os.getenv("LLM_429_MAX_RETRIES", "1"))
+    LLM_429_MAX_WAIT_SECONDS = float(os.getenv("LLM_429_MAX_WAIT_SECONDS", "2"))
     # Optional JSON intent/entity router. Off by default: it adds one Groq call
     # per unmatched message, so enable only when odd phrasing matters more.
     LLM_ROUTER_ENABLED = os.getenv("LLM_ROUTER_ENABLED", "false").lower() == "true"

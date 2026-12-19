@@ -62,6 +62,47 @@ def _vision_models() -> list[str]:
     return models
 
 
+def _retry_after_seconds(response, default: float = 0.5) -> float:
+    """Honour a small ``Retry-After`` header without stalling the webhook."""
+    headers = getattr(response, "headers", None) or {}
+    try:
+        value = float(headers.get("Retry-After"))
+    except (TypeError, ValueError, AttributeError):
+        value = default
+    return max(0.0, min(value, float(settings.LLM_429_MAX_WAIT_SECONDS)))
+
+
+def _provider_attempts(models: list[str] | None) -> list[tuple[str, str, list[str]]]:
+    """Ordered (base_url, api_key, models) attempts: Groq, then OpenAI."""
+    providers: list[tuple[str, str, list[str]]] = []
+    if settings.GROQ_API_KEY:
+        providers.append(
+            (settings.GROQ_BASE_URL, settings.GROQ_API_KEY, models or _models())
+        )
+    # OpenAI is a text-only last resort. Vision callers pass an explicit model
+    # list, so a Groq-only vision model is never sent to OpenAI by mistake.
+    if (
+        models is None
+        and settings.OPENAI_API_KEY
+        and settings.OPENAI_FALLBACK_ENABLED
+    ):
+        providers.append(
+            (settings.OPENAI_BASE_URL, settings.OPENAI_API_KEY, [settings.LLM_MODEL])
+        )
+    return providers
+
+
+def _completion_text(response) -> str | None:
+    try:
+        choices = response.json().get("choices") or []
+        content = (choices[0].get("message") or {}).get("content") or ""
+    except Exception:  # noqa: BLE001 - fallback is best-effort
+        logger.exception("LLM chat response was not usable")
+        return None
+    cleaned = content.strip()
+    return cleaned or None
+
+
 def chat_completion(
     messages: list[dict],
     *,
@@ -72,12 +113,18 @@ def chat_completion(
     models: list[str] | None = None,
     per_request_timeout: float | None = None,
 ) -> str | None:
-    """Return the first usable completion or ``None`` after the model fallbacks."""
-    if not messages or not settings.GROQ_API_KEY:
+    """Return the first usable completion or ``None`` after provider fallbacks.
+
+    Order: Groq models in ``_models()`` (retrying once on HTTP 429 within the
+    budget), then OpenAI when a key is configured. The whole loop is bounded by
+    ``TOTAL_TIMEOUT_SECONDS`` or the caller's ``timeout``.
+    """
+    if not messages:
+        return None
+    providers = _provider_attempts(models)
+    if not providers:
         return None
 
-    url = f"{settings.GROQ_BASE_URL}/chat/completions"
-    headers = {"Authorization": f"Bearer {settings.GROQ_API_KEY}"}
     # Callers inside the RAG budget pass ``timeout`` so the whole fallback loop
     # finishes before the outer deadline; otherwise keep the default budget.
     budget = TOTAL_TIMEOUT_SECONDS
@@ -86,59 +133,113 @@ def chat_completion(
     deadline = time.monotonic() + budget
     request_timeout = per_request_timeout or CHAT_TIMEOUT_SECONDS
 
-    for model in (models or _models()):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            logger.warning("Groq chat budget exhausted before model=%s", model)
-            break
+    for base_url, api_key, provider_models in providers:
+        url = f"{base_url.rstrip('/')}/chat/completions"
+        headers = {"Authorization": f"Bearer {api_key}"}
+        skip_provider = False
 
-        attempts = (True, False) if json_mode else (False,)
-        for wants_json in attempts:
-            payload = {
-                "model": model,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-            }
-            if wants_json:
-                payload["response_format"] = {"type": "json_object"}
-
-            try:
-                with httpx.Client(timeout=max(0.5, min(request_timeout, remaining))) as client:
-                    response = client.post(url, headers=headers, json=payload)
-            except Exception:  # noqa: BLE001 - fallback is best-effort
-                logger.exception("Groq chat request failed (model=%s)", model)
-                break
-
-            if response.status_code == 404 and "model_not_found" in response.text:
-                logger.warning("Groq model unavailable, trying next: %s", model)
-                break
-
-            if response.status_code == 400 and wants_json:
-                # Older/other Groq models reject response_format; retry plainly.
-                logger.info("Groq model rejected JSON mode, retrying: %s", model)
-                continue
-
-            if response.status_code >= 400:
-                logger.warning(
-                    "Groq chat HTTP %s (model=%s): %s",
-                    response.status_code,
-                    model,
-                    response.text[:300],
-                )
+        for model in provider_models:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                logger.warning("LLM chat budget exhausted before model=%s", model)
                 return None
 
-            try:
-                choices = response.json().get("choices") or []
-                content = (choices[0].get("message") or {}).get("content") or ""
-            except Exception:  # noqa: BLE001 - fallback is best-effort
-                logger.exception("Groq chat response was not usable (model=%s)", model)
-                return None
+            attempts = (True, False) if json_mode else (False,)
+            model_missing = False
+            for wants_json in attempts:
+                retries_left = max(0, int(settings.LLM_429_MAX_RETRIES))
+                retry_json = False
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        logger.warning("LLM chat budget exhausted on model=%s", model)
+                        return None
 
-            cleaned = content.strip()
-            if cleaned:
-                return cleaned
-            break
+                    payload = {
+                        "model": model,
+                        "messages": messages,
+                        "temperature": temperature,
+                        "max_tokens": max_tokens,
+                    }
+                    if wants_json:
+                        payload["response_format"] = {"type": "json_object"}
+
+                    try:
+                        client = httpx.Client(
+                            timeout=max(0.5, min(request_timeout, remaining))
+                        )
+                        with client:
+                            response = client.post(url, headers=headers, json=payload)
+                    except Exception:  # noqa: BLE001 - fallback is best-effort
+                        logger.exception("LLM chat request failed (model=%s)", model)
+                        break
+
+                    if (
+                        response.status_code == 404
+                        and "model_not_found" in response.text
+                    ):
+                        logger.warning(
+                            "LLM model unavailable, trying next: %s", model
+                        )
+                        model_missing = True
+                        break
+
+                    if response.status_code == 429:
+                        if retries_left > 0 and remaining > 0.5:
+                            delay = min(
+                                _retry_after_seconds(response),
+                                max(0.0, remaining - 0.2),
+                            )
+                            logger.warning(
+                                "LLM rate limited (model=%s); retrying in %.1fs",
+                                model,
+                                delay,
+                            )
+                            if delay > 0:
+                                time.sleep(delay)
+                            retries_left -= 1
+                            continue
+                        logger.warning(
+                            "LLM rate limited (model=%s); trying next model", model
+                        )
+                        break
+
+                    if response.status_code == 400 and wants_json:
+                        # Older/other models reject response_format; retry plainly.
+                        logger.info("LLM rejected JSON mode, retrying: %s", model)
+                        retry_json = True
+                        break
+
+                    if response.status_code in (401, 403):
+                        logger.warning(
+                            "LLM auth rejected (model=%s): HTTP %s",
+                            model,
+                            response.status_code,
+                        )
+                        skip_provider = True
+                        break
+
+                    if response.status_code >= 400:
+                        logger.warning(
+                            "LLM chat HTTP %s (model=%s): %s",
+                            response.status_code,
+                            model,
+                            response.text[:300],
+                        )
+                        break
+
+                    cleaned = _completion_text(response)
+                    if cleaned:
+                        return cleaned
+                    break
+
+                if skip_provider or model_missing or not retry_json:
+                    break
+
+            if skip_provider:
+                break
+        if skip_provider:
+            continue
 
     return None
 
