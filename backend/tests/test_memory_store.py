@@ -75,3 +75,17 @@ def test_ask_passes_previous_history_to_reply_engine(monkeypatch):
     assert captured["history"] == (
         "Student: How much are the fees?\nLimkoBot: Noted: How much are the fees?"
     )
+
+
+def test_recent_history_respects_total_character_budget():
+    student = memory_store.get_or_create_student(PHONE)
+    for index in range(6):
+        _add_log(student["student_id"], f"{index}-" + "y" * 500, sender="user")
+
+    history = memory_store.recent_history(PHONE)
+    lines = history.splitlines()
+
+    assert len(history) <= memory_store.HISTORY_TOTAL_CHARS
+    assert lines[-1].startswith("Student: 5-")
+    assert lines[0] != "Student: 0-" + "y" * memory_store.HISTORY_MESSAGE_CHARS
+    assert len(lines) >= 2

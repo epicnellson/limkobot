@@ -191,6 +191,7 @@ def _last_intent(db: Session, phone_number: str) -> str | None:
 
 HISTORY_MESSAGE_LIMIT = 6
 HISTORY_MESSAGE_CHARS = 400
+HISTORY_TOTAL_CHARS = 1600
 
 
 def _recent_history(
@@ -212,12 +213,18 @@ def _recent_history(
         .all()
     )
     lines: list[str] = []
-    for sender, body in reversed(rows):
+    used = 0
+    for sender, body in rows:
         text = " ".join((body or "").split())[:HISTORY_MESSAGE_CHARS]
         if not text:
             continue
         speaker = "Student" if sender == "user" else "LimkoBot"
-        lines.append(f"{speaker}: {text}")
+        line = f"{speaker}: {text}"
+        if lines and used + len(line) + 1 > HISTORY_TOTAL_CHARS:
+            break
+        lines.append(line)
+        used += len(line) + 1
+    lines.reverse()
     return "\n".join(lines) or None
 
 

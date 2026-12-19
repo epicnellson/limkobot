@@ -256,6 +256,7 @@ def _log_message(
 
 HISTORY_MESSAGE_LIMIT = 6
 HISTORY_MESSAGE_CHARS = 400
+HISTORY_TOTAL_CHARS = 1600
 CONTEXT_TTL_MINUTES = 30
 
 
@@ -283,12 +284,18 @@ def recent_history(
             recent.append((timestamp, log))
     recent.sort(key=lambda item: item[0])
     lines: list[str] = []
-    for _, log in recent[-max(1, limit):]:
+    used = 0
+    for _, log in reversed(recent[-max(1, limit):]):
         text = " ".join((log.get("message_text") or "").split())[:HISTORY_MESSAGE_CHARS]
         if not text:
             continue
         speaker = "Student" if log.get("sender") == "user" else "LimkoBot"
-        lines.append(f"{speaker}: {text}")
+        line = f"{speaker}: {text}"
+        if lines and used + len(line) + 1 > HISTORY_TOTAL_CHARS:
+            break
+        lines.append(line)
+        used += len(line) + 1
+    lines.reverse()
     return "\n".join(lines) or None
 
 
