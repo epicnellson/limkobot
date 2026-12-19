@@ -521,7 +521,7 @@ def _run_pipeline(
         )
         return answer
     except Exception:  # noqa: BLE001 - RAG must never break the webhook
-        logger.exception("RAG pipeline failed for query=%r", query)
+        logger.exception("RAG pipeline failed query_chars=%d", len(query))
         return None
     finally:
         if owned_session:
@@ -548,7 +548,7 @@ def _run_with_timeout(
         )
 
     if not _MAX_CONCURRENT.acquire(blocking=False):
-        logger.warning("RAG concurrency limit reached; skipping query=%r", query)
+        logger.warning("RAG concurrency limit reached; skipping query_chars=%d", len(query))
         return None
 
     results: queue.Queue[str | None] = queue.Queue(maxsize=1)
@@ -572,7 +572,7 @@ def _run_with_timeout(
                 )
             )
         except Exception:  # noqa: BLE001 - never leak from the worker thread
-            logger.exception("RAG worker failed for query=%r", query)
+            logger.exception("RAG worker failed query_chars=%d", len(query))
             results.put(None)
         finally:
             _MAX_CONCURRENT.release()
@@ -582,12 +582,12 @@ def _run_with_timeout(
         thread.start()
     except RuntimeError:
         _MAX_CONCURRENT.release()
-        logger.exception("Could not start RAG worker for query=%r", query)
+        logger.exception("Could not start RAG worker query_chars=%d", len(query))
         return None
 
     thread.join(timeout)
     if thread.is_alive():
-        logger.warning("RAG timed out after %.1fs for query=%r", timeout, query)
+        logger.warning("RAG timed out after %.1fs query_chars=%d", timeout, len(query))
         return None
 
     try:
@@ -665,6 +665,6 @@ def answer(query: str, conversation_id: str | None = None) -> str:
     try:
         generated = try_answer(query, conversation_id=conversation_id)
     except Exception:  # noqa: BLE001 - belt and braces for the webhook
-        logger.exception("RAG answer wrapper failed for query=%r", query)
+        logger.exception("RAG answer wrapper failed query_chars=%d", len(query))
         generated = None
     return generated or FALLBACK_TEXT

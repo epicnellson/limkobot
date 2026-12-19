@@ -35,6 +35,7 @@ from app.services import (
     memory_store,
     timetable_lookup,
 )
+from app.services.privacy import mask_phone
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +139,7 @@ def _set_fallback_misses(
             db=db,
         )
     except Exception:  # noqa: BLE001 - state must never block a reply
-        logger.exception("Could not update fallback count for %s", phone_number)
+        logger.exception("Could not update fallback count for %s", mask_phone(phone_number))
 
 
 def _apply_fallback_chain(
@@ -436,7 +437,7 @@ def _remember_turn(
             phone_number, state=target, data={"last_intent": reply[1]}, db=db
         )
     except Exception:  # noqa: BLE001 - state must never break a reply
-        logger.exception("Could not persist conversation state for %s", phone_number)
+        logger.exception("Could not persist conversation state for %s", mask_phone(phone_number))
 
 
 def _remember_unanswered(db: Session, phone_number: str, question: str) -> None:
@@ -448,7 +449,7 @@ def _remember_unanswered(db: Session, phone_number: str, question: str) -> None:
         metadata["pending_question"] = clean_text(question, 1000)
         conversation.metadata_ = metadata
     except Exception:  # noqa: BLE001 - losing the offer must not break the reply
-        logger.exception("Could not remember unanswered question for %s", phone_number)
+        logger.exception("Could not remember unanswered question for %s", mask_phone(phone_number))
 
 
 def _pop_unanswered(db: Session, phone_number: str) -> str | None:
@@ -556,7 +557,9 @@ def _database_quick_reply(
         return reply, last_intent
     except Exception:  # noqa: BLE001 - still answer from the rule engine
         db.rollback()
-        logger.exception("Database quick reply failed for %s; using rules", phone_number)
+        logger.exception(
+            "Database quick reply failed for %s; using rules", mask_phone(phone_number)
+        )
         return None
     finally:
         db.close()
@@ -597,7 +600,7 @@ def record_user_message(
         return True
     except Exception:  # noqa: BLE001 - persistence must not break the webhook
         db.rollback()
-        logger.exception("Failed to store staff-takeover message for %s", phone_number)
+        logger.exception("Failed to store staff-takeover message for %s", mask_phone(phone_number))
         return False
     finally:
         db.close()
@@ -632,7 +635,7 @@ def record_exchange(
         return True
     except Exception:  # noqa: BLE001 - persistence must not break the chat
         db.rollback()
-        logger.exception("Failed to persist exchange for %s", phone_number)
+        logger.exception("Failed to persist exchange for %s", mask_phone(phone_number))
         return False
     finally:
         db.close()
@@ -656,7 +659,10 @@ def answer_message(phone_number: str, message_text: str, input_type: str = "text
         return result
     except Exception:  # noqa: BLE001 - never leave the student without a reply
         db.rollback()
-        logger.exception("Database reply failed for %s; using in-memory store", phone_number)
+        logger.exception(
+            "Database reply failed for %s; using in-memory store",
+            mask_phone(phone_number),
+        )
         result = memory_store.ask(phone_number, message_text)
         result["reply"] = reply_format.format_for_routing(
             result.get("reply"), result.get("routing")
