@@ -1,8 +1,11 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom"
 import AppShell from "@/components/layout/AppShell"
 import AddKnowledge from "@/pages/AddKnowledge"
+import FacultyDirectory from "@/pages/FacultyDirectory"
+import FinanceImport from "@/pages/FinanceImport"
 import FlaggedConversations from "@/pages/FlaggedConversations"
 import KnowledgeBase from "@/pages/KnowledgeBase"
+import MenuSettings from "@/pages/MenuSettings"
 import KnowledgeDocument from "@/pages/KnowledgeDocument"
 import Login from "@/pages/Login"
 import RegisteredPhoneImport from "@/pages/RegisteredPhoneImport"
@@ -74,6 +77,30 @@ export default function App() {
                     element={
                         <Protected>
                             <RegisteredPhoneImport />
+                        </Protected>
+                    }
+                />
+                <Route
+                    path="/menu"
+                    element={
+                        <Protected>
+                            <MenuSettings />
+                        </Protected>
+                    }
+                />
+                <Route
+                    path="/faculty"
+                    element={
+                        <Protected>
+                            <FacultyDirectory />
+                        </Protected>
+                    }
+                />
+                <Route
+                    path="/finance"
+                    element={
+                        <Protected>
+                            <FinanceImport />
                         </Protected>
                     }
                 />

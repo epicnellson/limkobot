@@ -2,14 +2,17 @@ import { useEffect, useState } from "react"
 import { NavLink, useNavigate } from "react-router-dom"
 import {
     BookOpenText,
+    Building2,
     Flag,
     GraduationCap,
     Headphones,
     LayoutDashboard,
+    List,
     LogOut,
     Menu,
     Phone,
     UsersRound,
+    Wallet,
     X,
 } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -24,6 +27,9 @@ const navigation = [
     { to: "/flagged", label: "Flagged Conversations", icon: Flag },
     { to: "/students", label: "Student Lookup", icon: UsersRound },
     { to: "/registered-phones", label: "Registered Phones", icon: Phone },
+    { to: "/menu", label: "Menu", icon: List },
+    { to: "/faculty", label: "Faculty Directory", icon: Building2 },
+    { to: "/finance", label: "Finance Import", icon: Wallet },
 ]
 
 function initialsFor(name) {

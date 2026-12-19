@@ -21,12 +21,17 @@ from app.models import (
     User,
 )
 from app.schemas.auth import UserOut
+from app.schemas.menu import MenuItemUpdate
 from app.schemas.sentiment import SentimentFlagOut
 from app.services import (
     class_lists,
+    faculty_import,
+    faculty_service,
+    finance_import,
     identity_import,
     ingest_service,
     llm_service,
+    menu_service,
     voice_service,
 )
 
@@ -381,6 +386,93 @@ def list_registered_phone_imports(
     db: Session = Depends(get_db),
 ) -> list[dict]:
     return identity_import.recent_imports(db)
+
+
+@router.get("/menu", response_model=list[dict])
+def list_menu_items(
+    _admin: User = Depends(require_admin), db: Session = Depends(get_db)
+) -> list[dict]:
+    return menu_service.admin_items(db)
+
+
+@router.put("/menu", response_model=list[dict])
+def update_menu_items(
+    updates: list[MenuItemUpdate],
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    try:
+        menu_service.update_items(
+            [update.model_dump(exclude_unset=True) for update in updates], db
+        )
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+    return menu_service.admin_items(db)
+
+
+@router.get("/faculty", response_model=dict)
+def list_faculty_departments(
+    _admin: User = Depends(require_admin), db: Session = Depends(get_db)
+) -> dict:
+    return {"departments": faculty_service.load_departments(db)}
+
+
+@router.post("/faculty/import", response_model=dict)
+async def import_faculty_directory(
+    file: UploadFile = File(...),
+    dry_run: bool = Form(default=True),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    content = await file.read(faculty_import.MAX_IMPORT_BYTES + 1)
+    if len(content) > faculty_import.MAX_IMPORT_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Faculty file is larger than 2 MB.",
+        )
+    try:
+        return await run_in_threadpool(
+            faculty_import.run_import, db, content, dry_run=dry_run
+        )
+    except faculty_import.ImportFormatError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+
+
+@router.post("/finance/import", response_model=dict)
+async def import_finance_records(
+    file: UploadFile = File(...),
+    dry_run: bool = Form(default=True),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    content = await file.read(finance_import.MAX_IMPORT_BYTES + 1)
+    if len(content) > finance_import.MAX_IMPORT_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Finance file is larger than 2 MB.",
+        )
+    try:
+        result = await run_in_threadpool(
+            finance_import.run_import, db, content, dry_run=dry_run
+        )
+    except finance_import.ImportFormatError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+    logger.info(
+        "finance import dry_run=%s rows=%s created=%s updated=%s errors=%s",
+        result["dry_run"],
+        result["rows"],
+        result["created"],
+        result["updated"],
+        len(result["errors"]),
+    )
+    return result
 
 
 @router.get("/analytics/feedback", response_model=dict)

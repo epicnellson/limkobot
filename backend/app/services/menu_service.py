@@ -139,17 +139,11 @@ def default_items() -> list[dict]:
     return [_default_item(item) for item in DEFAULT_ITEMS]
 
 
-def _load_db_rows() -> dict[str, dict] | None:
+def _rows_from_session(db) -> dict[str, dict] | None:
+    from app.models.menu_item import MenuItem
+
     try:
-        from app.database import SessionLocal
-        from app.models.menu_item import MenuItem
-    except Exception:  # noqa: BLE001 - optional feature
-        return None
-    if SessionLocal is None:
-        return None
-    try:
-        with SessionLocal() as db:
-            rows = db.query(MenuItem).order_by(MenuItem.sort_order, MenuItem.key).all()
+        rows = db.query(MenuItem).order_by(MenuItem.sort_order, MenuItem.key).all()
     except Exception:  # noqa: BLE001 - table may not exist yet
         return None
     if not rows:
@@ -166,7 +160,21 @@ def _load_db_rows() -> dict[str, dict] | None:
     return loaded
 
 
-def _merge(rows: dict[str, dict] | None) -> list[dict]:
+def _load_db_rows() -> dict[str, dict] | None:
+    try:
+        from app.database import SessionLocal
+    except Exception:  # noqa: BLE001 - optional feature
+        return None
+    if SessionLocal is None:
+        return None
+    try:
+        with SessionLocal() as db:
+            return _rows_from_session(db)
+    except Exception:  # noqa: BLE001 - optional feature
+        return None
+
+
+def _merge(rows: dict[str, dict] | None, *, enabled_only: bool = True) -> list[dict]:
     items: list[dict] = []
     for base in DEFAULT_ITEMS:
         item = _default_item(base)
@@ -179,7 +187,15 @@ def _merge(rows: dict[str, dict] | None) -> list[dict]:
             item["enabled"] = bool(row.get("enabled", True))
         items.append(item)
     items.sort(key=lambda entry: entry["sort_order"])
-    return [item for item in items if item["enabled"]]
+    if enabled_only:
+        return [item for item in items if item["enabled"]]
+    return items
+
+
+def admin_items(db) -> list[dict]:
+    """Every menu entry including disabled ones, for the staff editor."""
+    rows = _rows_from_session(db) if db is not None else None
+    return _merge(rows, enabled_only=False)
 
 
 def invalidate_cache() -> None:
