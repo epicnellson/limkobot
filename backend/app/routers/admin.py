@@ -9,6 +9,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.config import settings
 from app.database import get_db
 from app.dependencies import require_admin
 from app.models import (
@@ -16,11 +17,13 @@ from app.models import (
     ConversationLog,
     Document,
     Feedback,
+    MediaAsset,
     Message,
     SentimentFlag,
     User,
 )
 from app.schemas.auth import UserOut
+from app.schemas.media import MediaAssetOut, MediaAssetUpdate
 from app.schemas.menu import MenuItemUpdate
 from app.schemas.sentiment import SentimentFlagOut
 from app.services import (
@@ -31,6 +34,7 @@ from app.services import (
     identity_import,
     ingest_service,
     llm_service,
+    media_service,
     menu_service,
     voice_service,
 )
@@ -485,3 +489,152 @@ def feedback_analytics(
         .all()
     )
     return {"by_rating": {str(rating): count for rating, count in rows}}
+
+
+MEDIA_OWNER_TYPES = (
+    media_service.OWNER_MENU_ITEM,
+    media_service.OWNER_DOCUMENT,
+)
+MEDIA_VISIBILITIES = (
+    media_service.VISIBILITY_STUDENT,
+    media_service.VISIBILITY_INTERNAL,
+)
+
+
+def _get_media(db: Session, media_id: UUID) -> MediaAsset:
+    asset = db.get(MediaAsset, media_id)
+    if asset is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Media not found"
+        )
+    return asset
+
+
+def _validate_media_owner(owner_type: str, owner_id: str) -> tuple[str, str]:
+    owner_type = (owner_type or "").strip()
+    owner_id = (owner_id or "").strip()
+    if owner_type not in MEDIA_OWNER_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="owner_type must be menu_item or document.",
+        )
+    if not owner_id or len(owner_id) > 120:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="owner_id is required and must be at most 120 characters.",
+        )
+    return owner_type, owner_id
+
+
+@router.post(
+    "/media", response_model=MediaAssetOut, status_code=status.HTTP_201_CREATED
+)
+async def upload_media(
+    file: UploadFile = File(...),
+    owner_type: str = Form(...),
+    owner_id: str = Form(...),
+    attachable: bool = Form(default=True),
+    visibility: str = Form(default=media_service.VISIBILITY_STUDENT),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> MediaAsset:
+    owner_type, owner_id = _validate_media_owner(owner_type, owner_id)
+    if visibility not in MEDIA_VISIBILITIES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="visibility must be student or internal.",
+        )
+    filename = (file.filename or "").strip()
+    mime_type = (file.content_type or "").strip() or media_service.guess_mime_type(
+        filename
+    )
+    max_upload = max(
+        int(settings.MEDIA_MAX_IMAGE_BYTES), int(settings.MEDIA_MAX_PDF_BYTES)
+    )
+    content = await file.read(max_upload + 1)
+    try:
+        asset = await run_in_threadpool(
+            media_service.upload_bytes,
+            owner_type,
+            owner_id,
+            content,
+            mime_type,
+            filename,
+            attachable=attachable,
+            visibility=visibility,
+            db=db,
+        )
+    except media_service.MediaNotConfigured as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Media storage is not configured.",
+        ) from exc
+    except media_service.MediaValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+    except media_service.MediaError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Media upload failed. Please try again.",
+        ) from exc
+    return asset
+
+
+@router.get("/media", response_model=list[MediaAssetOut])
+def list_media(
+    owner_type: str | None = None,
+    owner_id: str | None = None,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list[MediaAsset]:
+    query = db.query(MediaAsset)
+    if owner_type:
+        query = query.filter(MediaAsset.owner_type == owner_type.strip())
+    if owner_id:
+        query = query.filter(MediaAsset.owner_id == owner_id.strip())
+    return list(
+        query.order_by(MediaAsset.created_at.asc(), MediaAsset.id.asc()).all()
+    )
+
+
+@router.get("/media/{media_id}", response_model=MediaAssetOut)
+def get_media(
+    media_id: UUID,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> MediaAsset:
+    return _get_media(db, media_id)
+
+
+@router.patch("/media/{media_id}", response_model=MediaAssetOut)
+def update_media(
+    media_id: UUID,
+    payload: MediaAssetUpdate,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> MediaAsset:
+    asset = _get_media(db, media_id)
+    changes = payload.model_dump(exclude_unset=True)
+    if "visibility" in changes and changes["visibility"] not in MEDIA_VISIBILITIES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="visibility must be student or internal.",
+        )
+    if "attachable" in changes and changes["attachable"] is not None:
+        asset.attachable = bool(changes["attachable"])
+    if "visibility" in changes and changes["visibility"] is not None:
+        asset.visibility = changes["visibility"]
+    db.commit()
+    db.refresh(asset)
+    return asset
+
+
+@router.delete("/media/{media_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_media(
+    media_id: UUID,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> None:
+    asset = _get_media(db, media_id)
+    media_service.delete_asset(asset, db)

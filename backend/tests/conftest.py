@@ -10,7 +10,7 @@ import pytest  # noqa: E402
 
 from app.config import settings  # noqa: E402
 from app.routers import auth  # noqa: E402
-from app.services import dedupe, rate_limit, state_store  # noqa: E402
+from app.services import dedupe, media_service, rate_limit, state_store  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -19,6 +19,9 @@ def offline_whatsapp(monkeypatch):
     monkeypatch.setattr(settings, "GROQ_API_KEY", "")
     monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
     monkeypatch.setattr(settings, "EMBEDDINGS_API_KEY", "")
+    monkeypatch.setattr(settings, "SUPABASE_URL", "")
+    monkeypatch.setattr(settings, "SUPABASE_SERVICE_ROLE_KEY", "")
+    media_service.reset_client()
     monkeypatch.delenv("WHATSAPP_APP_SECRET", raising=False)
     # No access token means the best-effort Graph API helpers (typing indicator,
     # outbound sends) short-circuit instead of hitting the network, even if a

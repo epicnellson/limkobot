@@ -31,6 +31,11 @@ ADMIN_ROUTES = [
     ("POST", "/admin/faculty/import"),
     ("POST", "/admin/finance/import"),
     ("GET", "/admin/analytics/feedback"),
+    ("POST", "/admin/media"),
+    ("GET", "/admin/media"),
+    ("GET", "/admin/media/{media_id}"),
+    ("PATCH", "/admin/media/{media_id}"),
+    ("DELETE", "/admin/media/{media_id}"),
     ("POST", "/auth/staff/unlock"),
     ("GET", "/documents"),
     ("POST", "/documents"),
@@ -82,7 +87,11 @@ def _student():
 
 
 def _resolve(path):
-    return path.replace("{document_id}", DOCUMENT_ID).replace("{user_id}", USER_ID)
+    return (
+        path.replace("{document_id}", DOCUMENT_ID)
+        .replace("{media_id}", str(uuid.uuid4()))
+        .replace("{user_id}", USER_ID)
+    )
 
 
 @pytest.fixture(autouse=True)

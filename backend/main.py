@@ -9,7 +9,7 @@ from sqlalchemy import text
 from app.bootstrap import init_database
 from app.config import JWT_SECRET_MIN_LENGTH, settings
 from app.database import engine, warm_pool
-from app.services import job_worker, timing, voice_service
+from app.services import job_worker, media_service, timing, voice_service
 from app.routers import (
     admin,
     auth,
@@ -87,6 +87,11 @@ async def lifespan(_app: FastAPI):
         logger.warning(
             "RAG_EMBEDDINGS_ENABLED is on but EMBEDDINGS_API_KEY is empty; "
             "vector search is disabled"
+        )
+    if not media_service.is_configured():
+        logger.warning(
+            "Media storage not configured (SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY); "
+            "attachments are disabled and /admin/media uploads return 503"
         )
     # Emitted at WARNING because no global logging level is configured; this
     # guarantees the wiring summary shows in Render logs regardless of level.

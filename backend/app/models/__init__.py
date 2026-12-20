@@ -11,6 +11,7 @@ from app.models.document_request import DocumentRequest
 from app.models.feedback import Feedback
 from app.models.finance_record import FinanceRecord
 from app.models.job import InboundMessage, Job
+from app.models.media_asset import MediaAsset
 from app.models.menu_item import MenuItem
 from app.models.message import Message
 from app.models.outbound_reply import OutboundReply
@@ -42,6 +43,7 @@ __all__ = [
     "FinanceRecord",
     "InboundMessage",
     "Job",
+    "MediaAsset",
     "MenuItem",
     "Message",
     "OutboundReply",

@@ -190,6 +190,27 @@ class Settings:
     RAG_CACHE_TTL_SECONDS = int(os.getenv("RAG_CACHE_TTL_SECONDS", "120"))
     RAG_CACHE_MAX_ENTRIES = int(os.getenv("RAG_CACHE_MAX_ENTRIES", "128"))
 
+    # Private media storage (Supabase Storage). The bucket must be private; the
+    # service-role key is used only server-side to upload and sign downloads.
+    SUPABASE_STORAGE_BUCKET = os.getenv("SUPABASE_STORAGE_BUCKET", "limkobot-media")
+    # How many attachments one reply may carry. Hard-capped at 3.
+    MEDIA_MAX_ATTACHMENTS = max(
+        1, min(3, int(os.getenv("MEDIA_MAX_ATTACHMENTS", "1")))
+    )
+    # A retrieved document is attached only when its best chunk scores at least
+    # this. Defaults to the RAG threshold so attached files match the answer.
+    MEDIA_ATTACH_MIN_SCORE = float(
+        os.getenv("MEDIA_ATTACH_MIN_SCORE", str(RAG_MIN_SCORE))
+    )
+    # Meta media IDs expire after ~30 days; refresh ours a few days early.
+    MEDIA_ID_MAX_AGE_DAYS = int(os.getenv("MEDIA_ID_MAX_AGE_DAYS", "25"))
+    MEDIA_MAX_IMAGE_BYTES = int(
+        os.getenv("MEDIA_MAX_IMAGE_BYTES", str(5 * 1024 * 1024))
+    )
+    MEDIA_MAX_PDF_BYTES = int(
+        os.getenv("MEDIA_MAX_PDF_BYTES", str(16 * 1024 * 1024))
+    )
+
     # Sentiment scoring: messages at or below this score are flagged for staff.
     SENTIMENT_DISTRESS_THRESHOLD = float(
         os.getenv("SENTIMENT_DISTRESS_THRESHOLD", "-0.5")

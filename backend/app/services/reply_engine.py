@@ -6,12 +6,68 @@ retrieval, then the free Groq LLM, then the static fallback.
 """
 
 import re
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
 from app.services import menu_service, router_service, structured_info, timing
 from app.services.llm_service import answer as llm_answer
-from app.services.rag_service import FALLBACK_TEXT, try_answer as rag_try_answer
+from app.services.rag_service import (
+    FALLBACK_TEXT,
+    clear_last_sources,
+    last_sources,
+    try_answer as rag_try_answer,
+)
 from app.services.reply_format import FLOW_END_TEXT, menu_block
+
+# Routings whose text can be grounded in retrieved chunks, so files attached to
+# the cited documents may follow the answer.
+GROUNDED_ROUTINGS = frozenset({"rag", "followup"})
+
+
+@dataclass(frozen=True)
+class ReplySource:
+    """One cited document with the best chunk score that surfaced it."""
+
+    document_id: str
+    score: float
+
+
+@dataclass
+class ReplyResult:
+    """A reply plus the metadata delivery needs beyond the text."""
+
+    text: str
+    intent: str | None = None
+    routing: str = "rule"
+    sources: tuple[ReplySource, ...] = field(default_factory=tuple)
+    menu_key: str | None = None
+
+    def __iter__(self):
+        # Keeps unpacking ``reply, intent, routing = result`` working.
+        return iter((self.text, self.intent, self.routing))
+
+
+def sources_for_routing(routing: str | None) -> tuple[ReplySource, ...]:
+    """Collect cited documents from the last RAG call when it produced the reply."""
+    if routing not in GROUNDED_ROUTINGS:
+        return ()
+    best: dict[str, float] = {}
+    order: list[str] = []
+    for chunk in last_sources():
+        document_id = getattr(chunk, "document_id", None)
+        if document_id is None:
+            continue
+        key = str(document_id)
+        try:
+            score = float(getattr(chunk, "score", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            score = 0.0
+        if key not in best:
+            order.append(key)
+            best[key] = score
+        else:
+            best[key] = max(best[key], score)
+    return tuple(ReplySource(document_id=key, score=best[key]) for key in order)
 
 WELCOME_TEXT = (
     "Welcome to Limkokwing University! How can I help you today?\n\n"
@@ -359,6 +415,7 @@ def _rag(
 
 
 def _rag_call(query: str, student=None, conversation_history: str | None = None):
+    clear_last_sources()
     with timing.timed("retrieval"):
         if conversation_history:
             return _rag(query, student, conversation_history=conversation_history)
@@ -909,6 +966,14 @@ def menu_intent(message_text: str) -> str | None:
     return option["intent"] if option else None
 
 
+def menu_key_for(message_text: str) -> str | None:
+    """Return the media owner id for a numbered menu choice, or None."""
+    option = _menu_option((message_text or "").strip().lower())
+    if not option or not option.get("key"):
+        return None
+    return f"menu_{option['key']}"
+
+
 _ROUTER_RAG_INTENTS = frozenset(
     {
         "fees",
@@ -1120,6 +1185,31 @@ def select_reply(
             return generated, None, "llm"
 
     return SUPPORT_OFFER_TEXT, None, "rag"
+
+
+def select_reply_result(
+    message_text: str,
+    last_intent: str | None = None,
+    student=None,
+    conversation_history: str | None = None,
+    show_menu: bool | None = None,
+) -> ReplyResult:
+    """Like :func:`select_reply` but carries citations and the chosen menu key."""
+    clear_last_sources()
+    text, intent, routing = select_reply(
+        message_text,
+        last_intent=last_intent,
+        student=student,
+        conversation_history=conversation_history,
+        show_menu=show_menu,
+    )
+    return ReplyResult(
+        text=text,
+        intent=intent,
+        routing=routing,
+        sources=sources_for_routing(routing),
+        menu_key=menu_key_for(message_text) if routing == "menu" else None,
+    )
 
 
 _NEGATIVE_RE = re.compile(r"\b(?:" + "|".join(NEGATIVE_WORDS) + r")\b")

@@ -27,6 +27,7 @@ Field names match the implemented schema (see [`docs/SYSTEM_SPECS.md`](./SYSTEM_
 | 11 | GET   | `/auth/me`           | Yes  | Current account (accepts a staff JWT or a student JWT)       |
 | 12 | GET   | `/documents`         | Yes  | Admin: list knowledge-base documents (CRUD is admin-only)    |
 | 13 | POST  | `/auth/staff/unlock` | Yes  | Admin: clear staff login throttling for an email (and optional IP) |
+| 14 | GET/POST/PATCH/DELETE | `/admin/media[/{media_id}]` | Yes | Admin: list, upload, update or delete private media assets |
 
 **Yes** = `Authorization: Bearer <token>`. Admin routes (`/admin/*`, `/documents` CRUD,
 `/auth/staff/unlock`) require a staff token whose `role` is `admin` (**403** otherwise).
@@ -368,6 +369,54 @@ resolving a staff token.
 
 ---
 
+## 14. `/admin/media` - private media library
+
+Stores images and PDFs in a private Supabase Storage bucket (`SUPABASE_STORAGE_BUCKET`, default
+`limkobot-media`) and tracks them in `media_assets`. Requires a staff token with `role: "admin"`
+(**401** missing/invalid token, **403** non-admin). All routes return **503** on upload when
+Supabase Storage is not configured (`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY`), and production
+logs a startup warning in that case.
+
+Endpoints:
+
+| Method | Path                     | Purpose                                              |
+|--------|--------------------------|------------------------------------------------------|
+| POST   | `/admin/media`           | Upload one file (`multipart/form-data`) → **201**    |
+| GET    | `/admin/media`           | List assets; optional `owner_type`, `owner_id` filters |
+| GET    | `/admin/media/{media_id}`| Fetch one asset (**404** if missing)                 |
+| PATCH  | `/admin/media/{media_id}`| Update `attachable` and/or `visibility`              |
+| DELETE | `/admin/media/{media_id}`| Delete stored object and row → **204**               |
+
+`POST /admin/media` form fields:
+
+| Field        | Type    | Required | Description                                              |
+|--------------|---------|----------|----------------------------------------------------------|
+| `file`       | file    | Yes      | Image (`image/jpeg`, `image/png`, `image/webp`, max 5 MB) or PDF (`application/pdf`, max 16 MB) |
+| `owner_type` | string  | Yes      | `menu_item` or `document`                                |
+| `owner_id`   | string  | Yes      | Menu key (e.g. `menu_fees`) or document UUID, ≤120 chars |
+| `attachable` | boolean | No       | Default `true`; may be sent to students with an answer   |
+| `visibility` | string  | No       | `student` (default) or `internal`                        |
+
+`PATCH /admin/media/{media_id}` body (`MediaAssetUpdate`): optional `attachable` (boolean) and
+`visibility` (`student` | `internal`).
+
+`MediaAssetOut` fields: `id`, `owner_type`, `owner_id`, `kind` (`image` | `document`), `mime_type`,
+`filename`, `size_bytes`, `sha256`, `attachable`, `visibility`, `created_at`, `updated_at`.
+
+Uploads are content-addressed by `sha256` under `{owner_type}/{owner_id}/{sha256}{ext}`; re-uploading
+identical bytes for the same owner returns the existing row. Errors: **422** unsupported type, empty
+file, oversize file, or invalid owner/visibility; **502** storage upload failure.
+
+Delivery rules (see also the WhatsApp webhook): menu answers attach their `menu_item` assets in
+order; RAG answers attach only PDFs belonging to documents cited by chunks scoring at least
+`MEDIA_ATTACH_MIN_SCORE` (default `RAG_MIN_SCORE`), limited to `MEDIA_MAX_ATTACHMENTS` (1–3, default
+1). WhatsApp media ids are cached on the row for `MEDIA_ID_MAX_AGE_DAYS` (default 25); a failed send
+is retried once with a fresh upload, then falls back to the text answer. `POST /documents/pdf` keeps
+the original PDF under the `document` owner when storage is configured, and `DELETE /documents/{id}`
+removes those stored originals.
+
+---
+
 ## Error reference
 
 | Code | Body shape (`{"detail": "..."}`)                        | When                                  |
@@ -378,7 +427,7 @@ resolving a staff token.
 | 404  | Phone/user/conversation/message unknown                 | `chat/ask`, `messages`                |
 | 413  | Uploaded knowledge-base file too large                  | `admin/knowledge-base`                |
 | 429  | Throttled: generic "too many ..." detail                | `auth/otp/request`, `auth/otp/verify`, `auth/staff/login` |
-| 503  | Database is not configured (no `DATABASE_URL`)          | `auth/staff/login`, `admin/*`, `documents` CRUD |
+| 503  | Database is not configured (no `DATABASE_URL`); `/admin/media` upload also returns this when Supabase Storage is not configured | `auth/staff/login`, `admin/*`, `documents` CRUD, `admin/media` |
 | 422  | Pydantic validation failure (field/type/pattern)        | Any JSON body                         |
 
 ## Mapping to SYSTEM_SPECS tables
@@ -392,3 +441,4 @@ resolving a staff token.
 | `POST /admin/knowledge-base`                   | `documents`, `chunks`                  |
 | `GET /admin/flags`                             | `sentiment_flags`, `conversation_logs` |
 | `POST /auth/staff/login`, `POST /auth/staff/unlock`, `GET /auth/me` | `users` (staff) / `students` (student token), `rate_limit_hits` |
+| `GET/POST/PATCH/DELETE /admin/media`, `POST /documents/pdf`, `DELETE /documents/{id}` | `media_assets`, `documents` |

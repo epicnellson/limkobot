@@ -46,6 +46,23 @@ _MAX_CONCURRENT = threading.BoundedSemaphore(
 )
 
 
+_LAST_SOURCES = threading.local()
+
+
+def clear_last_sources() -> None:
+    """Forget the chunks cited by the previous RAG call on this thread."""
+    _LAST_SOURCES.chunks = ()
+
+
+def last_sources() -> list[retrieval.RetrievedChunk]:
+    """Chunks cited by the last successful RAG call on this thread."""
+    return list(getattr(_LAST_SOURCES, "chunks", ()) or ())
+
+
+def _remember_sources(chunks) -> None:
+    _LAST_SOURCES.chunks = tuple(chunks or ())
+
+
 def _compact(text: str) -> str:
     return " ".join((text or "").split())
 
@@ -444,6 +461,7 @@ def _run_pipeline(
     profile: str | None = None,
     conversation_history: str | None = None,
 ) -> str | None:
+    _remember_sources(())
     if not settings.RAG_ENABLED:
         return None
 
@@ -512,6 +530,8 @@ def _run_pipeline(
         )
         if answer and not conversation_history:
             answer_cache.put(query, answer, programme=programme)
+        if answer:
+            _remember_sources(chunks)
         logger.info(
             "RAG answer query_chars=%d conversation=%s chunks=%s score=%.3f",
             len(query),
@@ -551,7 +571,7 @@ def _run_with_timeout(
         logger.warning("RAG concurrency limit reached; skipping query_chars=%d", len(query))
         return None
 
-    results: queue.Queue[str | None] = queue.Queue(maxsize=1)
+    results: queue.Queue[tuple[str | None, tuple]] = queue.Queue(maxsize=1)
 
     # Reserve a small margin so the worker's LLM call plus queue hand-off finish
     # before the join deadline, avoiding an abandoned thread and a duplicate LLM
@@ -560,20 +580,19 @@ def _run_with_timeout(
 
     def worker() -> None:
         try:
-            results.put(
-                _run_pipeline(
-                    query,
-                    conversation_id,
-                    None,
-                    programme=programme,
-                    deadline=deadline,
-                    profile=profile,
-                    conversation_history=conversation_history,
-                )
+            answer = _run_pipeline(
+                query,
+                conversation_id,
+                None,
+                programme=programme,
+                deadline=deadline,
+                profile=profile,
+                conversation_history=conversation_history,
             )
+            results.put((answer, tuple(last_sources()) if answer else ()))
         except Exception:  # noqa: BLE001 - never leak from the worker thread
             logger.exception("RAG worker failed query_chars=%d", len(query))
-            results.put(None)
+            results.put((None, ()))
         finally:
             _MAX_CONCURRENT.release()
 
@@ -591,9 +610,11 @@ def _run_with_timeout(
         return None
 
     try:
-        return results.get_nowait()
+        answer, chunks = results.get_nowait()
     except queue.Empty:
         return None
+    _remember_sources(chunks)
+    return answer
 
 
 def _profile_text(student) -> str | None:

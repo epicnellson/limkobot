@@ -152,6 +152,58 @@ def send_message(to_number: str, text: str) -> dict | None:
     return response.json()
 
 
+def _send_media_message(
+    to_number: str,
+    media_type: str,
+    media_id: str,
+    *,
+    filename: str | None = None,
+) -> dict | None:
+    """Send one already-uploaded image or document by media id."""
+    if not media_id:
+        return None
+    phone_number_id, access_token = _credentials()
+    if not phone_number_id or not access_token:
+        logger.info(
+            "WHATSAPP_PHONE_NUMBER_ID / WHATSAPP_ACCESS_TOKEN not set; "
+            "skipping %s to %s",
+            media_type,
+            mask_phone(to_number),
+        )
+        return None
+
+    media_object: dict[str, str] = {"id": media_id}
+    if media_type == "document":
+        media_object["filename"] = filename or "attachment.pdf"
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json",
+    }
+    body = {
+        "messaging_product": "whatsapp",
+        "to": to_number,
+        "type": media_type,
+        media_type: media_object,
+    }
+
+    with httpx.Client(timeout=15) as client:
+        response = client.post(_messages_url(phone_number_id), headers=headers, json=body)
+    response.raise_for_status()
+    return response.json()
+
+
+def send_image(to_number: str, media_id: str) -> dict | None:
+    """Send an image by WhatsApp media id."""
+    return _send_media_message(to_number, "image", media_id)
+
+
+def send_document(
+    to_number: str, media_id: str, *, filename: str | None = None
+) -> dict | None:
+    """Send a document by WhatsApp media id."""
+    return _send_media_message(to_number, "document", media_id, filename=filename)
+
+
 def send_buttons(
     to_number: str,
     body_text: str,

@@ -4,12 +4,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_student, require_admin
 from app.models import Chunk, Document, User
 from app.schemas.document import DocumentCreate, DocumentDetail, DocumentOut, DocumentUpdate
 from app.schemas.document_request import DocumentRequestCreate, DocumentRequestOut
-from app.services import ingest_service, retrieval, student_store
+from app.services import ingest_service, media_service, retrieval, student_store
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 logger = logging.getLogger(__name__)
@@ -114,11 +115,14 @@ async def upload_pdf(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
-    data = await file.read(ingest_service.MAX_PDF_BYTES + 1)
-    if len(data) > ingest_service.MAX_PDF_BYTES:
+    max_pdf_bytes = max(
+        int(ingest_service.MAX_PDF_BYTES), int(settings.MEDIA_MAX_PDF_BYTES)
+    )
+    data = await file.read(max_pdf_bytes + 1)
+    if len(data) > max_pdf_bytes:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail="File exceeds 10 MB limit",
+            detail="File exceeds the upload size limit",
         )
     try:
         document = ingest_service.ingest_pdf_bytes(
@@ -127,11 +131,22 @@ async def upload_pdf(
             title=title,
             category=category,
             content_type=file.content_type or "",
+            max_bytes=max_pdf_bytes,
         )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
         ) from exc
+
+    # Keep the original bytes in private storage so a student who asks for the
+    # document can receive the file itself. Best-effort: failure keeps the text.
+    media_service.archive_document_original(
+        db,
+        document.id,
+        data,
+        file.filename or f"{document.title}.pdf",
+        mime_type="application/pdf",
+    )
 
     return {
         "doc_id": str(document.id),
@@ -251,6 +266,7 @@ def delete_document(
     db: Session = Depends(get_db),
 ) -> None:
     document = _get_document(document_id, db)
+    media_service.delete_document_media(db, document.id)
     db.delete(document)
     db.commit()
     ingest_service.invalidate_knowledge_caches()

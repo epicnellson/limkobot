@@ -416,6 +416,19 @@ def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, 
     return reply
 
 
+def quick_reply_result(phone_number: str, message_text: str):
+    """Like :func:`quick_reply` but returns a ReplyResult with attachment metadata."""
+    reply_engine.clear_last_sources()
+    reply, intent, routing = quick_reply(phone_number, message_text)
+    return reply_engine.ReplyResult(
+        text=reply,
+        intent=intent,
+        routing=routing,
+        sources=reply_engine.sources_for_routing(routing),
+        menu_key=reply_engine.menu_key_for(message_text) if routing == "menu" else None,
+    )
+
+
 def _remember_turn(
     db: Session | None,
     phone_number: str,

@@ -10,12 +10,14 @@ from fastapi import APIRouter, BackgroundTasks, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
+from app.database import SessionLocal
 from app.services import (
     chat_store,
     dedupe,
     job_queue,
     job_worker,
     llm_service,
+    media_service,
     menu_service,
     rate_limit,
     reply_engine,
@@ -140,6 +142,29 @@ def _process_location(from_number: str, location: dict, message_id: str) -> None
         _end_processing(message_id, token)
 
 
+def _deliver_attachments(from_number: str, result) -> None:
+    """Send private files that belong to this reply; never raises."""
+    if not media_service.is_configured():
+        return
+    if not getattr(result, "menu_key", None) and not getattr(result, "sources", ()):
+        return
+    if SessionLocal is None:
+        return
+    db = None
+    try:
+        db = SessionLocal()
+        assets = media_service.select_attachments(
+            db, menu_key=result.menu_key, sources=result.sources
+        )
+        if assets:
+            media_service.deliver_attachments(db, from_number, assets)
+    except Exception:  # noqa: BLE001 - attachments are best-effort
+        logger.exception("Attachment delivery failed for %s", mask_phone(from_number))
+    finally:
+        if db is not None:
+            db.close()
+
+
 def _answer_and_persist(
     from_number: str, message_text: str, input_type: str = "text"
 ) -> tuple[str, str] | None:
@@ -164,7 +189,8 @@ def _answer_and_persist(
         return None
 
     with timing.timed("quick_reply"):
-        reply, intent_type, routing = chat_store.quick_reply(from_number, message_text)
+        result = chat_store.quick_reply_result(from_number, message_text)
+    reply, intent_type, routing = result.text, result.intent, result.routing
     if isinstance(reply, (tuple, list)):
         logger.error("Reply engine returned a %s; using its first element", type(reply).__name__)
         reply = reply[0] if reply else ""
@@ -197,6 +223,8 @@ def _answer_and_persist(
             )
         if not sent:
             whatsapp_service.send_message(from_number, reply)
+    with timing.timed("attachments"):
+        _deliver_attachments(from_number, result)
     with timing.timed("record_exchange"):
         chat_store.record_exchange(
             from_number, message_text, reply, intent_type, routing, input_type=input_type
