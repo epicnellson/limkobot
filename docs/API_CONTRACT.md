@@ -90,6 +90,24 @@ Response — **200** `text/plain` `OK`. Never error to Meta (retries).
 Side effects (schema): upsert `students` on `phone_number`; each turn logged to `conversation_logs`
 (`message_text`, `intent_type`, `sentiment_score`); route to `process_message(from, body)`.
 
+### Conversation navigation (whole-message commands)
+
+Matching ignores surrounding whitespace, case and trailing punctuation. Commands are handled after
+onboarding and before personal/structured replies, and on the in-memory fallback path.
+
+| Command | Accepted text | Behavior |
+|---------|---------------|----------|
+| Back    | `back`, `go back`, `previous` | Pop the top frame and re-render the previous frame; popping the last non-menu frame renders the main menu; at the root reply `You're at the start of the menu. Type *menu* for options.` |
+| Cancel  | `cancel`, `stop`, `never mind` | Only when a flow is active: clear the navigation stack, clear `pending_intent`, and invalidate pending OTPs and WhatsApp verifications. Otherwise falls through to normal replies. Replies `Cancelled. Nothing was changed.` |
+| Resume  | `resume`, `continue` | Within the 24-hour state TTL, re-render the top frame or resume `pending_intent` (identity/registration re-checked); with nothing to resume it falls through to normal replies. |
+
+Frames are stored as keys-only entries (`screen`, `flow`, `key`) in `conversation_states.data.nav_stack`
+(depth limit 8), persisted through `state_store.mutate` with optimistic version CAS on
+`conversation_states.version`. Menu frames render from `reply_engine.WELCOME_TEXT`; content frames
+re-render via `menu_service.item_for_key` and the existing reply engine. Message handling is
+idempotent per WhatsApp message ID (`data.last_nav_message_id` / `data.last_nav_reply`); a duplicate
+delivery returns the cached reply without changing the stack.
+
 ---
 
 ## 3. `POST /auth/otp/request` — request OTP

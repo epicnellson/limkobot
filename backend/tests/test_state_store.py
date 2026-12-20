@@ -178,3 +178,86 @@ def test_awaiting_verification_is_not_downgraded_by_chat_store():
     chat_store._remember_turn(None, phone, ("code?", None, "onboarding"))
 
     assert state_store.get(phone).state == AWAITING_VERIFICATION
+
+
+def test_mutate_increments_version_and_noop_does_not_write():
+    store = MemoryStateStore()
+    phone = "23225000000"
+    store.save(phone, state=IN_FLOW, data={"last_intent": "menu"})
+    start = store.get(phone).version
+
+    def bump(state):
+        state.data["n"] = state.data.get("n", 0) + 1
+        return state.data["n"]
+
+    assert store.mutate(phone, bump) == 1
+    assert store.get(phone).version == start + 1
+    assert store.get(phone).data["n"] == 1
+
+    assert store.mutate(phone, lambda _state: None) is None
+    assert store.get(phone).version == start + 1
+
+
+def test_merge_false_preserves_nav_stack_when_caller_omits_it():
+    store = MemoryStateStore()
+    phone = "23225000000"
+    frames = [{"screen": "menu", "flow": "menu", "key": None}]
+    store.save(phone, state=IN_FLOW, data={"nav_stack": frames, "old": True})
+
+    row = store.save(phone, state=FREE_CHAT, data={"last_intent": "x"}, merge=False)
+
+    assert row.data == {"last_intent": "x", "nav_stack": frames}
+
+
+def test_postgres_mutate_retries_after_version_conflict(db):
+    store = PostgresStateStore()
+    phone = "23225000000"
+    store.save(phone, state=IN_FLOW, db=db)
+
+    class _Filtered:
+        def __init__(self, query, owner):
+            self._query = query
+            self._owner = owner
+
+        def filter(self, *criteria):
+            return _Filtered(self._query.filter(*criteria), self._owner)
+
+        def update(self, values, **kwargs):
+            if self._owner.fail_update:
+                self._owner.fail_update = False
+                return 0
+            return self._query.update(values, **kwargs)
+
+        def __getattr__(self, name):
+            return getattr(self._query, name)
+
+    class _SessionProxy:
+        def __init__(self, real):
+            self._real = real
+            self.fail_update = True
+
+        def query(self, model, *args, **kwargs):
+            query = self._real.query(model, *args, **kwargs)
+            if model is ConversationState:
+                return _Filtered(query, self)
+            return query
+
+        def __getattr__(self, name):
+            return getattr(self._real, name)
+
+    calls = []
+
+    def fn(state):
+        calls.append(state.version)
+        state.data["nav_stack"] = [{"screen": "menu", "flow": "menu", "key": None}]
+        return len(calls)
+
+    result = store.mutate(phone, fn, db=_SessionProxy(db), retries=3)
+
+    assert result == 2
+    assert calls == [0, 0]
+    stored = db.query(ConversationState).one()
+    assert stored.version == 1
+    assert stored.data["nav_stack"] == [
+        {"screen": "menu", "flow": "menu", "key": None}
+    ]

@@ -80,6 +80,7 @@ class SessionState:
     data: dict[str, Any] = field(default_factory=dict)
     last_activity_at: datetime | None = None
     expires_at: datetime | None = None
+    version: int = 0
 
     def expired(self, now: datetime | None = None) -> bool:
         edge = _as_utc(self.expires_at)
@@ -94,6 +95,7 @@ class SessionState:
             data=dict(self.data or {}),
             last_activity_at=self.last_activity_at,
             expires_at=self.expires_at,
+            version=self.version,
         )
 
 
@@ -114,6 +116,15 @@ class StateStore(Protocol):
 
     def clear(self, **kwargs: Any) -> None: ...
 
+    def mutate(
+        self,
+        phone_number: str,
+        fn: Callable[[SessionState], Any],
+        *,
+        db: Any = None,
+        retries: int = 3,
+    ) -> Any: ...
+
 
 def _validate(state: str | None) -> None:
     if state is not None and state not in STATES:
@@ -125,6 +136,18 @@ def _expiry(now: datetime) -> datetime | None:
     if ttl <= 0:
         return None
     return now + timedelta(seconds=ttl)
+
+
+_NAV_KEYS = ("nav_stack",)
+
+
+def _replace_data(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    """Replace topic data while keeping navigation frames the caller omitted."""
+    replacement = dict(new)
+    for key in _NAV_KEYS:
+        if key not in replacement and key in old:
+            replacement[key] = old[key]
+    return replacement
 
 
 class MemoryStateStore:
@@ -159,7 +182,8 @@ class MemoryStateStore:
         now = self._clock()
         with self._lock:
             row = self._rows.get(phone_number)
-            if row is None or row.expired(now):
+            fresh = row is None or row.expired(now)
+            if fresh:
                 row = SessionState(phone_number=phone_number)
             if state is not None:
                 row.state = state
@@ -167,11 +191,39 @@ class MemoryStateStore:
                 if merge:
                     row.data.update(data)
                 else:
-                    row.data = dict(data)
+                    row.data = _replace_data(row.data, data)
+            row.version = 0 if fresh else (row.version or 0) + 1
             row.last_activity_at = now
             row.expires_at = _expiry(now)
             self._rows[phone_number] = row
             return row.copy()
+
+    def mutate(
+        self,
+        phone_number: str,
+        fn: Callable[[SessionState], Any],
+        *,
+        db: Any = None,
+        retries: int = 3,
+    ) -> Any:
+        now = self._clock()
+        with self._lock:
+            stored = self._rows.get(phone_number)
+            fresh = stored is None or stored.expired(now)
+            working = (
+                SessionState(phone_number=phone_number)
+                if fresh
+                else stored.copy()
+            )
+            result = fn(working)
+            if result is None:
+                return None
+            _validate(working.state)
+            working.version = 0 if fresh else (stored.version or 0) + 1
+            working.last_activity_at = now
+            working.expires_at = _expiry(now)
+            self._rows[phone_number] = working.copy()
+            return result
 
     def reset(self, phone_number: str, db: Any = None) -> None:
         with self._lock:
@@ -187,6 +239,10 @@ def _row_expired(row: ConversationState, now: datetime) -> bool:
     return edge is not None and edge <= now
 
 
+class _StateConflict(Exception):
+    """Another writer changed the row's version before this update landed."""
+
+
 def _to_state(row: ConversationState) -> SessionState:
     return SessionState(
         phone_number=row.phone_number,
@@ -194,6 +250,7 @@ def _to_state(row: ConversationState) -> SessionState:
         data=dict(row.data or {}),
         last_activity_at=_as_utc(row.last_activity_at),
         expires_at=_as_utc(row.expires_at),
+        version=int(row.version or 0),
     )
 
 
@@ -265,11 +322,13 @@ class PostgresStateStore:
                         phone_number=phone_number,
                         state=state or NEW,
                         data=dict(data or {}),
+                        version=0,
                     )
                     session.add(row)
                 elif _row_expired(row, now):
                     row.state = state or NEW
                     row.data = dict(data or {})
+                    row.version = 0
                 else:
                     if state is not None:
                         row.state = state
@@ -279,7 +338,8 @@ class PostgresStateStore:
                             merged.update(data)
                             row.data = merged
                         else:
-                            row.data = dict(data)
+                            row.data = _replace_data(dict(row.data or {}), data)
+                    row.version = int(row.version or 0) + 1
                 row.last_activity_at = now
                 row.expires_at = _expiry(now)
                 session.flush()
@@ -287,6 +347,108 @@ class PostgresStateStore:
             if owned:
                 session.commit()
             return result
+        finally:
+            if owned:
+                session.close()
+
+    def mutate(
+        self,
+        phone_number: str,
+        fn: Callable[[SessionState], Any],
+        *,
+        db: Any = None,
+        retries: int = 3,
+    ) -> Any:
+        session, owned = self._db(db)
+        attempts = max(1, int(retries))
+        try:
+            for _attempt in range(attempts):
+                try:
+                    with self._scope(session, owned):
+                        row = (
+                            session.query(ConversationState)
+                            .filter(ConversationState.phone_number == phone_number)
+                            .one_or_none()
+                        )
+                        now = _utcnow()
+                        expired = row is not None and _row_expired(row, now)
+                        has_row = row is not None and not expired
+                        expected = int(row.version or 0) if has_row else None
+                        working = (
+                            _to_state(row)
+                            if has_row
+                            else SessionState(phone_number=phone_number)
+                        )
+                        result = fn(working)
+                        if result is None:
+                            return None
+                        _validate(working.state)
+                        expires_at = _expiry(now)
+                        if has_row:
+                            updated = (
+                                session.query(ConversationState)
+                                .filter(
+                                    ConversationState.phone_number == phone_number,
+                                    ConversationState.version == expected,
+                                )
+                                .update(
+                                    {
+                                        ConversationState.state: working.state,
+                                        ConversationState.data: dict(working.data or {}),
+                                        ConversationState.version: expected + 1,
+                                        ConversationState.last_activity_at: now,
+                                        ConversationState.expires_at: expires_at,
+                                    },
+                                    synchronize_session=False,
+                                )
+                            )
+                            if updated != 1:
+                                raise _StateConflict(phone_number)
+                        elif row is not None:
+                            # Expired row: replace its contents under CAS on the
+                            # version that was observed.
+                            updated = (
+                                session.query(ConversationState)
+                                .filter(
+                                    ConversationState.phone_number == phone_number,
+                                    ConversationState.version == int(row.version or 0),
+                                )
+                                .update(
+                                    {
+                                        ConversationState.state: working.state,
+                                        ConversationState.data: dict(working.data or {}),
+                                        ConversationState.version: 0,
+                                        ConversationState.last_activity_at: now,
+                                        ConversationState.expires_at: expires_at,
+                                    },
+                                    synchronize_session=False,
+                                )
+                            )
+                            if updated != 1:
+                                raise _StateConflict(phone_number)
+                        else:
+                            session.add(
+                                ConversationState(
+                                    phone_number=phone_number,
+                                    state=working.state,
+                                    data=dict(working.data or {}),
+                                    version=0,
+                                    last_activity_at=now,
+                                    expires_at=expires_at,
+                                )
+                            )
+                            session.flush()
+                    if owned:
+                        session.commit()
+                    return result
+                except _StateConflict:
+                    if owned:
+                        session.rollback()
+                    else:
+                        session.expire_all()
+                    if _attempt == attempts - 1:
+                        raise
+            raise _StateConflict(phone_number)
         finally:
             if owned:
                 session.close()
@@ -370,6 +532,29 @@ def transition(
 ) -> SessionState:
     """Move a session to ``state`` and merge any extra topic data."""
     return save(phone_number, state=state, data=data or None, db=db)
+
+
+def mutate(
+    phone_number: str,
+    fn: Callable[[SessionState], Any],
+    *,
+    db: Any = None,
+    retries: int = 3,
+) -> Any:
+    """Optimistically mutate a session with compare-and-set on ``version``.
+
+    ``fn`` receives a mutable copy of the session state (or a fresh one) and
+    returns a result. When it returns ``None`` nothing is written; otherwise
+    the mutated state is persisted with the version incremented. A concurrent
+    write causes the whole function to be retried so stale frames are never
+    written over a newer turn.
+    """
+    if _uses_postgres(db):
+        try:
+            return _postgres.mutate(phone_number, fn, db=db, retries=retries)
+        except Exception:  # noqa: BLE001 - fall back to process memory
+            logger.exception("Conversation state mutation failed; using memory")
+    return _memory.mutate(phone_number, fn, db=db, retries=retries)
 
 
 def reset(phone_number: str, *, db: Any = None) -> None:

@@ -199,6 +199,30 @@ def get_active_otp(phone_number: str) -> dict | None:
         return dict(otp) if otp else None
 
 
+def invalidate_pending_otps(phone_number: str) -> int:
+    """Burn the active in-memory OTP for a phone; returns how many were burned."""
+    student = _students.get(phone_number)
+    if student is None:
+        return 0
+    with _lock:
+        otp = _otps.get(student["student_id"])
+        if otp is None or otp.get("used"):
+            return 0
+        otp["used"] = True
+        return 1
+
+
+def invalidate_whatsapp_verifications(wa_id: str) -> int:
+    """Mark unused in-memory WhatsApp verification codes for ``wa_id`` used."""
+    count = 0
+    with _lock:
+        for row in _whatsapp_verifications.values():
+            if row.get("wa_id") == wa_id and not row.get("used"):
+                row["used"] = True
+                count += 1
+    return count
+
+
 def force_expire_otp(phone_number: str) -> None:
     """Backdate the current OTP's expiry so it reads as expired (tests)."""
     student = _students.get(phone_number)

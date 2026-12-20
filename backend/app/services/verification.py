@@ -142,6 +142,19 @@ def _verification_rows(db, wa_id: str | None = None, id_number: str | None = Non
     return rows
 
 
+def invalidate_pending(db, wa_id: str | None = None) -> int:
+    """Burn every unused verification code for ``wa_id``; returns the count."""
+    wa = str(wa_id or "").strip()
+    if not wa:
+        return 0
+    burned = 0
+    for row in _verification_rows(db, wa_id=wa):
+        if not _get(row, "used", False):
+            _set(row, "used", True)
+            burned += 1
+    return burned
+
+
 def _add_verification(db, wa_id: str, id_number: str, code_hash: str, now: datetime):
     expires_at = now + timedelta(seconds=CODE_TTL_SECONDS)
     if _use_db(db):

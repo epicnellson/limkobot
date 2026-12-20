@@ -26,6 +26,7 @@ from app.models import (
 from app.services import (
     class_lookup,
     exam_lookup,
+    navigation,
     onboarding,
     reply_engine,
     reply_format,
@@ -405,14 +406,16 @@ def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, 
                 "error",
             )
 
-    reply = reply_engine.select_reply(
-        message_text,
-        last_intent,
-        show_menu=_menu_allowed(None, phone_number),
-    )
-    reply = _apply_fallback_chain(None, phone_number, reply)
+    reply = navigation.handle(None, phone_number, None, message_text)
+    if reply is None:
+        reply = reply_engine.select_reply(
+            message_text,
+            last_intent,
+            show_menu=_menu_allowed(None, phone_number),
+        )
+        reply = _apply_fallback_chain(None, phone_number, reply)
     _track_intent(phone_number, reply[1], reply[2])
-    _remember_turn(None, phone_number, reply)
+    _remember_turn(None, phone_number, reply, message_text=message_text)
     return reply
 
 
@@ -435,6 +438,7 @@ def _remember_turn(
     reply: tuple[str, str | None, str],
     student=None,
     new_student: bool = False,
+    message_text: str | None = None,
 ) -> None:
     """Persist the durable conversation state for this reply (best-effort)."""
     try:
@@ -455,6 +459,8 @@ def _remember_turn(
         state_store.save(
             phone_number, state=target, data={"last_intent": reply[1]}, db=db
         )
+        if message_text is not None:
+            navigation.record_turn(db, phone_number, message_text, reply)
     except Exception:  # noqa: BLE001 - state must never break a reply
         logger.exception("Could not persist conversation state for %s", mask_phone(phone_number))
 
@@ -526,7 +532,10 @@ def _database_quick_reply(
         student, student_created = _get_or_create_student(db, phone_number)
         if student_created:
             welcome = (reply_engine.WELCOME_TEXT, "welcome", "welcome")
-            _remember_turn(db, phone_number, welcome, student, new_student=True)
+            _remember_turn(
+                db, phone_number, welcome, student, new_student=True,
+                message_text=message_text,
+            )
             db.commit()
             with _known_lock:
                 _known_numbers.add(phone_number)
@@ -538,7 +547,7 @@ def _database_quick_reply(
 
             reply = (reply_engine.SUPPORT_OFFER_CONFIRM_TEXT, "support", "support")
             _set_fallback_misses(db, phone_number, 0)
-            _remember_turn(db, phone_number, reply, student)
+            _remember_turn(db, phone_number, reply, student, message_text=message_text)
             db.commit()
             support_service.open_support_ticket(phone_number, pending)
             with _known_lock:
@@ -547,13 +556,17 @@ def _database_quick_reply(
         if last_intent == reply_engine.SUPPORT_OFFER_INTENT:
             handled = _support_offer_reply(db, phone_number, message_text)
             if handled is not None:
-                _remember_turn(db, phone_number, handled, student)
+                _remember_turn(
+                    db, phone_number, handled, student, message_text=message_text
+                )
                 db.commit()
                 with _known_lock:
                     _known_numbers.add(phone_number)
                 return handled, last_intent
         _capture_programme(student, message_text)
         reply = onboarding.step(student, message_text, db)
+        if reply is None:
+            reply = navigation.handle(db, phone_number, student, message_text)
         if reply is None:
             reply = _personal_reply(db, student, message_text, last_intent)
         if reply is None:
@@ -569,7 +582,7 @@ def _database_quick_reply(
             if reply_engine.is_generic_fallback(reply[0]):
                 _remember_unanswered(db, phone_number, message_text)
             reply = _apply_fallback_chain(db, phone_number, reply)
-        _remember_turn(db, phone_number, reply, student)
+        _remember_turn(db, phone_number, reply, student, message_text=message_text)
         db.commit()
         with _known_lock:
             _known_numbers.add(phone_number)
@@ -704,6 +717,8 @@ def _answer_in_db(
         last_intent = _last_intent(db, phone_number)
         reply = onboarding.step(student, message_text, db)
         if reply is None:
+            reply = navigation.handle(db, phone_number, student, message_text)
+        if reply is None:
             reply = _personal_reply(db, student, message_text, last_intent)
         if reply is None:
             reply = _structured_reply(db, student, message_text)
@@ -722,7 +737,8 @@ def _answer_in_db(
 
     _track_intent(phone_number, intent_type, routing)
     _remember_turn(
-        db, phone_number, (reply, intent_type, routing), student, student_created
+        db, phone_number, (reply, intent_type, routing), student, student_created,
+        message_text=message_text,
     )
     return _persist_exchange(
         db,

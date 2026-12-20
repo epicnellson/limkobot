@@ -157,6 +157,44 @@ def request_otp(phone_number: str) -> dict:
         return memory_store.request_otp(phone_number)
 
 
+def invalidate_pending_otps(phone_number: str, db=None) -> int:
+    """Burn every unused login OTP for ``phone_number``; returns the count."""
+    if db is None and not database_available():
+        return memory_store.invalidate_pending_otps(phone_number)
+
+    owned = db is None
+    session = SessionLocal() if owned else db
+    try:
+        student = (
+            session.query(Student)
+            .filter(Student.phone_number == phone_number)
+            .one_or_none()
+        )
+        if student is None:
+            return 0
+        burned = (
+            session.query(StudentOtp)
+            .filter(
+                StudentOtp.student_id == student.student_id,
+                StudentOtp.used.is_(False),
+            )
+            .update({StudentOtp.used: True}, synchronize_session=False)
+        )
+        if owned:
+            session.commit()
+        return int(burned or 0)
+    except Exception:  # noqa: BLE001 - cancelling must not fail on a DB hiccup
+        logger.exception(
+            "Could not invalidate pending OTPs for %s", mask_phone(phone_number)
+        )
+        if owned and session is not None:
+            session.rollback()
+        return memory_store.invalidate_pending_otps(phone_number)
+    finally:
+        if owned and session is not None:
+            session.close()
+
+
 def verify_otp(phone_number: str, code: str) -> dict | None:
     """Validate the newest unused code, burn it, and mark the student verified."""
     if not database_available():
