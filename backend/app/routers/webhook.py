@@ -25,6 +25,7 @@ from app.services import (
     state_store,
     support_service,
     timing,
+    timetable_pdf,
     voice_service,
     whatsapp_service,
 )
@@ -165,6 +166,54 @@ def _deliver_attachments(from_number: str, result) -> None:
             db.close()
 
 
+_TIMETABLE_PDF_FALLBACK = (
+    "I could not generate the PDF timetable just now. Here is your timetable "
+    "as text instead:\n\n"
+)
+
+
+def _resend_timetable_text(from_number: str, reply: str) -> None:
+    try:
+        whatsapp_service.send_message(from_number, _TIMETABLE_PDF_FALLBACK + reply)
+    except Exception:  # noqa: BLE001 - the text reply was already delivered
+        logger.exception("Timetable text fallback failed for %s", mask_phone(from_number))
+
+
+def _deliver_timetable_pdf(from_number: str, reply: str, result) -> None:
+    """Attach the timetable PDF; on any failure resend the text timetable."""
+    slots = tuple(getattr(result, "timetable_slots", ()) or ())
+    if getattr(result, "routing", None) != "timetable" or not slots:
+        return
+    if not whatsapp_service.is_configured():
+        return
+    filename = timetable_pdf.filename(slots)
+    try:
+        content = timetable_pdf.build(slots)
+    except Exception:  # noqa: BLE001 - fall back to the text reply
+        logger.exception("Timetable PDF generation failed for %s", mask_phone(from_number))
+        _resend_timetable_text(from_number, reply)
+        return
+    try:
+        media_id = whatsapp_service.upload_media(
+            content, mime_type="application/pdf", filename=filename
+        )
+    except Exception:  # noqa: BLE001 - fall back to the text reply
+        logger.exception("Timetable PDF upload failed for %s", mask_phone(from_number))
+        media_id = None
+    if not media_id:
+        _resend_timetable_text(from_number, reply)
+        return
+    try:
+        sent = whatsapp_service.send_document(
+            from_number, media_id, filename=filename
+        )
+    except Exception:  # noqa: BLE001 - fall back to the text reply
+        logger.exception("Timetable PDF send failed for %s", mask_phone(from_number))
+        sent = None
+    if not sent:
+        _resend_timetable_text(from_number, reply)
+
+
 def _answer_and_persist(
     from_number: str, message_text: str, input_type: str = "text"
 ) -> tuple[str, str] | None:
@@ -225,6 +274,7 @@ def _answer_and_persist(
             whatsapp_service.send_message(from_number, reply)
     with timing.timed("attachments"):
         _deliver_attachments(from_number, result)
+        _deliver_timetable_pdf(from_number, reply, result)
     with timing.timed("record_exchange"):
         chat_store.record_exchange(
             from_number, message_text, reply, intent_type, routing, input_type=input_type

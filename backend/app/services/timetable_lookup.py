@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -62,6 +63,51 @@ _NO_TIMETABLE = (
     "I do not have a timetable for {programme} yet. Please ask a staff member "
     "to upload the current department timetable."
 )
+
+_LAST_SLOTS = threading.local()
+
+
+def clear_last_slots() -> None:
+    """Forget the timetable slots returned by the previous lookup."""
+    _LAST_SLOTS.items = []
+
+
+def last_slots() -> list[dict]:
+    """Return the normalised slots used by the last timetable reply."""
+    return list(getattr(_LAST_SLOTS, "items", []) or [])
+
+
+def _remember_slots(slots: list) -> None:
+    rows: list[dict] = []
+    groups: dict[tuple[str, str], list] = {}
+    for slot in slots:
+        key = (
+            _clean(_field(slot, "programme")),
+            _clean(_field(slot, "semester")),
+        )
+        groups.setdefault(key, []).append(slot)
+    for (programme, semester), group in groups.items():
+        by_day: dict[str, list] = {}
+        for slot in group:
+            by_day.setdefault(_clean(_field(slot, "day")), []).append(slot)
+        for day in _DAY_ORDER:
+            ordered = sorted(
+                by_day.get(day, []), key=lambda item: _time_order(_field(item, "time"))
+            )
+            for slot in ordered:
+                course, room, lecturer = _normalise_slot(slot)
+                rows.append(
+                    {
+                        "programme": programme,
+                        "semester": semester,
+                        "day": day,
+                        "time": _clean(_field(slot, "time")),
+                        "course": course,
+                        "room": room,
+                        "lecturer": lecturer,
+                    }
+                )
+    _LAST_SLOTS.items = rows
 
 
 def is_timetable_question(message_text: str) -> bool:
@@ -363,6 +409,7 @@ def answer(db, student, message_text: str = "") -> tuple[str, str, str] | None:
     """Return (reply, intent, routing) for a timetable question, or None."""
     keys = _candidate_keys(db, student)
     if not keys:
+        clear_last_slots()
         return None
 
     rows = _latest_versions(_load_rows(db))
@@ -372,6 +419,7 @@ def answer(db, student, message_text: str = "") -> tuple[str, str, str] | None:
         if matched:
             break
     if not matched:
+        clear_last_slots()
         label = _clean(getattr(student, "programme", None)) or keys[0]
         return _NO_TIMETABLE.format(programme=label), "timetable", "timetable"
 
@@ -379,6 +427,7 @@ def answer(db, student, message_text: str = "") -> tuple[str, str, str] | None:
     if days:
         narrowed = [slot for slot in matched if _field(slot, "day") in days]
         if not narrowed:
+            clear_last_slots()
             label = _clean(getattr(student, "programme", None)) or key
             return (
                 f"You have no classes on {', '.join(sorted(days))} for {label}.",
@@ -387,6 +436,7 @@ def answer(db, student, message_text: str = "") -> tuple[str, str, str] | None:
             )
         matched = narrowed
 
+    _remember_slots(matched)
     return _format(matched), "timetable", "timetable"
 
 
@@ -398,6 +448,7 @@ def answer_from_text(db, student, message_text: str) -> tuple[str, str, str] | N
     """
     rows = _latest_versions(_load_rows(db))
     if not rows:
+        clear_last_slots()
         return None
 
     text_key = _norm(message_text)
@@ -418,6 +469,7 @@ def answer_from_text(db, student, message_text: str) -> tuple[str, str, str] | N
         if student_key in programmes:
             matched_key = student_key
     if not matched_key:
+        clear_last_slots()
         return None
 
     selected = [
@@ -434,5 +486,7 @@ def answer_from_text(db, student, message_text: str) -> tuple[str, str, str] | N
         if by_semester:
             selected = by_semester
     if not selected:
+        clear_last_slots()
         return None
+    _remember_slots(selected)
     return _format(selected), "timetable", "timetable"

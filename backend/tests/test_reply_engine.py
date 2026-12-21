@@ -557,3 +557,149 @@ def test_identity_questions_answer_without_retrieval(monkeypatch, message):
     assert intent == "identity"
     assert routing == "rule"
     assert reply == reply_engine.IDENTITY_TEXT
+
+
+def _set_menu_rows(monkeypatch, keys, contents=None):
+    from app.services import menu_service
+
+    rows = {}
+    order = 0
+    for base in menu_service.DEFAULT_ITEMS:
+        enabled = base["key"] in keys
+        if enabled:
+            order += 1
+        rows[base["key"]] = {
+            "title": base["title"],
+            "description": "",
+            "content": (contents or {}).get(base["key"], ""),
+            "sort_order": order if enabled else base["sort_order"],
+            "enabled": enabled,
+        }
+    monkeypatch.setattr(menu_service, "_load_db_rows", lambda: rows)
+    menu_service.invalidate_cache()
+
+
+def test_default_menu_hints_use_all_nine_items():
+    assert "1 to 9" in reply_engine.CLARIFY_TEXT
+    assert "1 to 5" not in reply_engine.CLARIFY_TEXT
+    assert "1 to 9" in reply_engine.WELCOME_BACK_TEXT
+    assert "1 to 9" in reply_engine.CLARIFY_TEXT
+
+    reply, _, _ = reply_engine.select_reply("??")
+    assert reply == reply_engine.CLARIFY_TEXT
+    assert "1 to 9" in reply
+
+    reply, _, _ = reply_engine.select_reply(
+        "hi", conversation_history="LimkoBot: Welcome to Limkokwing University"
+    )
+    assert reply == reply_engine.WELCOME_BACK_TEXT
+    assert "1 to 9" in reply
+
+
+def test_menu_hints_follow_enabled_menu_items(monkeypatch):
+    from app.services import menu_service
+
+    _set_menu_rows(monkeypatch, ["fees", "support"])
+    try:
+        reply, _, _ = reply_engine.select_reply("??")
+        assert "1 to 2" in reply
+        assert "1 to 5" not in reply
+
+        reply, _, _ = reply_engine.select_reply("12")
+        assert "1 to 2" in reply
+
+        reply, _, _ = reply_engine.select_reply(
+            "hi", conversation_history="LimkoBot: Welcome to Limkokwing University"
+        )
+        assert "1 to 2" in reply
+
+        reply, _, _ = reply_engine.select_reply(
+            "kushɛ", conversation_history="LimkoBot: Wɛlkɔm na Limkokwing University"
+        )
+        assert "1–2" in reply
+
+        assert "reply 2 for Support" in reply_engine.distress_text()
+        assert "reply 5 for Support" not in reply_engine.distress_text()
+        assert "reply 2 for Support" in reply_engine.location_fallback_text()
+        assert "reply 5 for Support" not in reply_engine.location_fallback_text()
+        monkeypatch.setattr(reply_engine, "_rag_call", lambda *args, **kwargs: None)
+        assert "reply 2 for Support" in reply_engine.location_reply()
+
+        welcome = reply_engine.welcome_text()
+        assert "1. Fees" in welcome
+        assert "2. Support" in welcome
+        assert "3." not in welcome
+    finally:
+        menu_service.invalidate_cache()
+
+
+def test_configured_menu_content_never_calls_rag_or_llm(monkeypatch):
+    from app.services import menu_service
+
+    contents = {
+        "fees": "Tuition is NLE 5,760 per semester.",
+        "registration": "Registration opens on 1 March at the student portal.",
+    }
+    _set_menu_rows(
+        monkeypatch,
+        [base["key"] for base in menu_service.DEFAULT_ITEMS],
+        contents,
+    )
+
+    def _forbidden(*args, **kwargs):
+        raise AssertionError("configured menu content must be used verbatim")
+
+    monkeypatch.setattr(reply_engine, "_rag_call", _forbidden)
+    monkeypatch.setattr(reply_engine, "rag_try_answer", _forbidden)
+    monkeypatch.setattr(reply_engine, "llm_answer", _forbidden)
+    monkeypatch.setattr(reply_engine, "_ask_llm", _forbidden)
+    try:
+        expected_fees = contents["fees"] + "\n\n" + reply_engine.FLOW_END_TEXT
+        reply, intent, routing = reply_engine.select_reply("1")
+        assert (reply, intent, routing) == (expected_fees, "fees", "menu")
+
+        reply, intent, routing = reply_engine.select_reply("how much are the fees?")
+        assert (reply, intent, routing) == (expected_fees, "fees", "rule")
+
+        expected_registration = (
+            contents["registration"] + "\n\n" + reply_engine.FLOW_END_TEXT
+        )
+        tapped = reply_engine.select_reply("3")
+        typed = reply_engine.select_reply("how do I register?")
+        assert tapped == (expected_registration, "registration", "menu")
+        assert typed == (expected_registration, "registration", "rule")
+    finally:
+        menu_service.invalidate_cache()
+
+
+def test_empty_menu_content_keeps_rag_and_shared_fallback(monkeypatch):
+    from app.services import menu_service
+
+    _set_menu_rows(
+        monkeypatch,
+        [base["key"] for base in menu_service.DEFAULT_ITEMS],
+        {},
+    )
+    calls = []
+    monkeypatch.setattr(
+        reply_engine,
+        "_rag_call",
+        lambda query, *args, **kwargs: calls.append(query) or "RAG answer",
+    )
+    try:
+        tapped, tapped_intent, tapped_routing = reply_engine.select_reply("3")
+        typed, typed_intent, typed_routing = reply_engine.select_reply(
+            "how do I register?"
+        )
+        assert tapped == typed == "RAG answer"
+        assert tapped_intent == typed_intent == "registration"
+        assert tapped_routing == "menu"
+        assert typed_routing == "rule"
+        assert calls
+
+        monkeypatch.setattr(reply_engine, "_rag_call", lambda *a, **k: None)
+        tapped = reply_engine.select_reply("3")
+        typed = reply_engine.select_reply("how do I register?")
+        assert tapped[0] == typed[0] == reply_engine.MENU_FALLBACKS["registration"]
+    finally:
+        menu_service.invalidate_cache()

@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from app.services import menu_service
 from app.services.reply_format import menu_block
 
 # Sierra Leone is UTC year-round; keep the datetime the model sees local.
@@ -48,14 +49,15 @@ ALLOWED_SENTIMENTS = ("neutral", "positive", "negative", "distressed")
 LANGUAGE_RULE = (
     "LANGUAGE RULE: decide the student's language from their message. If it "
     "contains Sierra Leone Krio words or spellings (aw, di, mi, yu, wetin, naw, "
-    "una, abeg, tenki, kushe, kushÉ›, de, body, É”p, É›p), write your ENTIRE reply "
+    "una, abeg, tenki, kushe, kushɛ, de, body, ɔp, ɛp), write your ENTIRE reply "
     "in Sierra Leone Krio, including any closing or help sentence. Never switch "
     "to English partway through the reply, and never use Nigerian pidgin such "
-    "as 'How you dey'. If the student writes only English, reply in English. "
-    "Do not mirror a mix: if there is any Krio, reply fully in Krio.\n"
-    "Krio greeting example - Student: KushÉ›, aw di body? Assistant: A de fine, "
-    "tenki. Aw yu de? A de ya fÉ” É›p yu wit Limkokwing: fees, program, exam, "
-    "registration É” support."
+    "as 'How you dey'. If the student writes only English, reply in English: "
+    "do not reply in Krio just because the topic is local or because you know "
+    "Krio. Do not mirror a mix: if there is any Krio, reply fully in Krio.\n"
+    "Krio greeting example - Student: Kushɛ, aw di body? Assistant: A de fine, "
+    "tenki. Aw yu de? A de ya fɔ ɛp yu wit Limkokwing: fees, program, exam, "
+    "registration ɔ support."
 )
 
 SYSTEM_PROMPT = (
@@ -126,8 +128,8 @@ SYSTEM_PROMPT = (
     "complete sentence. Do not cut off mid-sentence.\n"
     "- Do not dump long menus repeatedly or repeat the same fallback text.\n"
     "- For a greeting with no question, greet warmly and ask how you can help.\n"
-    "- For an out-of-range menu choice like '6', say: Please reply a number "
-    "from 1 to 5, or type your question.\n"
+    "- For an out-of-range menu choice, say: Please reply a number from 1 to "
+    f"{max(menu_service.option_count(), 1)}, or type your question.\n"
     "- Return only the message to send to the student. No JSON, labels or "
     "internal reasoning.\n"
     "\n"

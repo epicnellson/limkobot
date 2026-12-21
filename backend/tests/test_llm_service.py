@@ -106,6 +106,16 @@ def test_language_rule_keeps_the_whole_reply_in_one_language():
     assert "If mixed, mirror the mix" not in prompt
 
 
+def test_language_rule_is_clean_and_keeps_english_replies_in_english():
+    prompt = llm_service.SYSTEM_PROMPT
+
+    assert "É" not in prompt
+    assert "kushɛ" in prompt
+    assert "fɔ ɛp" in prompt
+    assert "If the student writes only English, reply in English" in prompt
+    assert "do not reply in Krio" in prompt
+
+
 def test_answer_without_context_uses_general_prompt(monkeypatch):
     monkeypatch.setattr(settings, "GROQ_API_KEY", "groq-key")
     ok = _FakeResponse(200, {"choices": [{"message": {"content": "Four."}}]})

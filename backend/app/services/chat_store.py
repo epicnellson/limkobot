@@ -422,6 +422,7 @@ def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, 
 def quick_reply_result(phone_number: str, message_text: str):
     """Like :func:`quick_reply` but returns a ReplyResult with attachment metadata."""
     reply_engine.clear_last_sources()
+    timetable_lookup.clear_last_slots()
     reply, intent, routing = quick_reply(phone_number, message_text)
     return reply_engine.ReplyResult(
         text=reply,
@@ -429,6 +430,9 @@ def quick_reply_result(phone_number: str, message_text: str):
         routing=routing,
         sources=reply_engine.sources_for_routing(routing),
         menu_key=reply_engine.menu_key_for(message_text) if routing == "menu" else None,
+        timetable_slots=(
+            tuple(timetable_lookup.last_slots()) if routing == "timetable" else ()
+        ),
     )
 
 
@@ -531,7 +535,7 @@ def _database_quick_reply(
     try:
         student, student_created = _get_or_create_student(db, phone_number)
         if student_created:
-            welcome = (reply_engine.WELCOME_TEXT, "welcome", "welcome")
+            welcome = (reply_engine.welcome_text(), "welcome", "welcome")
             _remember_turn(
                 db, phone_number, welcome, student, new_student=True,
                 message_text=message_text,
@@ -712,7 +716,7 @@ def _answer_in_db(
     _capture_programme(student, message_text)
 
     if student_created:
-        reply, intent_type, routing = reply_engine.WELCOME_TEXT, "welcome", "welcome"
+        reply, intent_type, routing = reply_engine.welcome_text(), "welcome", "welcome"
     else:
         last_intent = _last_intent(db, phone_number)
         reply = onboarding.step(student, message_text, db)

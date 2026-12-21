@@ -41,6 +41,7 @@ class ReplyResult:
     routing: str = "rule"
     sources: tuple[ReplySource, ...] = field(default_factory=tuple)
     menu_key: str | None = None
+    timetable_slots: tuple[dict, ...] = field(default_factory=tuple)
 
     def __iter__(self):
         # Keeps unpacking ``reply, intent, routing = result`` working.
@@ -69,27 +70,96 @@ def sources_for_routing(routing: str | None) -> tuple[ReplySource, ...]:
             best[key] = max(best[key], score)
     return tuple(ReplySource(document_id=key, score=best[key]) for key in order)
 
-WELCOME_TEXT = (
-    "Welcome to Limkokwing University! How can I help you today?\n\n"
-    + menu_block()
-    + "\n\nOr type your question and I will do my best to help."
-)
 
-CLARIFY_TEXT = (
-    "Sorry, I didn't catch that. Reply a number from 1 to 5 to pick a topic, "
-    "or type your question (for example, \"How much are the fees?\")."
-)
+def _menu_count() -> int:
+    return max(menu_service.option_count(), 1)
+
+
+def _support_hint() -> str:
+    for index, item in enumerate(menu_service.menu_items(), start=1):
+        if item.get("mode") == "support":
+            return f"reply {index} for Support"
+    return "reply SUPPORT"
+
+
+def welcome_text() -> str:
+    return (
+        "Welcome to Limkokwing University! How can I help you today?\n\n"
+        + menu_block()
+        + "\n\nOr type your question and I will do my best to help."
+    )
+
+
+def clarify_text() -> str:
+    return (
+        f"Sorry, I didn't catch that. Reply a number from 1 to {_menu_count()} "
+        "to pick a topic, or type your question (for example, \"How much are the "
+        "fees?\")."
+    )
+
+
+def distress_text() -> str:
+    return (
+        "Sorry to hear that. I can help with a Limkokwing issue if you tell me "
+        f"what happened. If you'd like to speak with a staff member, {_support_hint()}."
+    )
+
+
+_KRIO_MENU_TITLES = {
+    "fees": "Fees",
+    "exam_schedule": "Ɛksam shɛdul",
+    "registration": "Rɛjistrɛshɔn",
+    "faculty": "Fakɔlti",
+    "support": "Kɔntakt ɔfis",
+    "finance": "Fainans",
+    "hackathon": "Kakaton",
+    "field_trip": "Fil trip",
+    "limnight": "Limnayt",
+}
+
+
+def krio_welcome_text() -> str:
+    lines = [
+        f"{index}. {_KRIO_MENU_TITLES.get(item.get('key'), item.get('title', ''))}"
+        for index, item in enumerate(menu_service.menu_items(), start=1)
+    ]
+    return (
+        "Kushɛ! Wɛlkɔm na Limkokwing University. Aw a go ɛp yu tide?\n\n"
+        "Riplai nɔmba:\n"
+        + "\n".join(lines)
+        + "\n\nƆ yu kin rait yu kwɛstyɔn ɛn a go ɛp yu."
+    )
+
+
+def welcome_back_text() -> str:
+    return (
+        f"Welcome back! Reply a number from 1 to {_menu_count()} to pick a topic, "
+        "or type your question."
+    )
+
+
+def krio_welcome_back_text() -> str:
+    return f"Wɛlkɔm bak! Riplai nɔmba 1–{_menu_count()} ɔ rait yu kwɛstyɔn."
+
+
+def location_fallback_text() -> str:
+    return (
+        "Thanks for sharing your location. I can't give turn-by-turn directions "
+        f"from a pin yet. Please {_support_hint()} or type your question.\n\n"
+        + FLOW_END_TEXT
+    )
+
+
+WELCOME_TEXT = welcome_text()
+
+CLARIFY_TEXT = clarify_text()
 
 ASK_ID_TEXT = (
     "I can check that for you. Please send your student ID number "
     "(for example 905004466) so I can confirm it."
 )
 
-DISTRESS_TEXT = (
-    "Sorry to hear that. I can help with a Limkokwing issue if you tell me "
-    "what happened. If you'd like to speak with a staff member, reply 5 for "
-    "Support."
-)
+DISTRESS_TEXT = distress_text()
 
 UNSUPPORTED_TEXT = (
     "I can read text, voice notes, images and locations right now. Please "
@@ -104,28 +174,11 @@ IDENTITY_TEXT = (
     + FLOW_END_TEXT
 )
 
-KRIO_WELCOME_TEXT = (
-    "Kushɛ! Wɛlkɔm na Limkokwing University. Aw a go ɛp yu tide?\n\n"
-    "Riplai nɔmba:\n"
-    "1. Fees\n"
-    "2. Ɛksam shɛdul\n"
-    "3. Rɛjistrɛshɔn\n"
-    "4. Fakɔlti\n"
-    "5. Kɔntakt ɔfis\n"
-    "6. Fainans\n"
-    "7. Kakaton\n"
-    "8. Fil trip\n"
-    "9. Limnayt\n\n"
-    "Ɔ yu kin rait yu kwɛstyɔn ɛn a go ɛp yu."
-)
+KRIO_WELCOME_TEXT = krio_welcome_text()
 
-WELCOME_BACK_TEXT = (
-    "Welcome back! Reply a number from 1 to 5 to pick a topic, or type your question."
-)
+WELCOME_BACK_TEXT = welcome_back_text()
 
-KRIO_WELCOME_BACK_TEXT = (
-    "Wɛlkɔm bak! Riplai nɔmba 1–5 ɔ rait yu kwɛstyɔn."
-)
+KRIO_WELCOME_BACK_TEXT = krio_welcome_back_text()
 
 _WELCOME_MARKERS = (
     "Welcome to Limkokwing University",
@@ -147,7 +200,12 @@ def _last_bot_message_was_welcome(conversation_history: str | None) -> bool:
 
 def is_full_welcome(text: str | None) -> bool:
     """True when the reply is the first-contact welcome containing the menu."""
-    return (text or "").strip() in (WELCOME_TEXT, KRIO_WELCOME_TEXT)
+    return (text or "").strip() in (
+        welcome_text(),
+        krio_welcome_text(),
+        WELCOME_TEXT,
+        KRIO_WELCOME_TEXT,
+    )
 
 
 _MENU_BLOCK_MARKER = "Reply a number:"
@@ -171,14 +229,14 @@ def _greeting_reply(
 ) -> str:
     krio = _is_krio(message_text.lower())
     if show_menu is False:
-        return KRIO_WELCOME_BACK_TEXT if krio else WELCOME_BACK_TEXT
+        return krio_welcome_back_text() if krio else welcome_back_text()
     if krio:
         if _last_bot_message_was_welcome(conversation_history):
-            return KRIO_WELCOME_BACK_TEXT
-        return KRIO_WELCOME_TEXT
+            return krio_welcome_back_text()
+        return krio_welcome_text()
     if _last_bot_message_was_welcome(conversation_history):
-        return WELCOME_BACK_TEXT
-    return WELCOME_TEXT
+        return welcome_back_text()
+    return welcome_text()
 
 
 BOUNDARY_WORDS = ("hi", "hey", "aro", "arɔ")
@@ -441,11 +499,7 @@ def _support_reply(student=None, conversation_history: str | None = None) -> str
     return SUPPORT_TEXT
 
 
-LOCATION_FALLBACK_TEXT = (
-    "Thanks for sharing your location. I can't give turn-by-turn directions "
-    "from a pin yet. Please reply 5 for Support or type your question.\n\n"
-    + FLOW_END_TEXT
-)
+LOCATION_FALLBACK_TEXT = location_fallback_text()
 
 
 def location_reply(student=None, conversation_history: str | None = None) -> str:
@@ -453,7 +507,7 @@ def location_reply(student=None, conversation_history: str | None = None) -> str
     grounded = _rag_call(
         "campus location, address and contact details", student, conversation_history
     )
-    return grounded or LOCATION_FALLBACK_TEXT
+    return grounded or location_fallback_text()
 
 
 # Factual intents are answered only from the uploaded knowledge base; the bot
@@ -912,12 +966,33 @@ def _menu_option(text: str) -> dict | None:
     return None
 
 
+def _configured_menu_content(item: dict | None) -> str | None:
+    content = ((item or {}).get("content") or "").strip()
+    if not content:
+        return None
+    return content + "\n\n" + FLOW_END_TEXT
+
+
+def _configured_content_for_intent(intent: str | None) -> str | None:
+    if not intent:
+        return None
+    for item in menu_service.menu_items():
+        if item.get("intent") == intent:
+            content = _configured_menu_content(item)
+            if content:
+                return content
+    return None
+
+
 def _menu_reply(
     item: dict, student=None, conversation_history: str | None = None
 ) -> tuple[str, str | None, str]:
     """Build the reply for one selected menu entry."""
     intent = item.get("intent")
     mode = item.get("mode")
+    configured = _configured_menu_content(item)
+    if configured:
+        return configured, intent, "menu"
     if mode == "support":
         return _support_reply(student, conversation_history), intent, "menu"
     if mode == "faculty":
@@ -930,8 +1005,6 @@ def _menu_reply(
         return finance_service.menu_reply(student), intent, "menu"
     content = (item.get("content") or "").strip()
     if mode == "content":
-        if content:
-            return content + "\n\n" + FLOW_END_TEXT, intent, "menu"
         query = item.get("query")
         reply = _rag_call(query, student, conversation_history) if query else None
         return reply or _topic_fallback(intent), intent, "menu"
@@ -1021,11 +1094,11 @@ def _router_reply(
     if decision.needs_clarification and decision.clarifying_question:
         return decision.clarifying_question, intent, "clarify"
     if intent == "unclear":
-        return CLARIFY_TEXT, None, "clarify"
+        return clarify_text(), None, "clarify"
     if intent == "unsupported_message":
         return UNSUPPORTED_TEXT, intent, "rule"
     if intent == "complaint_or_distress" or decision.sentiment == "distressed":
-        return DISTRESS_TEXT, "support", "rule"
+        return distress_text(), "support", "rule"
     if intent == "support_human":
         return _support_reply(student, conversation_history), "support", "rule"
     if decision.needs_student_id or intent in _ROUTER_PERSONAL_INTENTS:
@@ -1071,7 +1144,7 @@ def select_reply(
         return _menu_reply(menu_option, student, conversation_history)
 
     if is_menu_request(text):
-        return WELCOME_TEXT, "menu", "menu"
+        return welcome_text(), "menu", "menu"
 
     if _MENU_OUT_OF_RANGE.match(text):
         count = max(menu_service.option_count(), 1)
@@ -1155,6 +1228,9 @@ def select_reply(
         if chosen == "support":
             return _support_reply(student, conversation_history), chosen, "rule"
         if chosen in RAG_FIRST_INTENTS:
+            configured = _configured_content_for_intent(chosen)
+            if configured:
+                return configured, chosen, "rule"
             return (
                 _rag_call(message_text, student, conversation_history)
                 or _topic_fallback(chosen),
@@ -1164,7 +1240,7 @@ def select_reply(
         return RULE_INTENTS[chosen].get("reply") or FALLBACK_TEXT, chosen, "rule"
 
     if _is_low_information(text):
-        return CLARIFY_TEXT, None, "clarify"
+        return clarify_text(), None, "clarify"
 
     if not rag_attempted:
         rag_reply = _rag_call(message_text, student, conversation_history)

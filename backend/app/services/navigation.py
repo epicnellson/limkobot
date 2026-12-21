@@ -139,7 +139,7 @@ def _commit(phone_number, db, apply_fn, mid: str | None):
 
 def _render(db, student, frame: dict):
     if frame.get("screen") == "menu":
-        return (reply_engine.WELCOME_TEXT, "menu", "menu")
+        return (reply_engine.welcome_text(), "menu", "menu")
     item = menu_service.item_for_key(frame.get("key"))
     if item is None:
         return None
@@ -161,11 +161,11 @@ def _handle_back(db, phone_number, student, mid: str | None):
         stack.pop()
         state.data["nav_stack"] = stack
         if not stack:
-            return (reply_engine.WELCOME_TEXT, "menu", "menu")
+            return (reply_engine.welcome_text(), "menu", "menu")
         reply = _render(db, student, stack[-1])
         if reply is None:
             state.data["nav_stack"] = []
-            return (reply_engine.WELCOME_TEXT, "menu", "menu")
+            return (reply_engine.welcome_text(), "menu", "menu")
         return reply
 
     return _commit(phone_number, db, _apply, mid)
@@ -256,7 +256,7 @@ def _handle_resume(db, phone_number, student, state, mid: str | None):
             if reply is not None:
                 return reply
         if stack:
-            return (reply_engine.WELCOME_TEXT, "menu", "menu")
+            return (reply_engine.welcome_text(), "menu", "menu")
         return None
 
     return _commit(phone_number, db, _apply, mid)
