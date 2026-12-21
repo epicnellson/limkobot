@@ -35,10 +35,12 @@ Field names match the implemented schema (see [`docs/SYSTEM_SPECS.md`](./SYSTEM_
 (24-hour token from `/auth/otp/verify`) and only accept the caller's own `phone_number`
 (**403** when the payload names another number).
 
-**Client IP behind the proxy:** authentication limits use `X-Forwarded-For` only for its
-right-most non-empty entry (the hop appended by Render's proxy), falling back to the socket
-peer when the header is absent or blank. Left-most entries are client-controlled and ignored.
-Production startup also requires `JWT_SECRET_KEY` to be at least 32 characters and non-default
+**Client IP behind the proxy:** authentication limits read `X-Forwarded-For` (Render's
+proxy sets it) and trust the Nth entry from the right, where `N` is
+`TRUSTED_PROXY_COUNT` (default `1`). Set `TRUSTED_PROXY_COUNT=0` to ignore the header and
+use the socket peer; raise it (e.g. to `2`) when another proxy such as Cloudflare is added
+in front of Render. Left-most entries are client-controlled and ignored. Production startup
+also requires `JWT_SECRET_KEY` to be at least 32 characters and non-default
 (alongside `WHATSAPP_APP_SECRET`).
 
 ---
@@ -356,7 +358,7 @@ Request body (`StaffUnlock`):
 | Field   | Type   | Required | Constraint                     |
 |---------|--------|----------|--------------------------------|
 | `email` | string | Yes      | 3-120 chars, case-insensitive  |
-| `ip`    | string | No       | Up to 64 chars (right-most proxy entry or socket peer) |
+| `ip`    | string | No       | Up to 64 chars (trusted proxy entry or socket peer) |
 
 Response **200**: `{"status": "unlocked"}`. Clears the email's login attempt windows and,
 when `ip` is supplied, that IP's login attempt window. Errors: **401** missing/invalid token,

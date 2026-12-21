@@ -52,14 +52,19 @@ def _student_dict(student: Student) -> dict:
     }
 
 
-def register_phone(phone_number: str) -> None:
-    """Add a phone to the OTP allow-list in the memory fallback store."""
+def register_phone(phone_number: str) -> bool:
+    """Set a student's ``registered_phone`` so the number may request an OTP.
+
+    Returns True when the number is registered in the database (or the memory
+    fallback allow-list); returns False when no matching student row exists or
+    the student already has a registered phone, logging a masked warning.
+    """
     phone = str(phone_number or "").strip()
     if not phone:
-        return
+        return False
     if not database_available():
         memory_store.register_phone(phone)
-        return
+        return True
     try:
         with SessionLocal() as db:
             student = (
@@ -67,15 +72,28 @@ def register_phone(phone_number: str) -> None:
                 .filter(Student.phone_number == phone)
                 .one_or_none()
             )
-            if student is not None and not student.registered_phone:
-                student.registered_phone = phone
-                db.commit()
+            if student is None:
+                logger.warning(
+                    "No student row found when registering allow-list phone %s",
+                    mask_phone(phone),
+                )
+                return False
+            if student.registered_phone:
+                logger.warning(
+                    "Student already has a registered phone; not overwriting with %s",
+                    mask_phone(phone),
+                )
+                return False
+            student.registered_phone = phone
+            db.commit()
+            return True
     except Exception:  # noqa: BLE001 - fallback allow-list still works
         logger.exception(
             "Could not register %s in the database; using stub allow-list",
             mask_phone(phone),
         )
         memory_store.register_phone(phone)
+        return True
 
 
 def is_registered_phone(phone_number: str) -> bool:

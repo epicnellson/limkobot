@@ -175,6 +175,7 @@ def staff_login(
         )
 
     rate_limit.clear_action("staff_login_email", email)
+    rate_limit.clear_action("staff_login_ip", ip)
     token = auth_service.create_access_token(str(user.id), user.phone, user.role)
     return StaffLoginResponse(
         token=token,

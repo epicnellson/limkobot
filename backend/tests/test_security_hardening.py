@@ -1,9 +1,13 @@
 import logging
+import uuid
+from types import SimpleNamespace
 
 from fastapi import Request
 from fastapi.testclient import TestClient
 
 from app import bootstrap
+from app.config import settings
+from app.database import get_db
 from app.routers import auth
 from app.services import email_service, memory_store, rate_limit, student_store
 from app.services.client_ip import client_ip
@@ -303,3 +307,164 @@ def test_shared_limiter_failure_logs_masked_sender(monkeypatch, caplog):
 
     assert phone not in caplog.text
     assert mask_identifier(phone) in caplog.text
+
+
+class _OneOrNoneQuery:
+    def __init__(self, student):
+        self._student = student
+
+    def filter(self, *_args, **_kwargs):
+        return self
+
+    def one_or_none(self):
+        return self._student
+
+
+class _FakeRegisterStudent:
+    def __init__(self, phone_number, registered_phone=None):
+        self.phone_number = phone_number
+        self.registered_phone = registered_phone
+
+
+class _FakeRegisterSession:
+    def __init__(self, student):
+        self.student = student
+        self.commits = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+    def query(self, _model):
+        return _OneOrNoneQuery(self.student)
+
+    def commit(self):
+        self.commits += 1
+
+
+def test_register_phone_db_missing_student_logs_masked_phone(monkeypatch, caplog):
+    phone = "+260760680001"
+    session = _FakeRegisterSession(None)
+    monkeypatch.setattr(student_store, "SessionLocal", lambda: session)
+
+    with caplog.at_level(logging.WARNING, logger="app.services.student_store"):
+        result = student_store.register_phone(phone)
+
+    assert result is False
+    assert session.commits == 0
+    assert phone not in caplog.text
+    assert mask_phone(phone) in caplog.text
+
+
+def test_register_phone_db_already_set_logs_masked_phone(monkeypatch, caplog):
+    phone = "+260760680002"
+    student = _FakeRegisterStudent(phone, registered_phone="+260760123456")
+    session = _FakeRegisterSession(student)
+    monkeypatch.setattr(student_store, "SessionLocal", lambda: session)
+
+    with caplog.at_level(logging.WARNING, logger="app.services.student_store"):
+        result = student_store.register_phone(phone)
+
+    assert result is False
+    assert student.registered_phone == "+260760123456"
+    assert session.commits == 0
+    assert phone not in caplog.text
+    assert mask_phone(phone) in caplog.text
+
+
+def test_register_phone_db_assigns_missing_registered_phone(monkeypatch):
+    phone = "+260760680003"
+    student = _FakeRegisterStudent(phone, registered_phone=None)
+    session = _FakeRegisterSession(student)
+    monkeypatch.setattr(student_store, "SessionLocal", lambda: session)
+
+    assert student_store.register_phone(phone) is True
+    assert student.registered_phone == phone
+    assert session.commits == 1
+
+
+def test_client_ip_trusted_proxy_count_defaults_to_one():
+    assert settings.TRUSTED_PROXY_COUNT == 1
+
+
+def test_client_ip_ignores_header_when_no_trusted_proxies(monkeypatch):
+    monkeypatch.setattr(settings, "TRUSTED_PROXY_COUNT", 0)
+    request = _request([(b"x-forwarded-for", b"198.51.100.7, 203.0.113.9")])
+    assert client_ip(request) == "10.0.0.5"
+
+
+def test_client_ip_uses_nth_entry_from_right_for_two_trusted_proxies(monkeypatch):
+    monkeypatch.setattr(settings, "TRUSTED_PROXY_COUNT", 2)
+    request = _request(
+        [(b"x-forwarded-for", b"198.51.100.7, 203.0.113.9, 192.0.2.44")]
+    )
+    assert client_ip(request) == "203.0.113.9"
+
+
+def test_client_ip_short_header_falls_back_to_leftmost_entry(monkeypatch):
+    monkeypatch.setattr(settings, "TRUSTED_PROXY_COUNT", 2)
+    request = _request([(b"x-forwarded-for", b"198.51.100.7")])
+    assert client_ip(request) == "198.51.100.7"
+
+
+class _FakeStaffFirstQuery:
+    def __init__(self, user):
+        self._user = user
+
+    def filter(self, *_args, **_kwargs):
+        return self
+
+    def first(self):
+        return self._user
+
+
+class _FakeStaffDb:
+    def __init__(self, user):
+        self._user = user
+
+    def query(self, _model):
+        return _FakeStaffFirstQuery(self._user)
+
+    def close(self):
+        pass
+
+
+def test_staff_login_clears_ip_counter_after_success(monkeypatch):
+    staff = SimpleNamespace(
+        id=uuid.uuid4(),
+        phone="+260760680004",
+        full_name="Staff",
+        student_id=None,
+        email="staff@limkobot.test",
+        role="admin",
+        is_verified=True,
+        hashed_password="stored-hash",
+    )
+    app.dependency_overrides[get_db] = lambda: _FakeStaffDb(staff)
+    monkeypatch.setattr(auth.auth_service, "verify_password", lambda *_a, **_k: True)
+    monkeypatch.setattr(auth, "STAFF_LOGIN_IP_LIMIT", 2)
+    ip = "10.0.0.5"
+    assert (
+        rate_limit.allow_action(
+            "staff_login_ip", ip, 2, auth.STAFF_LOGIN_WINDOW_SECONDS
+        )
+        is True
+    )
+    try:
+        response = client.post(
+            "/auth/staff/login",
+            json={"email": "staff@limkobot.test", "password": "secret-password"},
+            headers={"x-forwarded-for": ip},
+        )
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+    assert response.status_code == 200
+    assert (
+        rate_limit.allow_action(
+            "staff_login_ip", ip, 2, auth.STAFF_LOGIN_WINDOW_SECONDS
+        )
+        is True
+    )
