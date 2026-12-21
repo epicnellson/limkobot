@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Navigate, useNavigate } from "react-router-dom"
-import { CircleAlert, Eye, EyeOff, GraduationCap, Lock, Mail } from "lucide-react"
+import { CircleAlert } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -40,49 +40,49 @@ export default function Login() {
 
     return (
         <main className="flex min-h-screen items-center justify-center px-4 py-10 sm:px-6">
-            <div className="w-full max-w-md">
-                <div className="mb-8 flex items-center gap-3">
-                    <span className="grid size-10 shrink-0 place-items-center rounded-nested bg-primary text-primary-foreground">
-                        <GraduationCap className="size-5" aria-hidden="true" />
-                    </span>
-                    <div>
-                        <p className="font-semibold tracking-tight">Limkobot</p>
-                        <p className="text-xs text-muted-foreground">Staff console</p>
-                    </div>
-                </div>
-
+            <div className="w-full max-w-md animate-in fade-in-0 duration-500 motion-reduce:animate-none">
                 <form
                     onSubmit={handleSubmit}
                     aria-busy={loading}
-                    className="rounded-surface bg-card p-(--surface-padding) ring-1 ring-foreground/10"
+                    className="overflow-hidden rounded-surface bg-card ring-1 ring-foreground/10"
                 >
-                    <div className="mb-8">
-                        <h1 className="text-3xl font-semibold tracking-tight text-balance">
-                            Sign in to your workspace
-                        </h1>
-                        <p className="mt-2 text-sm text-pretty text-muted-foreground">
-                            Use your staff credentials to continue.
-                        </p>
-                    </div>
+                    <div aria-hidden="true" className="h-1 w-full bg-foreground" />
 
-                    <div aria-live="polite" className="space-y-5">
-                        {error ? (
-                            <Alert
-                                variant="destructive"
-                                className="animate-in fade-in-0 slide-in-from-top-2 duration-200"
-                            >
-                                <CircleAlert aria-hidden="true" />
-                                <AlertDescription>{error}</AlertDescription>
-                            </Alert>
-                        ) : null}
+                    <div className="p-(--surface-padding)">
+                        <div className="flex items-baseline justify-between gap-4 border-b border-foreground/15 pb-4">
+                            <p className="font-serif text-lg font-semibold tracking-tight">
+                                Limkobot
+                            </p>
+                            <p className="text-xs text-muted-foreground">Staff console</p>
+                        </div>
 
-                        <div className="space-y-2">
-                            <Label htmlFor="email">Email address</Label>
-                            <div className="relative">
-                                <Mail
-                                    className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-                                    aria-hidden="true"
-                                />
+                        <div className="mt-7 mb-7">
+                            <h1 className="font-serif text-[2rem] leading-[1.1] font-semibold tracking-tight text-balance sm:text-4xl">
+                                Sign in to your workspace.
+                            </h1>
+                            <p className="mt-3 text-sm leading-relaxed text-pretty text-muted-foreground">
+                                Use your staff credentials to continue.
+                            </p>
+                        </div>
+
+                        <div className="space-y-5">
+                            {error ? (
+                                <Alert
+                                    role="alert"
+                                    className="animate-in fade-in-0 duration-200 border-foreground/30 bg-transparent"
+                                >
+                                    <CircleAlert aria-hidden="true" />
+                                    <AlertDescription>
+                                        <span className="font-medium text-foreground">
+                                            Unable to sign in.{" "}
+                                        </span>
+                                        {error}
+                                    </AlertDescription>
+                                </Alert>
+                            ) : null}
+
+                            <div className="space-y-2">
+                                <Label htmlFor="email">Email address</Label>
                                 <Input
                                     id="email"
                                     type="email"
@@ -91,19 +91,24 @@ export default function Login() {
                                     value={email}
                                     onChange={(event) => setEmail(event.target.value)}
                                     disabled={loading}
-                                    className="h-10 pl-10"
+                                    className="h-11 border-foreground/25 bg-transparent focus-visible:border-foreground focus-visible:ring-1 focus-visible:ring-foreground/30"
                                     required
                                 />
                             </div>
-                        </div>
 
-                        <div className="space-y-2">
-                            <Label htmlFor="password">Password</Label>
-                            <div className="relative">
-                                <Lock
-                                    className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-                                    aria-hidden="true"
-                                />
+                            <div className="space-y-2">
+                                <div className="flex items-center justify-between gap-4">
+                                    <Label htmlFor="password">Password</Label>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPassword((shown) => !shown)}
+                                        aria-label={showPassword ? "Hide password" : "Show password"}
+                                        aria-pressed={showPassword}
+                                        className="rounded-nested text-xs font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                                    >
+                                        {showPassword ? "Hide" : "Show"}
+                                    </button>
+                                </div>
                                 <Input
                                     id="password"
                                     type={showPassword ? "text" : "password"}
@@ -111,35 +116,30 @@ export default function Login() {
                                     value={password}
                                     onChange={(event) => setPassword(event.target.value)}
                                     disabled={loading}
-                                    className="h-10 pr-11 pl-10"
+                                    className="h-11 border-foreground/25 bg-transparent focus-visible:border-foreground focus-visible:ring-1 focus-visible:ring-foreground/30"
                                     required
                                 />
-                                <button
-                                    type="button"
-                                    onClick={() => setShowPassword((shown) => !shown)}
-                                    aria-label={showPassword ? "Hide password" : "Show password"}
-                                    aria-pressed={showPassword}
-                                    className="absolute top-1/2 right-1 grid size-8 -translate-y-1/2 place-items-center rounded-nested text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2"
-                                >
-                                    {showPassword ? (
-                                        <EyeOff className="size-4" aria-hidden="true" />
-                                    ) : (
-                                        <Eye className="size-4" aria-hidden="true" />
-                                    )}
-                                </button>
                             </div>
+
+                            <Button
+                                type="submit"
+                                disabled={loading}
+                                className="h-11 w-full bg-foreground font-medium text-background hover:bg-foreground/90 focus-visible:ring-foreground/40"
+                            >
+                                {loading ? (
+                                    <>
+                                        <Spinner />
+                                        Signing in…
+                                    </>
+                                ) : (
+                                    "Sign in"
+                                )}
+                            </Button>
                         </div>
 
-                        <Button type="submit" disabled={loading} className="h-10 w-full">
-                            {loading ? (
-                                <>
-                                    <Spinner />
-                                    Signing in…
-                                </>
-                            ) : (
-                                "Sign in"
-                            )}
-                        </Button>
+                        <p className="mt-6 border-t border-foreground/15 pt-4 text-xs text-muted-foreground">
+                            Authorized staff only.
+                        </p>
                     </div>
                 </form>
             </div>
