@@ -16,6 +16,14 @@ import StatusDot from "@/components/shared/StatusDot"
 import { buttonVariants } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from "@/components/ui/table"
 import { useApiData } from "@/hooks/use-api-data"
 import { getUser } from "@/lib/api"
 import { formatDateTime } from "@/lib/format"
@@ -42,6 +50,19 @@ function severityTone(value) {
 function severityLabel(value) {
     const label = String(value ?? "")
     return label ? label.charAt(0).toUpperCase() + label.slice(1) : "Flagged"
+}
+
+function SectionHeading({ title, meta }) {
+    return (
+        <div className="flex items-center justify-between gap-3 border-b border-border px-(--surface-padding) py-3">
+            <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                {title}
+            </h2>
+            {meta ? (
+                <span className="text-xs text-muted-foreground tabular-nums">{meta}</span>
+            ) : null}
+        </div>
+    )
 }
 
 export default function Dashboard() {
@@ -126,15 +147,15 @@ export default function Dashboard() {
             </section>
 
             <div className="mt-6 grid gap-4 lg:grid-cols-3">
-                <Card className="gap-0 rounded-surface py-0 [--card-spacing:var(--surface-padding)] lg:col-span-2">
-                    <div className="flex items-center justify-between gap-3 border-b px-(--surface-padding) py-3">
-                        <h2 className="text-sm font-semibold">Needs attention</h2>
-                        {flagsRequest.isLoading || flagsRequest.error ? null : (
-                            <span className="text-xs text-muted-foreground tabular-nums">
-                                {openFlags.length} open
-                            </span>
-                        )}
-                    </div>
+                <Card className="gap-0 overflow-hidden rounded-surface py-0 [--card-spacing:var(--surface-padding)] lg:col-span-2">
+                    <SectionHeading
+                        title="Needs attention"
+                        meta={
+                            flagsRequest.isLoading || flagsRequest.error
+                                ? null
+                                : `${openFlags.length} open`
+                        }
+                    />
 
                     {flagsRequest.error ? (
                         <ErrorState
@@ -144,53 +165,72 @@ export default function Dashboard() {
                             className="p-6"
                         />
                     ) : flagsRequest.isLoading ? (
-                        <div className="space-y-4 p-(--surface-padding)">
-                            {[0, 1].map((item) => (
-                                <div key={item} className="space-y-2">
-                                    <Skeleton className="h-3 w-24" />
-                                    <Skeleton className="h-4 w-3/4" />
+                        <div className="divide-y divide-border" aria-hidden="true">
+                            {[0, 1, 2].map((row) => (
+                                <div
+                                    key={row}
+                                    className="flex flex-wrap items-center gap-x-4 gap-y-2 px-(--surface-padding) py-3"
+                                >
+                                    <Skeleton className="h-3 w-20" />
+                                    <Skeleton className="h-4 flex-1 basis-40" />
+                                    <Skeleton className="ml-auto h-3 w-28" />
                                 </div>
                             ))}
                         </div>
                     ) : recentFlags.length === 0 ? (
-                        <div className="flex flex-col items-center gap-3 p-8 text-center">
-                            <span className="grid size-10 place-items-center rounded-nested bg-success/10 text-success">
+                        <div className="flex flex-col items-center gap-3 p-10 text-center">
+                            <span className="grid size-10 place-items-center rounded-nested border border-border bg-muted/40 text-muted-foreground">
                                 <CircleCheck className="size-4" aria-hidden="true" />
                             </span>
                             <div>
-                                <p className="text-sm font-medium">No open flags</p>
-                                <p className="mt-1 text-sm text-muted-foreground">
+                                <p className="text-sm font-medium text-foreground">
+                                    No open flags
+                                </p>
+                                <p className="mt-1 max-w-sm text-sm text-pretty text-muted-foreground">
                                     Messages escalated by the assistant will appear here.
                                 </p>
                             </div>
                         </div>
                     ) : (
-                        <ul className="divide-y">
-                            {recentFlags.map((flag) => (
-                                <li
-                                    key={flag.flag_id}
-                                    className="px-(--surface-padding) py-3"
-                                >
-                                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                                        <StatusDot
-                                            tone={severityTone(flag.severity)}
-                                            className="text-xs font-medium"
-                                        >
-                                            {severityLabel(flag.severity)} priority
-                                        </StatusDot>
-                                        <span className="text-xs text-muted-foreground tabular-nums">
+                        <Table>
+                            <TableHeader>
+                                <TableRow className="hover:bg-transparent">
+                                    <TableHead className="w-36 pl-(--surface-padding)">
+                                        Severity
+                                    </TableHead>
+                                    <TableHead>Message</TableHead>
+                                    <TableHead className="w-40 pr-(--surface-padding) text-right">
+                                        Flagged
+                                    </TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {recentFlags.map((flag) => (
+                                    <TableRow key={flag.flag_id}>
+                                        <TableCell className="pl-(--surface-padding) align-top">
+                                            <StatusDot
+                                                tone={severityTone(flag.severity)}
+                                                className="text-xs font-medium"
+                                            >
+                                                {severityLabel(flag.severity)}
+                                            </StatusDot>
+                                        </TableCell>
+                                        <TableCell className="align-top">
+                                            <p className="line-clamp-2 text-sm text-pretty text-muted-foreground">
+                                                {flag.message_text ||
+                                                    "No message text recorded."}
+                                            </p>
+                                        </TableCell>
+                                        <TableCell className="pr-(--surface-padding) text-right align-top text-xs text-muted-foreground tabular-nums whitespace-nowrap">
                                             {formatDateTime(flag.timestamp)}
-                                        </span>
-                                    </div>
-                                    <p className="mt-1.5 line-clamp-2 text-sm text-pretty text-muted-foreground">
-                                        {flag.message_text || "No message text recorded."}
-                                    </p>
-                                </li>
-                            ))}
-                        </ul>
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
                     )}
 
-                    <div className="border-t px-(--surface-padding) py-2">
+                    <div className="border-t border-border px-(--surface-padding) py-2">
                         <Link
                             to="/flagged"
                             className={cn(
@@ -205,15 +245,13 @@ export default function Dashboard() {
                 </Card>
 
                 <Card className="gap-0 rounded-surface py-0 [--card-spacing:var(--surface-padding)]">
-                    <div className="border-b px-(--surface-padding) py-3">
-                        <h2 className="text-sm font-semibold">Shortcuts</h2>
-                    </div>
-                    <nav aria-label="Shortcuts" className="p-(--surface-padding)">
+                    <SectionHeading title="Shortcuts" />
+                    <nav aria-label="Shortcuts" className="p-2">
                         {visibleShortcuts.map(({ to, label, icon: Icon }) => (
                             <Link
                                 key={to}
                                 to={to}
-                                className="flex items-center gap-3 rounded-nested px-2 py-2.5 text-sm transition-colors hover:bg-muted"
+                                className="flex items-center gap-3 rounded-nested px-2 py-2.5 text-sm text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             >
                                 <Icon
                                     className="size-4 shrink-0 text-muted-foreground"
