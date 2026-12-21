@@ -50,14 +50,14 @@ export default function Login() {
 
                     <div className="p-(--surface-padding)">
                         <div className="flex items-baseline justify-between gap-4 border-b border-foreground/15 pb-4">
-                            <p className="font-serif text-lg font-semibold tracking-tight">
+                            <p className="font-heading text-lg font-semibold tracking-tight">
                                 Limkobot
                             </p>
                             <p className="text-xs text-muted-foreground">Staff console</p>
                         </div>
 
                         <div className="mt-7 mb-7">
-                            <h1 className="font-serif text-[2rem] leading-[1.1] font-semibold tracking-tight text-balance sm:text-4xl">
+                            <h1 className="font-heading text-[2rem] leading-[1.1] font-semibold tracking-tight text-balance sm:text-4xl">
                                 Sign in to your workspace.
                             </h1>
                             <p className="mt-3 text-sm leading-relaxed text-pretty text-muted-foreground">
