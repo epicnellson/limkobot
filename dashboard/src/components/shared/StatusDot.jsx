@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils"
 
 const tones = {
-    neutral: "bg-muted-foreground/50",
+    neutral: "bg-muted-foreground/40",
     high: "bg-destructive",
     medium: "bg-warning",
     low: "bg-success",

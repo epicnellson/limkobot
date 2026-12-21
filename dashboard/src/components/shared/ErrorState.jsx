@@ -16,11 +16,11 @@ export default function ErrorState({
                 className
             )}
         >
-            <span className="grid size-10 place-items-center rounded-nested bg-destructive/10 text-destructive">
+            <span className="grid size-10 place-items-center rounded-md border border-destructive/20 bg-destructive/10 text-destructive">
                 <CircleAlert className="size-4" aria-hidden="true" />
             </span>
             <div>
-                <p className="text-sm font-medium">{title}</p>
+                <p className="text-sm font-medium text-foreground">{title}</p>
                 {message ? (
                     <p className="mt-1 max-w-md text-sm text-pretty text-muted-foreground">
                         {message}

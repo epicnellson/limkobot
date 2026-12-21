@@ -14,8 +14,8 @@ export default function StatCard({ label, value, hint, icon: Icon, loading = fal
                 ) : (
                     <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                            <p className="text-sm text-muted-foreground">{label}</p>
-                            <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">
+                            <p className="text-xs font-medium tracking-wide text-muted-foreground">{label}</p>
+                            <p className="mt-2 text-3xl font-semibold tracking-tight text-foreground tabular-nums">
                                 {value}
                             </p>
                             {hint ? (

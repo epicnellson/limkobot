@@ -23,11 +23,11 @@ const MAX_FILE_BYTES = 2 * 1024 * 1024
 const ACCEPTED_TYPES = ".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"
 
 const ACTION_STYLES = {
-    update: "bg-amber-100 text-amber-900",
-    create: "bg-emerald-100 text-emerald-900",
+    update: "bg-muted text-foreground",
+    create: "bg-success/15 text-success",
     unchanged: "bg-muted text-muted-foreground",
     skip: "bg-muted text-muted-foreground",
-    conflict: "bg-red-100 text-red-900",
+    conflict: "bg-destructive/15 text-destructive",
 }
 
 function formatTime(value) {
