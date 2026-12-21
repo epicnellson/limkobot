@@ -4,11 +4,26 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#3b63e8" />
+    <meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
     <meta
       name="description"
       content="Limkobot staff console for student support, knowledge documents and flagged conversations."
     />
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem("limkobot_theme");
+          var dark =
+            stored === "dark" ||
+            (stored !== "light" &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          if (dark) document.documentElement.classList.add("dark");
+        } catch (error) {
+          /* storage unavailable; default theme applies */
+        }
+      })();
+    </script>
     <title>Limkobot · Staff console</title>
   </head>
   <body>
