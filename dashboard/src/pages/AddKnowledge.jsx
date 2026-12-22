@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
+import { useToast } from "@/components/shared/use-toast"
 import { api, getUser } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
@@ -84,6 +85,7 @@ export default function AddKnowledge() {
     const user = getUser()
     const isAdmin = user?.role === "admin"
     const categoryListId = useId()
+    const toast = useToast()
 
     const [mode, setMode] = useState("file")
     const [title, setTitle] = useState("")
@@ -106,21 +108,26 @@ export default function AddKnowledge() {
                     actions={
                         <Link
                             to="/knowledge-base"
-                            className={buttonVariants({ variant: "outline" })}
+                            className={cn(
+                                buttonVariants({ variant: "outline" }),
+                                "w-full justify-center sm:w-auto"
+                            )}
                         >
                             <ArrowLeft />
                             Back to library
                         </Link>
                     }
                 />
-                <Card className="gap-0 rounded-surface py-0 [--card-spacing:var(--surface-padding)]">
-                    <div className="flex flex-col items-center gap-3 p-10 text-center">
-                        <span className="grid size-10 place-items-center rounded-nested bg-muted text-muted-foreground">
+                <Card className="gap-0 rounded-surface border-t-2 border-t-foreground py-0 [--card-spacing:var(--surface-padding)]">
+                    <div className="flex flex-col items-center gap-4 p-10 text-center">
+                        <span className="grid size-11 place-items-center rounded-nested border border-border bg-muted text-muted-foreground">
                             <ShieldAlert className="size-4" aria-hidden="true" />
                         </span>
                         <div>
-                            <p className="text-sm font-medium">Admin access required</p>
-                            <p className="mt-1 text-sm text-muted-foreground">
+                            <p className="font-heading text-base font-semibold tracking-tight">
+                                Admin access required
+                            </p>
+                            <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
                                 Only administrators can add knowledge to the assistant.
                             </p>
                         </div>
@@ -158,6 +165,7 @@ export default function AddKnowledge() {
 
         if (!accepted.length) {
             setStatus({ type: "error", message: errorMessage })
+            toast.error(errorMessage)
             return
         }
 
@@ -176,6 +184,7 @@ export default function AddKnowledge() {
             setTitle((current) => current || fileTitle(accepted[0]))
         }
         setStatus(errorMessage ? { type: "error", message: errorMessage } : null)
+        if (errorMessage) toast.error(errorMessage)
     }
 
     function removeFile(index) {
@@ -202,6 +211,7 @@ export default function AddKnowledge() {
         const needsTitle = !isFileMode || files.length <= 1
         if (needsTitle && !trimmedTitle) {
             setStatus({ type: "error", message: "Add a title before saving." })
+            toast.error("Add a title before saving.")
             return
         }
 
@@ -211,6 +221,7 @@ export default function AddKnowledge() {
                     type: "error",
                     message: "Choose one or more files to upload.",
                 })
+                toast.error("Choose one or more files to upload.")
                 return
             }
 
@@ -280,30 +291,36 @@ export default function AddKnowledge() {
                 }
 
                 if (!failures.length) {
+                    const message = `Added ${uploaded.length} file${
+                        uploaded.length === 1 ? "" : "s"
+                    } to the knowledge base.`
                     setStatus({
                         type: "success",
-                        message: `Added ${uploaded.length} file${
-                            uploaded.length === 1 ? "" : "s"
-                        } to the knowledge base.`,
+                        message,
                     })
+                    toast.success(message)
                     setTitle("")
                     resetFileInput()
                 } else if (!uploaded.length) {
+                    const message = `Could not upload ${failures.length} file${
+                        failures.length === 1 ? "" : "s"
+                    }. ${failures[0]}`
                     setStatus({
                         type: "error",
-                        message: `Could not upload ${failures.length} file${
-                            failures.length === 1 ? "" : "s"
-                        }. ${failures[0]}`,
+                        message,
                     })
+                    toast.error(message)
                 } else {
+                    const message = `Added ${uploaded.length} of ${
+                        targets.length
+                    } files; ${failures.length} still selected. ${
+                        failures[0]
+                    }`
                     setStatus({
                         type: "error",
-                        message: `Added ${uploaded.length} of ${
-                            targets.length
-                        } files; ${failures.length} still selected. ${
-                            failures[0]
-                        }`,
+                        message,
                     })
+                    toast.error(message)
                 }
             } finally {
                 setUploadProgress("")
@@ -317,6 +334,7 @@ export default function AddKnowledge() {
                 type: "error",
                 message: "Paste the information you want the assistant to know.",
             })
+            toast.error("Paste the information you want the assistant to know.")
             return
         }
 
@@ -343,14 +361,17 @@ export default function AddKnowledge() {
                     new Date().toISOString(),
             }
             setAdded((current) => [saved, ...current])
+            const message = `“${saved.title}” was saved as a text source.`
             setStatus({
                 type: "success",
-                message: `“${saved.title}” was saved as a text source.`,
+                message,
             })
+            toast.success(message)
             setTitle("")
             setContent("")
         } catch (error) {
             setStatus({ type: "error", message: error.message })
+            toast.error(error.message)
         } finally {
             setIsSubmitting(false)
         }
@@ -366,7 +387,10 @@ export default function AddKnowledge() {
                 actions={
                     <Link
                         to="/knowledge-base"
-                        className={buttonVariants({ variant: "outline" })}
+                        className={cn(
+                            buttonVariants({ variant: "outline" }),
+                            "w-full justify-center sm:w-auto"
+                        )}
                     >
                         <ArrowLeft />
                         Back to library
@@ -374,25 +398,33 @@ export default function AddKnowledge() {
                 }
             />
 
-            <div className="grid items-start gap-4 lg:grid-cols-3">
-                <Card className="gap-0 rounded-surface py-0 [--card-spacing:var(--surface-padding)] lg:col-span-2">
-                    <div className="flex flex-col gap-3 border-b px-(--surface-padding) py-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                            <h2 className="text-sm font-semibold">
+            <div className="grid items-start gap-6 lg:grid-cols-3 xl:gap-8">
+                <Card className="gap-0 rounded-surface border-t-2 border-t-foreground py-0 [--card-spacing:var(--surface-padding)] lg:col-span-2">
+                    <div className="flex flex-col gap-4 border-b border-border px-(--surface-padding) py-4 sm:flex-row sm:items-end sm:justify-between">
+                        <div className="min-w-0">
+                            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                                New source
+                            </p>
+                            <h2 className="mt-1 font-heading text-lg font-semibold tracking-tight">
                                 {mode === "file" ? "Upload files" : "Paste information"}
                             </h2>
-                            <p className="mt-0.5 text-xs text-muted-foreground">
+                            <p className="mt-1 text-xs text-muted-foreground">
                                 {mode === "file"
                                     ? "PDF, TXT, MD, HTML, JPG or PNG — up to 10 MB."
                                     : "Add policies, notices or answers the assistant should use."}
                             </p>
                         </div>
-                        <div className="flex items-center gap-1" role="group" aria-label="Knowledge source type">
+                        <div
+                            className="inline-flex w-full items-center gap-1 rounded-nested border border-border p-0.5 sm:w-auto"
+                            role="group"
+                            aria-label="Knowledge source type"
+                        >
                             <Button
                                 type="button"
                                 size="sm"
                                 variant={mode === "file" ? "secondary" : "ghost"}
                                 aria-pressed={mode === "file"}
+                                className="flex-1 sm:flex-none"
                                 onClick={() => switchMode("file")}
                             >
                                 <Upload />
@@ -403,6 +435,7 @@ export default function AddKnowledge() {
                                 size="sm"
                                 variant={mode === "text" ? "secondary" : "ghost"}
                                 aria-pressed={mode === "text"}
+                                className="flex-1 sm:flex-none"
                                 onClick={() => switchMode("text")}
                             >
                                 <AlignLeft />
@@ -411,7 +444,7 @@ export default function AddKnowledge() {
                         </div>
                     </div>
 
-                    <form onSubmit={handleSubmit} aria-busy={isSubmitting} className="space-y-4 p-(--surface-padding)">
+                    <form onSubmit={handleSubmit} aria-busy={isSubmitting} className="space-y-5 p-(--surface-padding)">
                         <div aria-live="polite">
                             {status ? (
                                 <Alert
@@ -435,7 +468,12 @@ export default function AddKnowledge() {
 
                         {mode === "file" ? (
                             <div className="space-y-2">
-                                <Label htmlFor="knowledge-file">Documents</Label>
+                                <Label
+                                    htmlFor="knowledge-file"
+                                    className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground"
+                                >
+                                    Documents
+                                </Label>
                                 <input
                                     ref={fileInputRef}
                                     id="knowledge-file"
@@ -462,17 +500,17 @@ export default function AddKnowledge() {
                                         chooseFiles(event.dataTransfer.files)
                                     }}
                                     className={cn(
-                                        "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-nested border border-dashed px-4 py-6 text-center transition-colors peer-focus-visible:border-ring peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50",
+                                        "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-nested border border-dashed px-4 py-8 text-center transition-colors peer-focus-visible:border-ring peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50",
                                         isDragging
-                                            ? "border-ring bg-accent/60"
-                                            : "border-border hover:bg-muted/50"
+                                            ? "border-foreground bg-accent/60"
+                                            : "border-border hover:border-foreground/40 hover:bg-muted/40"
                                     )}
                                 >
                                     <Upload
                                         className="size-5 text-muted-foreground"
                                         aria-hidden="true"
                                     />
-                                    <span className="text-sm font-medium">
+                                    <span className="font-heading text-sm font-semibold">
                                         Choose files or drag them here
                                     </span>
                                     <span className="text-xs text-muted-foreground">
@@ -480,11 +518,11 @@ export default function AddKnowledge() {
                                     </span>
                                 </label>
                                 {files.length ? (
-                                    <ul className="divide-y rounded-nested border border-border">
+                                    <ul className="divide-y divide-border overflow-hidden rounded-nested border border-border">
                                         {files.map((selected, index) => (
                                             <li
                                                 key={fileKey(selected)}
-                                                className="flex items-center gap-3 px-3 py-2"
+                                                className="flex items-center gap-3 px-3 py-2.5"
                                             >
                                                 <FileText
                                                     className="size-4 shrink-0 text-muted-foreground"
@@ -525,7 +563,12 @@ export default function AddKnowledge() {
 
                         <div className="grid gap-4 sm:grid-cols-3">
                             <div className="space-y-2 sm:col-span-2">
-                                <Label htmlFor="knowledge-title">Title</Label>
+                                <Label
+                                    htmlFor="knowledge-title"
+                                    className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground"
+                                >
+                                    Title
+                                </Label>
                                 <Input
                                     id="knowledge-title"
                                     value={title}
@@ -543,9 +586,12 @@ export default function AddKnowledge() {
                                 ) : null}
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="knowledge-category">
+                                <Label
+                                    htmlFor="knowledge-category"
+                                    className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground"
+                                >
                                     Category{" "}
-                                    <span className="font-normal text-muted-foreground">
+                                    <span className="font-normal normal-case tracking-normal text-muted-foreground/80">
                                         optional
                                     </span>
                                 </Label>
@@ -568,7 +614,12 @@ export default function AddKnowledge() {
 
                         {mode === "text" ? (
                             <div className="space-y-2">
-                                <Label htmlFor="knowledge-content">Information</Label>
+                                <Label
+                                    htmlFor="knowledge-content"
+                                    className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground"
+                                >
+                                    Information
+                                </Label>
                                 <Textarea
                                     id="knowledge-content"
                                     value={content}
@@ -584,8 +635,12 @@ export default function AddKnowledge() {
                             </div>
                         ) : null}
 
-                        <div className="flex items-center justify-end gap-2 border-t pt-4">
-                            <Button type="submit" disabled={isSubmitting}>
+                        <div className="flex flex-col-reverse items-stretch gap-2 border-t border-foreground pt-4 sm:flex-row sm:items-center sm:justify-end">
+                            <Button
+                                type="submit"
+                                disabled={isSubmitting}
+                                className="w-full sm:w-auto"
+                            >
                                 {isSubmitting ? (
                                     <>
                                         <Spinner />
@@ -608,9 +663,11 @@ export default function AddKnowledge() {
                     </form>
                 </Card>
 
-                <Card className="gap-0 rounded-surface py-0 [--card-spacing:var(--surface-padding)]">
-                    <div className="flex items-center justify-between gap-3 border-b px-(--surface-padding) py-3">
-                        <h2 className="text-sm font-semibold">Added this session</h2>
+                <Card className="gap-0 rounded-surface border-t-2 border-t-foreground py-0 [--card-spacing:var(--surface-padding)]">
+                    <div className="flex items-center justify-between gap-3 border-b border-border px-(--surface-padding) py-4">
+                        <h2 className="font-heading text-base font-semibold tracking-tight">
+                            Added this session
+                        </h2>
                         <span className="text-xs text-muted-foreground tabular-nums">
                             {added.length} added
                         </span>
@@ -618,24 +675,26 @@ export default function AddKnowledge() {
 
                     {added.length === 0 ? (
                         <div className="flex flex-col items-center gap-3 p-8 text-center">
-                            <span className="grid size-10 place-items-center rounded-nested bg-muted text-muted-foreground">
+                            <span className="grid size-11 place-items-center rounded-nested border border-border bg-muted text-muted-foreground">
                                 <Inbox className="size-4" aria-hidden="true" />
                             </span>
                             <div>
-                                <p className="text-sm font-medium">Nothing added yet</p>
+                                <p className="font-heading text-sm font-semibold">
+                                    Nothing added yet
+                                </p>
                                 <p className="mt-1 text-sm text-muted-foreground">
                                     Uploads and text sources appear here after they are saved.
                                 </p>
                             </div>
                         </div>
                     ) : (
-                        <ul className="divide-y">
+                        <ul className="divide-y divide-border">
                             {added.map((item) => (
                                 <li
                                     key={item.id}
-                                    className="flex items-start gap-3 px-(--surface-padding) py-3 animate-in fade-in-0 duration-200"
+                                    className="flex items-start gap-3 px-(--surface-padding) py-3.5 animate-in fade-in-0 duration-200"
                                 >
-                                    <span className="grid size-8 shrink-0 place-items-center rounded-nested bg-muted text-muted-foreground">
+                                    <span className="grid size-8 shrink-0 place-items-center rounded-nested border border-border bg-muted text-muted-foreground">
                                         {item.source === "file" ? (
                                             <FileText className="size-4" aria-hidden="true" />
                                         ) : (
@@ -646,7 +705,7 @@ export default function AddKnowledge() {
                                         <p className="truncate text-sm font-medium">
                                             {item.title}
                                         </p>
-                                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                                        <p className="mt-1 truncate text-xs text-muted-foreground">
                                             {item.source === "file" ? "File" : "Text"}
                                             {item.category ? ` · ${item.category}` : ""}
                                             {" · "}
@@ -655,7 +714,7 @@ export default function AddKnowledge() {
                                             </span>
                                         </p>
                                         {item.detected ? (
-                                            <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                                            <p className="mt-1 truncate text-xs text-muted-foreground">
                                                 {detectedSummary(item.detected)}
                                             </p>
                                         ) : null}
