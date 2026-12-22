@@ -19,6 +19,7 @@ import ErrorState from "@/components/shared/ErrorState"
 import PageHeader from "@/components/layout/PageHeader"
 import StatusDot from "@/components/shared/StatusDot"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -41,6 +42,9 @@ const filters = [
 
 const statusTones = { waiting: "pending", assigned: "medium", resolved: "resolved" }
 
+const surfaceClass =
+    "flex min-h-0 flex-col gap-0 overflow-hidden rounded-surface border-t-2 border-t-foreground py-0 [--card-spacing:var(--surface-padding)]"
+
 function statusTone(status) {
     return statusTones[String(status ?? "").toLowerCase()] ?? "neutral"
 }
@@ -52,6 +56,14 @@ function statusLabel(status) {
 
 function shortId(value) {
     return value ? String(value).slice(0, 8) : "—"
+}
+
+function initials(value) {
+    const words = String(value ?? "").trim().split(/\s+/).filter(Boolean)
+    if (!words.length) return "?"
+    const letters =
+        words.length > 1 ? words[0][0] + words[words.length - 1][0] : words[0].slice(0, 2)
+    return letters.toUpperCase()
 }
 
 function notifyPermission() {
@@ -192,7 +204,7 @@ export default function SupportInbox() {
             {notifications &&
             !notifications.email_configured &&
             !notifications.whatsapp_configured ? (
-                <Alert className="mb-4">
+                <Alert className="mb-4 rounded-surface">
                     <TriangleAlert aria-hidden="true" />
                     <AlertDescription>
                         Support alerts are not set up yet. Add{" "}
@@ -205,29 +217,17 @@ export default function SupportInbox() {
                 </Alert>
             ) : null}
 
-            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-                <Card className="flex h-[75dvh] flex-col gap-0 overflow-hidden rounded-surface py-0 lg:h-[calc(100dvh-12rem)] [--card-spacing:var(--surface-padding)]">
-                    <div className="flex shrink-0 flex-col gap-3 border-b px-(--surface-padding) py-3">
-                        <div className="flex items-center justify-between gap-2">
-                            <div
-                                className="flex items-center gap-1"
-                                role="group"
-                                aria-label="Filter tickets"
-                            >
-                                {filters.map((item) => (
-                                    <Button
-                                        key={item.value}
-                                        type="button"
-                                        size="sm"
-                                        variant={
-                                            filter === item.value ? "secondary" : "ghost"
-                                        }
-                                        aria-pressed={filter === item.value}
-                                        onClick={() => setFilter(item.value)}
-                                    >
-                                        {item.label}
-                                    </Button>
-                                ))}
+            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,23rem)_minmax(0,1fr)]">
+                <Card className={cn(surfaceClass, "h-[70dvh] lg:h-[calc(100dvh-12rem)]")}>
+                    <div className="flex shrink-0 flex-col gap-3 border-b px-(--surface-padding) pb-3 pt-4">
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                                <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+                                    Inbox
+                                </p>
+                                <h2 className="mt-1 font-heading text-lg font-semibold leading-none tracking-tight">
+                                    Conversations
+                                </h2>
                             </div>
                             <Button
                                 type="button"
@@ -235,6 +235,7 @@ export default function SupportInbox() {
                                 variant="ghost"
                                 onClick={toggleAlerts}
                                 aria-pressed={alertsOn}
+                                className="shrink-0"
                                 title={
                                     permission === "unsupported"
                                         ? "Desktop notifications are unavailable here"
@@ -249,13 +250,36 @@ export default function SupportInbox() {
                                 </span>
                             </Button>
                         </div>
-                        <p className="text-xs text-muted-foreground tabular-nums">
-                            {error
-                                ? "Unavailable"
-                                : isLoading && !data
-                                  ? "Loading tickets…"
-                                  : `${tickets.length} shown`}
-                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div
+                                className="flex items-center gap-0.5 rounded-nested border bg-muted/40 p-0.5"
+                                role="group"
+                                aria-label="Filter tickets"
+                            >
+                                {filters.map((item) => (
+                                    <Button
+                                        key={item.value}
+                                        type="button"
+                                        size="sm"
+                                        variant={
+                                            filter === item.value ? "secondary" : "ghost"
+                                        }
+                                        aria-pressed={filter === item.value}
+                                        className="motion-reduce:transition-none"
+                                        onClick={() => setFilter(item.value)}
+                                    >
+                                        {item.label}
+                                    </Button>
+                                ))}
+                            </div>
+                            <p className="min-h-4 text-[11px] uppercase tracking-[0.12em] text-muted-foreground tabular-nums">
+                                {error
+                                    ? "Unavailable"
+                                    : isLoading && !data
+                                      ? "Loading tickets…"
+                                      : `${tickets.length} shown`}
+                            </p>
+                        </div>
                     </div>
 
                     {error ? (
@@ -267,25 +291,28 @@ export default function SupportInbox() {
                     ) : isLoading && !data ? (
                         <div className="space-y-5 p-(--surface-padding)">
                             {[0, 1, 2].map((row) => (
-                                <div key={row} className="space-y-2">
-                                    <Skeleton className="h-3 w-28" />
-                                    <Skeleton className="h-4 w-2/3" />
-                                    <Skeleton className="h-3 w-20" />
+                                <div key={row} className="flex items-start gap-3">
+                                    <Skeleton className="size-6 shrink-0 rounded-full motion-reduce:animate-none" />
+                                    <div className="flex-1 space-y-2">
+                                        <Skeleton className="h-3 w-28 motion-reduce:animate-none" />
+                                        <Skeleton className="h-4 w-2/3 motion-reduce:animate-none" />
+                                        <Skeleton className="h-3 w-20 motion-reduce:animate-none" />
+                                    </div>
                                 </div>
                             ))}
                         </div>
                     ) : tickets.length === 0 ? (
-                        <div className="flex flex-col items-center gap-3 p-10 text-center">
-                            <span className="grid size-10 place-items-center rounded-nested bg-muted text-muted-foreground">
-                                <Inbox className="size-4" aria-hidden="true" />
+                        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
+                            <span className="grid size-11 place-items-center rounded-nested border bg-muted/40 text-muted-foreground">
+                                <Inbox className="size-5" aria-hidden="true" />
                             </span>
-                            <div>
-                                <p className="text-sm font-medium">
+                            <div className="max-w-xs">
+                                <p className="font-heading text-base font-semibold">
                                     {filter === "open"
                                         ? "Inbox is clear"
                                         : "No tickets here"}
                                 </p>
-                                <p className="mt-1 text-sm text-muted-foreground">
+                                <p className="mt-1 text-sm text-pretty text-muted-foreground">
                                     {filter === "open"
                                         ? "No students are waiting for staff right now."
                                         : "Try another filter to see more tickets."}
@@ -293,9 +320,13 @@ export default function SupportInbox() {
                             </div>
                         </div>
                     ) : (
-                        <ul className="min-h-0 flex-1 divide-y overflow-y-auto">
+                        <ul className="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain">
                             {tickets.map((ticket) => {
                                 const active = ticket.id === selectedId
+                                const name =
+                                    ticket.student_name ||
+                                    ticket.student_phone ||
+                                    "Unknown student"
                                 return (
                                     <li key={ticket.id}>
                                         <button
@@ -303,32 +334,37 @@ export default function SupportInbox() {
                                             onClick={() => setSelectedId(ticket.id)}
                                             aria-current={active ? "true" : undefined}
                                             className={cn(
-                                                "flex w-full flex-col gap-1.5 px-(--surface-padding) py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2",
-                                                active && "bg-muted/60"
+                                                "flex w-full items-start gap-3 border-l-2 border-l-transparent px-(--surface-padding) py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 motion-reduce:transition-none",
+                                                active && "border-l-foreground bg-muted/50"
                                             )}
                                         >
-                                            <div className="flex items-center justify-between gap-3">
-                                                <StatusDot
-                                                    tone={statusTone(ticket.status)}
-                                                    className="text-xs font-medium"
-                                                >
-                                                    {statusLabel(ticket.status)}
-                                                </StatusDot>
-                                                <span className="text-xs text-muted-foreground tabular-nums">
-                                                    {formatDateTime(
-                                                        ticket.last_activity_at ??
-                                                            ticket.created_at
-                                                    )}
+                                            <Avatar size="sm" className="mt-0.5">
+                                                <AvatarFallback>
+                                                    {initials(name)}
+                                                </AvatarFallback>
+                                            </Avatar>
+                                            <span className="min-w-0 flex-1 space-y-1">
+                                                <span className="flex items-center justify-between gap-3">
+                                                    <StatusDot
+                                                        tone={statusTone(ticket.status)}
+                                                        className="text-[11px] font-medium uppercase tracking-[0.12em]"
+                                                    >
+                                                        {statusLabel(ticket.status)}
+                                                    </StatusDot>
+                                                    <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                                                        {formatDateTime(
+                                                            ticket.last_activity_at ??
+                                                                ticket.created_at
+                                                        )}
+                                                    </span>
                                                 </span>
-                                            </div>
-                                            <p className="truncate text-sm font-medium">
-                                                {ticket.student_name ||
-                                                    ticket.student_phone ||
-                                                    "Unknown student"}
-                                            </p>
-                                            <p className="truncate text-xs text-muted-foreground">
-                                                {ticket.subject || "Support request"}
-                                            </p>
+                                                <span className="block truncate text-sm font-medium">
+                                                    {name}
+                                                </span>
+                                                <span className="block truncate text-xs text-muted-foreground">
+                                                    {ticket.subject || "Support request"}
+                                                </span>
+                                            </span>
                                         </button>
                                     </li>
                                 )
@@ -345,14 +381,16 @@ export default function SupportInbox() {
                         onChanged={refetch}
                     />
                 ) : (
-                    <Card className="flex h-[75dvh] flex-col gap-0 overflow-hidden rounded-surface py-0 lg:h-[calc(100dvh-12rem)] [--card-spacing:var(--surface-padding)]">
-                        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-12 text-center">
-                            <span className="grid size-10 place-items-center rounded-nested bg-muted text-muted-foreground">
-                                <MessageSquareReply className="size-4" aria-hidden="true" />
+                    <Card className={cn(surfaceClass, "h-[55dvh] min-h-64 lg:h-[calc(100dvh-12rem)]")}>
+                        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+                            <span className="grid size-11 place-items-center rounded-nested border bg-muted/40 text-muted-foreground">
+                                <MessageSquareReply className="size-5" aria-hidden="true" />
                             </span>
-                            <div>
-                                <p className="text-sm font-medium">Select a conversation</p>
-                                <p className="mt-1 text-sm text-muted-foreground">
+                            <div className="max-w-sm">
+                                <p className="font-heading text-base font-semibold">
+                                    Select a conversation
+                                </p>
+                                <p className="mt-1 text-sm text-pretty text-muted-foreground">
                                     Pick a ticket to read the history, claim it and reply to
                                     the student.
                                 </p>
@@ -399,6 +437,8 @@ function TicketPanel({ ticketId, meId, onChanged }) {
     const canReply = Boolean(data) && !resolved && claimedByMe
     const canResolve =
         Boolean(data) && !resolved && (claimedByMe || !data?.assigned_user_id)
+    const studentName =
+        data?.student_name || data?.student_phone || "Unknown student"
 
     function onListScroll() {
         const list = listRef.current
@@ -482,7 +522,7 @@ function TicketPanel({ ticketId, meId, onChanged }) {
 
     if (error) {
         return (
-            <Card className="gap-0 rounded-surface py-0 [--card-spacing:var(--surface-padding)]">
+            <Card className={surfaceClass}>
                 <ErrorState
                     title="Conversation unavailable"
                     message={error.message}
@@ -494,13 +534,21 @@ function TicketPanel({ ticketId, meId, onChanged }) {
 
     if (isLoading && !data) {
         return (
-            <Card className="gap-0 rounded-surface py-0 [--card-spacing:var(--surface-padding)]">
+            <Card className={cn(surfaceClass, "h-[55dvh] min-h-64 lg:h-[calc(100dvh-12rem)]")}>
                 <div className="space-y-4 p-(--surface-padding)">
-                    <Skeleton className="h-5 w-40" />
-                    <Skeleton className="h-3 w-64" />
+                    <div className="flex items-start gap-3">
+                        <Skeleton className="size-8 shrink-0 rounded-full motion-reduce:animate-none" />
+                        <div className="flex-1 space-y-2">
+                            <Skeleton className="h-5 w-40 motion-reduce:animate-none" />
+                            <Skeleton className="h-3 w-64 motion-reduce:animate-none" />
+                        </div>
+                    </div>
                     <div className="space-y-3 pt-4">
                         {[0, 1, 2, 3].map((row) => (
-                            <Skeleton key={row} className="h-12 w-full" />
+                            <Skeleton
+                                key={row}
+                                className="h-12 w-full motion-reduce:animate-none"
+                            />
                         ))}
                     </div>
                 </div>
@@ -509,27 +557,32 @@ function TicketPanel({ ticketId, meId, onChanged }) {
     }
 
     return (
-        <Card className="flex h-[75dvh] flex-col gap-0 overflow-hidden rounded-surface py-0 lg:h-[calc(100dvh-12rem)] [--card-spacing:var(--surface-padding)]">
-            <div className="flex shrink-0 flex-col gap-3 border-b px-(--surface-padding) py-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <h2 className="truncate text-sm font-semibold">
-                            {data.student_name || data.student_phone || "Unknown student"}
-                        </h2>
-                        <StatusDot
-                            tone={statusTone(data.status)}
-                            className="text-xs font-medium"
-                        >
-                            {statusLabel(data.status)}
-                        </StatusDot>
+        <Card className={cn(surfaceClass, "h-[70dvh] lg:h-[calc(100dvh-12rem)]")}>
+            <div className="flex shrink-0 flex-col gap-3 border-b px-(--surface-padding) py-4 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex min-w-0 items-start gap-3">
+                    <Avatar className="mt-0.5">
+                        <AvatarFallback>{initials(studentName)}</AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <h2 className="truncate font-heading text-base font-semibold leading-tight sm:text-lg">
+                                {studentName}
+                            </h2>
+                            <StatusDot
+                                tone={statusTone(data.status)}
+                                className="text-[11px] font-medium uppercase tracking-[0.12em]"
+                            >
+                                {statusLabel(data.status)}
+                            </StatusDot>
+                        </div>
+                        <p className="mt-1 truncate text-xs text-muted-foreground">
+                            {data.subject || "Support request"} ·{" "}
+                            <span className="font-mono tabular-nums">
+                                {shortId(data.conversation_id)}
+                            </span>
+                            {data.student_phone ? ` · ${data.student_phone}` : ""}
+                        </p>
                     </div>
-                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                        {data.subject || "Support request"} ·{" "}
-                        <span className="font-mono tabular-nums">
-                            {shortId(data.conversation_id)}
-                        </span>
-                        {data.student_phone ? ` · ${data.student_phone}` : ""}
-                    </p>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">
@@ -560,7 +613,7 @@ function TicketPanel({ ticketId, meId, onChanged }) {
             </div>
 
             {claimedByOther ? (
-                <div className="shrink-0 border-b px-(--surface-padding) py-2">
+                <div className="shrink-0 border-b bg-muted/40 px-(--surface-padding) py-2">
                     <p className="text-xs text-muted-foreground">
                         Another staff member has claimed this ticket. You can watch, but
                         only they can reply.
@@ -571,7 +624,7 @@ function TicketPanel({ ticketId, meId, onChanged }) {
             <div
                 ref={listRef}
                 onScroll={onListScroll}
-                className="min-h-0 flex-1 space-y-3 overflow-y-auto px-(--surface-padding) py-4"
+                className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-(--surface-padding) py-4"
             >
                 {merged.length === 0 ? (
                     <p className="py-8 text-center text-sm text-muted-foreground">
@@ -608,7 +661,7 @@ function TicketPanel({ ticketId, meId, onChanged }) {
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                className="h-auto max-w-full justify-start whitespace-normal py-1 text-left text-xs"
+                                className="h-auto max-w-full justify-start whitespace-normal py-1 text-left text-xs motion-reduce:transition-none"
                                 onClick={() => setReply(item.body)}
                             >
                                 <span className="line-clamp-1">{item.body}</span>
@@ -787,7 +840,7 @@ function VoiceControls({ disabled, onRecorded, onError }) {
             {recording ? (
                 <>
                     <span className="flex items-center gap-1.5 text-xs font-medium text-destructive tabular-nums">
-                        <span className="size-2 animate-pulse rounded-full bg-destructive" />
+                        <span className="size-2 animate-pulse rounded-full bg-destructive motion-reduce:animate-none" />
                         {Math.floor(elapsed / 60)}:
                         {String(elapsed % 60).padStart(2, "0")}
                     </span>
@@ -844,19 +897,29 @@ function MessageBubble({ message }) {
     const hasTranscript = isVoice && message.body && message.body !== "[voice note]"
 
     return (
-        <div className={cn("flex", outgoing ? "justify-end" : "justify-start")}>
+        <div
+            className={cn(
+                "flex items-end gap-2",
+                outgoing ? "justify-end" : "justify-start"
+            )}
+        >
+            {!outgoing ? (
+                <Avatar size="sm" className="mb-0.5">
+                    <AvatarFallback>{initials(who)}</AvatarFallback>
+                </Avatar>
+            ) : null}
             <div
                 className={cn(
-                    "max-w-[85%] space-y-1 rounded-nested px-3 py-2 text-sm",
+                    "max-w-[85%] space-y-1 rounded-nested border px-3 py-2 text-sm sm:max-w-[75%]",
                     outgoing
-                        ? "bg-primary text-primary-foreground"
+                        ? "border-foreground/10 bg-foreground text-background"
                         : "bg-muted text-foreground"
                 )}
             >
                 <div
                     className={cn(
                         "flex items-center gap-2 text-xs",
-                        outgoing ? "text-primary-foreground/70" : "text-muted-foreground"
+                        outgoing ? "text-background/70" : "text-muted-foreground"
                     )}
                 >
                     <span className="font-medium">{who}</span>
