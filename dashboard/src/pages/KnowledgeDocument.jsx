@@ -4,12 +4,15 @@ import {
     ArrowLeft,
     CircleAlert,
     CircleCheck,
+    FileText,
     Save,
     ShieldAlert,
     Trash2,
 } from "lucide-react"
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog"
 import ErrorState from "@/components/shared/ErrorState"
 import PageHeader from "@/components/layout/PageHeader"
+import { useToast } from "@/components/shared/use-toast"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -50,11 +53,61 @@ function sourceLabel(value) {
     return sourceLabels[String(value).toLowerCase()] ?? value
 }
 
+function MetaItem({ label, children, className }) {
+    return (
+        <div className="min-w-0">
+            <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                {label}
+            </dt>
+            <dd className={cn("mt-1 text-xs break-words", className)}>{children}</dd>
+        </div>
+    )
+}
+
+function DocumentSkeleton() {
+    return (
+        <div role="status" aria-busy="true">
+            <span className="sr-only">Loading document…</span>
+            <div className="space-y-5 p-(--surface-padding)" aria-hidden="true">
+                <div className="flex flex-col gap-4 border-b border-border/70 pb-4 md:flex-row md:items-start md:justify-between">
+                    <div className="space-y-2">
+                        <Skeleton className="h-2.5 w-20" />
+                        <Skeleton className="h-7 w-44 max-w-full" />
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+                        {[0, 1, 2, 3].map((item) => (
+                            <div key={item} className="space-y-1.5">
+                                <Skeleton className="h-2.5 w-12" />
+                                <Skeleton className="h-3.5 w-20 max-w-full" />
+                            </div>
+                        ))}
+                    </div>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-3">
+                    <div className="space-y-2 sm:col-span-2">
+                        <Skeleton className="h-3.5 w-12" />
+                        <Skeleton className="h-8 w-full" />
+                    </div>
+                    <div className="space-y-2">
+                        <Skeleton className="h-3.5 w-16" />
+                        <Skeleton className="h-8 w-full" />
+                    </div>
+                </div>
+                <div className="space-y-2">
+                    <Skeleton className="h-3.5 w-14" />
+                    <Skeleton className="h-72 w-full sm:h-96" />
+                </div>
+            </div>
+        </div>
+    )
+}
+
 export default function KnowledgeDocument() {
     const { documentId } = useParams()
     const navigate = useNavigate()
     const isAdmin = getUser()?.role === "admin"
     const categoryListId = useId()
+    const toast = useToast()
     const { data, error, isLoading, refetch } = useApiData(
         `/documents/${documentId}`
     )
@@ -63,6 +116,7 @@ export default function KnowledgeDocument() {
     const [isSaving, setIsSaving] = useState(false)
     const [isDeleting, setIsDeleting] = useState(false)
     const [status, setStatus] = useState(null)
+    const [isDeleteOpen, setIsDeleteOpen] = useState(false)
     const active = draft && draft.id === data?.id ? draft : null
     const title = active?.title ?? data?.title ?? ""
     const category = active?.category ?? data?.category ?? ""
@@ -76,14 +130,17 @@ export default function KnowledgeDocument() {
         return (
             <>
                 <PageHeader title="Document" description="Knowledge base document." />
-                <Card className="gap-0 rounded-surface py-0 [--card-spacing:var(--surface-padding)]">
-                    <div className="flex flex-col items-center gap-3 p-10 text-center">
-                        <span className="grid size-10 place-items-center rounded-nested bg-muted text-muted-foreground">
+                <Card className="gap-0 overflow-hidden rounded-surface border-border/70 py-0 [--card-spacing:var(--surface-padding)]">
+                    <div className="h-1 bg-foreground" aria-hidden="true" />
+                    <div className="flex flex-col items-center gap-3 px-(--surface-padding) py-14 text-center">
+                        <span className="grid size-11 place-items-center rounded-nested border border-border/70 text-muted-foreground">
                             <ShieldAlert className="size-4" aria-hidden="true" />
                         </span>
                         <div>
-                            <p className="text-sm font-medium">Admin access required</p>
-                            <p className="mt-1 text-sm text-muted-foreground">
+                            <p className="font-heading text-lg font-semibold tracking-tight">
+                                Admin access required
+                            </p>
+                            <p className="mx-auto mt-1 max-w-sm text-sm text-pretty text-muted-foreground">
                                 Only administrators can view or manage knowledge documents.
                             </p>
                         </div>
@@ -100,11 +157,15 @@ export default function KnowledgeDocument() {
         const trimmedTitle = title.trim()
         const trimmedContent = content.trim()
         if (!trimmedTitle) {
-            setStatus({ type: "error", message: "Title is required." })
+            const message = "Title is required."
+            setStatus({ type: "error", message })
+            toast.error(message)
             return
         }
         if (!trimmedContent) {
-            setStatus({ type: "error", message: "Content cannot be empty." })
+            const message = "Content cannot be empty."
+            setStatus({ type: "error", message })
+            toast.error(message)
             return
         }
 
@@ -129,36 +190,39 @@ export default function KnowledgeDocument() {
                 type: "success",
                 message: "Changes saved and re-indexed for search.",
             })
+            toast.success("Changes saved")
         } catch (raised) {
             setStatus({ type: "error", message: raised.message })
+            toast.error(raised.message || "Couldn't save changes")
         } finally {
             setIsSaving(false)
         }
     }
 
-    async function handleDelete() {
+    function handleDelete() {
+        if (isSaving || isDeleting) return
+        setIsDeleteOpen(true)
+    }
+
+    async function confirmDelete() {
         if (isSaving || isDeleting) return
         const name = (data?.title ?? title).trim() || "this document"
-        if (
-            !window.confirm(
-                `Delete “${name}”? This removes the document and its search chunks.`
-            )
-        ) {
-            return
-        }
         try {
             setIsDeleting(true)
             setStatus(null)
             await api(`/documents/${documentId}`, { method: "DELETE" })
+            toast.success(`Deleted “${name}”`)
             navigate("/knowledge-base")
         } catch (raised) {
             setStatus({ type: "error", message: raised.message })
+            toast.error(raised.message || "Couldn't delete document")
             setIsDeleting(false)
         }
     }
 
     const success = status?.type === "success"
     const busy = isSaving || isDeleting
+    const deleteName = (data?.title ?? title).trim() || "this document"
 
     return (
         <>
@@ -176,7 +240,9 @@ export default function KnowledgeDocument() {
                 }
             />
 
-            <Card className="gap-0 rounded-surface py-0 [--card-spacing:var(--surface-padding)]">
+            <Card className="gap-0 overflow-hidden rounded-surface border-border/70 py-0 [--card-spacing:var(--surface-padding)]">
+                <div className="h-1 bg-foreground" aria-hidden="true" />
+
                 {error ? (
                     <ErrorState
                         title="Document unavailable"
@@ -184,43 +250,68 @@ export default function KnowledgeDocument() {
                         onRetry={refetch}
                     />
                 ) : isLoading ? (
-                    <div className="space-y-4 p-(--surface-padding)">
-                        <Skeleton className="h-4 w-40" />
-                        <Skeleton className="h-8 w-full" />
-                        <Skeleton className="h-4 w-28" />
-                        <Skeleton className="h-8 w-full" />
-                        <Skeleton className="h-56 w-full" />
+                    <DocumentSkeleton />
+                ) : !data ? (
+                    <div className="flex flex-col items-center gap-4 px-(--surface-padding) py-14 text-center">
+                        <span className="grid size-11 place-items-center rounded-nested border border-border/70 text-muted-foreground">
+                            <FileText className="size-4" aria-hidden="true" />
+                        </span>
+                        <div>
+                            <p className="font-heading text-lg font-semibold tracking-tight">
+                                Document not found
+                            </p>
+                            <p className="mx-auto mt-1 max-w-sm text-sm text-pretty text-muted-foreground">
+                                This document may have been deleted, or the link is out of
+                                date.
+                            </p>
+                        </div>
+                        <Link
+                            to="/knowledge-base"
+                            className={buttonVariants({ variant: "outline", size: "sm" })}
+                        >
+                            <ArrowLeft />
+                            Back to library
+                        </Link>
                     </div>
                 ) : (
                     <form onSubmit={handleSave} aria-busy={busy}>
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-(--surface-padding) py-3 text-xs text-muted-foreground">
-                            <span>
-                                Source:{" "}
-                                <span className="font-medium text-foreground">
+                        <div className="flex flex-col gap-4 border-b border-border/70 px-(--surface-padding) pt-5 pb-4 md:flex-row md:items-start md:justify-between">
+                            <div className="min-w-0">
+                                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                                    Knowledge base
+                                </p>
+                                <h2 className="mt-1 font-heading text-2xl leading-tight font-semibold tracking-tight break-words">
+                                    Edit document
+                                </h2>
+                            </div>
+                            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+                                <MetaItem
+                                    label="Source"
+                                    className="font-medium text-foreground"
+                                >
                                     {sourceLabel(data?.source_type)}
-                                </span>
-                            </span>
-                            <span>
-                                Added:{" "}
-                                <span className="tabular-nums">
+                                </MetaItem>
+                                <MetaItem label="Added" className="tabular-nums text-muted-foreground">
                                     {formatDateTime(data?.created_at)}
-                                </span>
-                            </span>
-                            <span>
-                                Updated:{" "}
-                                <span className="tabular-nums">
+                                </MetaItem>
+                                <MetaItem label="Updated" className="tabular-nums text-muted-foreground">
                                     {formatDateTime(data?.updated_at)}
-                                </span>
-                            </span>
-                            <span>
-                                Indexed:{" "}
-                                <span className="font-medium text-foreground">
+                                </MetaItem>
+                                <MetaItem
+                                    label="Indexed"
+                                    className={cn(
+                                        "font-medium",
+                                        data?.chunked
+                                            ? "text-foreground"
+                                            : "text-muted-foreground"
+                                    )}
+                                >
                                     {data?.chunked ? "Yes" : "No"}
-                                </span>
-                            </span>
+                                </MetaItem>
+                            </dl>
                         </div>
 
-                        <div className="space-y-4 p-(--surface-padding)">
+                        <div className="space-y-5 p-(--surface-padding)">
                             <div aria-live="polite">
                                 {status ? (
                                     <Alert
@@ -284,7 +375,7 @@ export default function KnowledgeDocument() {
                                     id="document-content"
                                     value={content}
                                     onChange={(event) => edit({ content: event.target.value })}
-                                    className="min-h-96 resize-y font-mono text-xs leading-relaxed"
+                                    className="min-h-72 resize-y text-sm leading-relaxed sm:min-h-96"
                                     disabled={busy}
                                 />
                                 <p className="text-xs text-muted-foreground tabular-nums">
@@ -293,7 +384,7 @@ export default function KnowledgeDocument() {
                             </div>
                         </div>
 
-                        <div className="flex flex-col-reverse gap-2 border-t px-(--surface-padding) py-4 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex flex-col-reverse gap-2 border-t border-border/70 px-(--surface-padding) py-4 sm:flex-row sm:items-center sm:justify-between">
                             <Button
                                 type="button"
                                 variant="destructive"
@@ -320,6 +411,17 @@ export default function KnowledgeDocument() {
                     </form>
                 )}
             </Card>
+
+            <ConfirmDialog
+                open={isDeleteOpen}
+                onOpenChange={setIsDeleteOpen}
+                title="Delete document?"
+                description={`Delete “${deleteName}”? This removes the document and its search chunks.`}
+                confirmLabel="Delete"
+                cancelLabel="Cancel"
+                destructive
+                onConfirm={confirmDelete}
+            />
         </>
     )
 }
