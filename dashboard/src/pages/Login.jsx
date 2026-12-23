@@ -137,9 +137,23 @@ export default function Login() {
                             </Button>
                         </div>
 
-                        <p className="mt-6 border-t border-foreground/15 pt-4 text-xs text-muted-foreground">
-                            Authorized staff only.
-                        </p>
+                        <div className="mt-6 border-t border-foreground/15 pt-4 text-xs text-muted-foreground">
+                            <p>Authorized staff only.</p>
+                            <nav aria-label="Legal" className="mt-2 flex items-center gap-4">
+                                <a
+                                    href="/privacy.html"
+                                    className="underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                                >
+                                    Privacy
+                                </a>
+                                <a
+                                    href="/data-deletion.html"
+                                    className="underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                                >
+                                    Data deletion
+                                </a>
+                            </nav>
+                        </div>
                     </div>
                 </form>
             </div>
