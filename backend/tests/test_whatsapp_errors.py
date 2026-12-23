@@ -158,4 +158,3 @@ def test_graph_error_redacts_phone_and_token_echoed_in_body(monkeypatch, caplog)
     assert ACCESS_TOKEN not in caplog.text
     assert str(ERROR_CODE) in str(excinfo.value)
     assert "rejected" in str(excinfo.value)
-
