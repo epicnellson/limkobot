@@ -20,6 +20,104 @@ def _messages_url(phone_number_id: str) -> str:
     return f"{GRAPH_API_BASE}/{API_VERSION}/{phone_number_id}/messages"
 
 
+class WhatsAppAPIError(RuntimeError):
+    """Non-2xx Graph API response represented by a safe, short summary."""
+
+    def __init__(self, summary: str, *, action: str, status_code: int | None) -> None:
+        super().__init__(summary)
+        self.summary = summary
+        self.action = action
+        self.status_code = status_code
+
+
+def _safe_error_text(value, *, to_number: str | None = None,
+                     access_token: str | None = None) -> str:
+    text = " ".join(str(value or "").split())
+    if access_token:
+        text = text.replace(access_token, "***")
+    if to_number:
+        masked = mask_phone(to_number)
+        raw_number = str(to_number)
+        digits = "".join(ch for ch in raw_number if ch.isdigit())
+        variants = {raw_number}
+        if digits:
+            variants.update((digits, f"+{digits}"))
+        variants.discard("")
+        for variant in sorted(variants, key=len, reverse=True):
+            text = text.replace(variant, masked)
+    return text[:500]
+
+
+def _graph_error_details(response) -> tuple[str | None, str]:
+    try:
+        payload = response.json()
+    except Exception:  # noqa: BLE001 - malformed error body must not mask status
+        return None, ""
+    if not isinstance(payload, dict):
+        return None, ""
+    error = payload.get("error")
+    if isinstance(error, dict):
+        raw_code = error.get("code")
+        code = str(raw_code) if raw_code is not None else None
+        raw_message = error.get("message")
+        message = str(raw_message) if raw_message is not None else ""
+        return code, message
+    if isinstance(error, str):
+        return None, error
+    return None, ""
+
+
+def _graph_error_summary(status: int | None, code: str | None, message: str) -> str:
+    status_text = str(status) if status is not None else "unknown"
+    if code and message:
+        return f"{code}: {message}"
+    if code:
+        return f"{code}: HTTP {status_text}"
+    if message:
+        return f"HTTP {status_text}: {message}"
+    return f"HTTP {status_text}"
+
+
+def _graph_error(response, action: str, *, to_number: str | None = None,
+                 access_token: str | None = None) -> WhatsAppAPIError:
+    status = getattr(response, "status_code", None)
+    code, raw_message = _graph_error_details(response)
+    message = _safe_error_text(
+        raw_message, to_number=to_number, access_token=access_token
+    )
+    summary = _graph_error_summary(status, code, message)
+    if to_number:
+        logger.error(
+            "WhatsApp %s failed: HTTP %s code=%s message=%s to=%s",
+            action,
+            status,
+            code or "<none>",
+            message or "<none>",
+            mask_phone(to_number),
+        )
+    else:
+        logger.error(
+            "WhatsApp %s failed: HTTP %s code=%s message=%s",
+            action,
+            status,
+            code or "<none>",
+            message or "<none>",
+        )
+    return WhatsAppAPIError(summary, action=action, status_code=status)
+
+
+def _ensure_success(response, action: str, *, to_number: str | None = None,
+                    access_token: str | None = None) -> None:
+    status = getattr(response, "status_code", None)
+    if status is None:
+        response.raise_for_status()
+        return
+    if not 200 <= status < 300:
+        raise _graph_error(
+            response, action, to_number=to_number, access_token=access_token
+        )
+
+
 def download_media(media_id: str) -> tuple[bytes, str] | None:
     """Download one inbound media object; returns (bytes, mime_type)."""
     phone_number_id, access_token = _credentials()
@@ -68,7 +166,7 @@ def upload_media(
     try:
         with httpx.Client(timeout=30) as client:
             response = client.post(url, headers=headers, data=data, files=files)
-        response.raise_for_status()
+        _ensure_success(response, "upload_media", access_token=access_token)
         return response.json().get("id")
     except Exception:  # noqa: BLE001 - media is best-effort
         logger.exception("Failed to upload outbound media")
@@ -101,7 +199,9 @@ def mark_read_with_typing(message_id: str) -> dict | None:
             response = client.post(
                 _messages_url(phone_number_id), headers=headers, json=body
             )
-        response.raise_for_status()
+        _ensure_success(
+            response, "mark_read_with_typing", access_token=access_token
+        )
         return response.json()
     except Exception:  # noqa: BLE001 - typing indicator is best-effort
         logger.exception("Failed to send typing indicator for message %s", message_id)
@@ -148,7 +248,9 @@ def send_message(to_number: str, text: str) -> dict | None:
     with httpx.Client(timeout=10) as client:
         response = client.post(_messages_url(phone_number_id), headers=headers, json=body)
 
-    response.raise_for_status()
+    _ensure_success(
+        response, "send_message", to_number=to_number, access_token=access_token
+    )
     return response.json()
 
 
@@ -188,7 +290,12 @@ def _send_media_message(
 
     with httpx.Client(timeout=15) as client:
         response = client.post(_messages_url(phone_number_id), headers=headers, json=body)
-    response.raise_for_status()
+    _ensure_success(
+        response,
+        f"send_{media_type}",
+        to_number=to_number,
+        access_token=access_token,
+    )
     return response.json()
 
 
@@ -263,7 +370,9 @@ def send_buttons(
     with httpx.Client(timeout=10) as client:
         response = client.post(_messages_url(phone_number_id), headers=headers, json=body)
 
-    response.raise_for_status()
+    _ensure_success(
+        response, "send_buttons", to_number=to_number, access_token=access_token
+    )
     return response.json()
 
 
@@ -362,7 +471,9 @@ def send_list(
             response = client.post(
                 _messages_url(phone_number_id), headers=headers, json=body
             )
-        response.raise_for_status()
+        _ensure_success(
+            response, "send_list", to_number=to_number, access_token=access_token
+        )
         return response.json()
     except Exception:  # noqa: BLE001 - caller falls back to a text menu
         logger.exception("Failed to send interactive list to %s", mask_phone(to_number))
@@ -418,7 +529,9 @@ def send_template(
     with httpx.Client(timeout=10) as client:
         response = client.post(_messages_url(phone_number_id), headers=headers, json=body)
 
-    response.raise_for_status()
+    _ensure_success(
+        response, "send_template", to_number=to_number, access_token=access_token
+    )
     return response.json()
 
 
@@ -445,7 +558,9 @@ def send_reaction(
     try:
         with httpx.Client(timeout=10) as client:
             response = client.post(_messages_url(phone_number_id), headers=headers, json=body)
-        response.raise_for_status()
+        _ensure_success(
+            response, "send_reaction", to_number=to_number, access_token=access_token
+        )
         return response.json()
     except Exception:  # noqa: BLE001 - reaction is best-effort
         logger.exception("Failed to react to message %s", message_id)
@@ -473,7 +588,9 @@ def send_audio(to_number: str, media_id: str) -> dict | None:
     try:
         with httpx.Client(timeout=10) as client:
             response = client.post(_messages_url(phone_number_id), headers=headers, json=body)
-        response.raise_for_status()
+        _ensure_success(
+            response, "send_audio", to_number=to_number, access_token=access_token
+        )
         return response.json()
     except Exception:  # noqa: BLE001 - voice reply is best-effort
         logger.exception("Failed to send audio reply to %s", mask_phone(to_number))
