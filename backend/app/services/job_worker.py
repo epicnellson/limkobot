@@ -19,6 +19,13 @@ from app.services import job_queue
 logger = logging.getLogger(__name__)
 
 
+def _failure_summary(exc: Exception) -> str:
+    summary = getattr(exc, "summary", None)
+    if isinstance(summary, str) and summary:
+        return summary
+    return str(exc)
+
+
 def dispatch_job(kind: str, payload: dict | None) -> None:
     """Route one claimed job to the existing WhatsApp handlers."""
     from app.routers import webhook
@@ -118,7 +125,10 @@ class JobWorker:
         except Exception as exc:  # noqa: BLE001 - recorded, retried with backoff
             logger.exception("Job %s (%s) failed", job_id, kind)
             job_queue.mark_failed(
-                job_id, str(exc), job.get("attempts", 1), job.get("max_attempts", 1)
+                job_id,
+                _failure_summary(exc),
+                job.get("attempts", 1),
+                job.get("max_attempts", 1),
             )
         else:
             job_queue.mark_done(job_id)

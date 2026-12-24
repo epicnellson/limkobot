@@ -168,6 +168,18 @@ def test_mark_failed_reschedules_with_backoff(monkeypatch):
     assert db.executed[0][1]["error"] == "boom"
 
 
+def test_mark_failed_stores_graph_error_summary_as_last_error(monkeypatch):
+    db = _Db()
+    monkeypatch.setattr(job_queue, "SessionLocal", lambda: db)
+    summary = "131030: Recipient phone number not in allowed list"
+
+    status = job_queue.mark_failed("job-1", summary, attempts=5, max_attempts=5)
+
+    assert status == "failed"
+    assert "last_error = :error" in db.executed[0][0]
+    assert db.executed[0][1]["error"] == summary
+
+
 def test_mark_failed_parks_job_after_max_attempts(monkeypatch):
     db = _Db()
     monkeypatch.setattr(job_queue, "SessionLocal", lambda: db)
