@@ -179,6 +179,11 @@ class Settings:
     # free-form text cannot be delivered (for example outside the 24h window).
     SUPPORT_NOTIFY_TEMPLATE_NAME = os.getenv("SUPPORT_NOTIFY_TEMPLATE_NAME", "")
     SUPPORT_NOTIFY_TEMPLATE_LANG = os.getenv("SUPPORT_NOTIFY_TEMPLATE_LANG", "en_US")
+    # Hours without staff activity before an assigned support chat returns to
+    # the bot. Set to 0 to disable auto-release.
+    SUPPORT_AUTO_RELEASE_HOURS = float(
+        os.getenv("SUPPORT_AUTO_RELEASE_HOURS", "24") or "24"
+    )
     # Vision calls need more time than text replies to send an image and read it.
     VISION_TIMEOUT_SECONDS = float(os.getenv("VISION_TIMEOUT_SECONDS", "40"))
     VISION_REQUEST_TIMEOUT_SECONDS = float(os.getenv("VISION_REQUEST_TIMEOUT_SECONDS", "20"))

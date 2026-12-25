@@ -13,6 +13,7 @@ class SupportTicketOut(BaseModel):
     priority: str
     subject: str | None = None
     assigned_user_id: str | None = None
+    bot_paused: bool = False
     created_at: datetime | None = None
     assigned_at: datetime | None = None
     resolved_at: datetime | None = None

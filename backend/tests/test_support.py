@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -58,10 +58,20 @@ class _FakeSession:
         if models[0] is Message:
             return _FakeQuery(self.messages)
         if models[0] is SupportTicket:
+            if len(models) == 1:
+                return _FakeQuery(list(self.tickets.values()))
             rows = [
                 (ticket, self.users.get(ticket.user_id))
                 for ticket in self.tickets.values()
                 if self.users.get(ticket.user_id) is not None
+            ]
+            return _FakeQuery(rows)
+        if models[0] is Conversation:
+            if len(models) == 1:
+                return _FakeQuery(list(self.conversations.values()))
+            rows = [
+                (conversation, self.users.get(conversation.user_id))
+                for conversation in self.conversations.values()
             ]
             return _FakeQuery(rows)
         return _FakeQuery([])
@@ -163,7 +173,9 @@ def test_claim_reply_and_resolve(monkeypatch):
     assert claimed.status_code == 200
     assert claimed.json()["status"] == "assigned"
     assert str(ticket.assigned_user_id) == str(admin.id)
-    assert conversation.support_state == "assigned"
+    # Claiming reserves the ticket but does not pause the bot yet.
+    assert conversation.support_state == "waiting"
+    assert claimed.json()["bot_paused"] is False
 
     other = _user(role="admin", phone="+23277000003", name="Other")
     session.users[other.id] = other
@@ -184,16 +196,76 @@ def test_claim_reply_and_resolve(monkeypatch):
     assert replied.json()["sender"] == "agent"
     assert replied.json()["sender_user_id"] == str(admin.id)
     assert sent == [(student.phone, "Hello there")]
+    # The first staff reply pauses the bot for this conversation.
+    assert conversation.support_state == "assigned"
+    assert str(conversation.assigned_user_id) == str(admin.id)
 
     detail = client.get(f"/admin/support/tickets/{ticket.id}")
     assert detail.status_code == 200
     assert detail.json()["messages"][-1]["body"] == "Hello there"
+    assert detail.json()["bot_paused"] is True
 
     resolved = client.post(f"/admin/support/tickets/{ticket.id}/resolve")
     assert resolved.status_code == 200
     assert resolved.json()["status"] == "resolved"
+    assert resolved.json()["bot_paused"] is False
     assert conversation.support_state == "bot"
     assert conversation.assigned_user_id is None
+
+
+def test_auto_release_returns_stale_assigned_chat_to_bot(monkeypatch, caplog):
+    from app.services.privacy import mask_phone
+
+    ticket, student, _, conversation, session = _fixture("assigned")
+    ticket.last_activity_at = datetime.now(timezone.utc) - timedelta(hours=25)
+    monkeypatch.setattr(support_service.settings, "SUPPORT_AUTO_RELEASE_HOURS", 24)
+
+    with caplog.at_level("INFO", logger="app.services.support_service"):
+        released = support_service.release_stale_assignments(session)
+
+    assert released == 1
+    assert ticket.status == "resolved"
+    assert ticket.resolved_at is not None
+    assert conversation.support_state == "bot"
+    assert conversation.assigned_user_id is None
+    assert student.phone not in caplog.text
+    assert mask_phone(student.phone) in caplog.text
+
+
+def test_auto_release_keeps_recent_assigned_chat(monkeypatch):
+    ticket, _, _, conversation, session = _fixture("assigned")
+    ticket.last_activity_at = datetime.now(timezone.utc) - timedelta(hours=23)
+    monkeypatch.setattr(support_service.settings, "SUPPORT_AUTO_RELEASE_HOURS", 24)
+
+    released = support_service.release_stale_assignments(session)
+
+    assert released == 0
+    assert ticket.status == "assigned"
+    assert conversation.support_state == "assigned"
+
+
+def test_auto_release_can_be_disabled(monkeypatch):
+    ticket, _, _, conversation, session = _fixture("assigned")
+    ticket.last_activity_at = datetime.now(timezone.utc) - timedelta(days=5)
+    monkeypatch.setattr(support_service.settings, "SUPPORT_AUTO_RELEASE_HOURS", 0)
+
+    released = support_service.release_stale_assignments(session)
+
+    assert released == 0
+    assert ticket.status == "assigned"
+    assert conversation.support_state == "assigned"
+
+
+def test_get_state_auto_releases_stale_chat(monkeypatch):
+    ticket, student, _, conversation, session = _fixture("assigned")
+    ticket.last_activity_at = datetime.now(timezone.utc) - timedelta(hours=25)
+    monkeypatch.setattr(support_service.settings, "SUPPORT_AUTO_RELEASE_HOURS", 24)
+
+    state = support_service.get_state(session, student.phone)
+
+    assert state == "bot"
+    assert ticket.status == "resolved"
+    assert conversation.support_state == "bot"
 
 
 def test_reply_requires_claim():

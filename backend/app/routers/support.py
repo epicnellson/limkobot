@@ -1,4 +1,9 @@
-"""Dashboard support inbox: staff claim, reply to and resolve WhatsApp tickets."""
+"""Dashboard support inbox: staff claim, reply to and resolve WhatsApp tickets.
+
+Claiming a ticket does not pause the bot; the conversation is paused only once
+staff send the first reply, and returns to the bot when resolved or after
+``SUPPORT_AUTO_RELEASE_HOURS`` without staff activity.
+"""
 
 from datetime import datetime, timezone
 import logging
@@ -42,7 +47,11 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _ticket_dict(ticket: SupportTicket, user: User | None) -> dict:
+def _ticket_dict(
+    ticket: SupportTicket,
+    user: User | None,
+    conversation: Conversation | None = None,
+) -> dict:
     return {
         "id": str(ticket.id),
         "conversation_id": str(ticket.conversation_id),
@@ -54,6 +63,10 @@ def _ticket_dict(ticket: SupportTicket, user: User | None) -> dict:
         "subject": ticket.subject,
         "assigned_user_id": (
             str(ticket.assigned_user_id) if ticket.assigned_user_id else None
+        ),
+        "bot_paused": bool(
+            conversation is not None
+            and conversation.support_state == support_service.ASSIGNED
         ),
         "created_at": ticket.created_at,
         "assigned_at": ticket.assigned_at,
@@ -136,6 +149,8 @@ def _store_agent_message(
     ticket.last_activity_at = now
     conversation = _get_conversation(db, ticket)
     conversation.last_message_at = now
+    conversation.support_state = support_service.ASSIGNED
+    conversation.assigned_user_id = admin.id
     db.commit()
     db.refresh(message)
     return message
@@ -147,6 +162,7 @@ def list_tickets(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> list[dict]:
+    support_service.release_stale_assignments(db)
     query = db.query(SupportTicket, User).join(User, SupportTicket.user_id == User.id)
     if status_filter == "open":
         query = query.filter(SupportTicket.status.in_(OPEN_STATES))
@@ -154,7 +170,10 @@ def list_tickets(
         query = query.filter(SupportTicket.status == status_filter)
 
     rows = query.order_by(SupportTicket.last_activity_at.desc()).all()
-    return [_ticket_dict(ticket, user) for ticket, user in rows]
+    return [
+        _ticket_dict(ticket, user, db.get(Conversation, ticket.conversation_id))
+        for ticket, user in rows
+    ]
 
 
 @router.get("/admin/support/tickets/{ticket_id}", response_model=SupportTicketDetail)
@@ -163,6 +182,7 @@ def get_ticket(
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
+    support_service.release_stale_assignments(db)
     ticket = _get_ticket(db, ticket_id)
     user = db.get(User, ticket.user_id)
     messages = (
@@ -171,7 +191,7 @@ def get_ticket(
         .order_by(Message.created_at.asc(), Message.id.asc())
         .all()
     )
-    detail = _ticket_dict(ticket, user)
+    detail = _ticket_dict(ticket, user, _get_conversation(db, ticket))
     detail["messages"] = [_message_dict(message) for message in messages]
     return detail
 
@@ -202,11 +222,11 @@ def claim_ticket(
     ticket.assigned_user_id = admin.id
     ticket.assigned_at = ticket.assigned_at or now
     ticket.last_activity_at = now
-    conversation.support_state = "assigned"
-    conversation.assigned_user_id = admin.id
+    # Claiming only reserves the ticket; the bot keeps answering until staff
+    # send the first reply (which pauses the conversation).
     db.commit()
     db.refresh(ticket)
-    return _ticket_dict(ticket, db.get(User, ticket.user_id))
+    return _ticket_dict(ticket, db.get(User, ticket.user_id), conversation)
 
 
 @router.post(
@@ -310,7 +330,7 @@ def resolve_ticket(
     conversation.support_resolved_at = now
     db.commit()
     db.refresh(ticket)
-    return _ticket_dict(ticket, db.get(User, ticket.user_id))
+    return _ticket_dict(ticket, db.get(User, ticket.user_id), conversation)
 
 
 @router.get("/support/canned-replies", response_model=list[CannedReplyOut])

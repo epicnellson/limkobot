@@ -621,6 +621,14 @@ function TicketPanel({ ticketId, meId, onChanged }) {
                 </div>
             ) : null}
 
+            {!resolved && data?.bot_paused ? (
+                <div className="shrink-0 border-b bg-muted/40 px-(--surface-padding) py-2">
+                    <p className="text-xs text-muted-foreground">
+                        Bot paused for this student until resolved.
+                    </p>
+                </div>
+            ) : null}
+
             <div
                 ref={listRef}
                 onScroll={onListScroll}
