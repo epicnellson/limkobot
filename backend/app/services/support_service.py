@@ -4,15 +4,17 @@ A conversation has a ``support_state``:
 
 * ``bot``      - the assistant answers normally (default),
 * ``waiting``  - a ticket is queued; the assistant still answers FAQs,
-* ``assigned`` - a staff member owns the chat, so the bot stays silent.
+* ``assigned`` - a staff member has replied, so the bot stays silent.
 
-While ``assigned`` the webhook only stores inbound messages; the staff member
-replies from the dashboard. Resolving the ticket puts the conversation back on
+Claiming a ticket does not pause the bot; the first staff reply moves the
+conversation to ``assigned``. Resolving the ticket puts the conversation back
+on ``bot``. Assigned conversations with no staff activity for
+``SUPPORT_AUTO_RELEASE_HOURS`` (default 24) are automatically released back to
 ``bot``.
 """
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
@@ -45,6 +47,22 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _auto_release_hours() -> float:
+    value = getattr(settings, "SUPPORT_AUTO_RELEASE_HOURS", 24)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 24.0
+
+
 def _subject(message_text: str) -> str:
     return (message_text or "").strip()[:255] or "Support request"
 
@@ -63,7 +81,59 @@ def get_state(db: Session, phone_number: str) -> str:
     conversation = _conversation_for(db, phone_number)
     if conversation is None or conversation.support_state not in OPEN_STATES + (BOT,):
         return BOT
+    if conversation.support_state == ASSIGNED:
+        release_stale_assignments(db)
+    if conversation.support_state not in OPEN_STATES + (BOT,):
+        return BOT
     return conversation.support_state
+
+
+def release_stale_assignments(db: Session, now: datetime | None = None) -> int:
+    """Return stale assigned conversations to the bot after staff inactivity.
+
+    A ticket is stale when it is ``assigned`` and its last staff activity
+    (claim or reply) is older than ``SUPPORT_AUTO_RELEASE_HOURS``. Setting that
+    value to 0 disables auto-release.
+    """
+    hours = _auto_release_hours()
+    if hours <= 0:
+        return 0
+    now = now or _now()
+    cutoff = now - timedelta(hours=hours)
+    tickets = (
+        db.query(SupportTicket)
+        .filter(SupportTicket.status == ASSIGNED)
+        .all()
+    )
+    released = 0
+    for ticket in tickets:
+        last = _as_utc(
+            ticket.last_activity_at or ticket.assigned_at or ticket.created_at
+        )
+        if last is not None and last > cutoff:
+            continue
+        open_ticket = _open_ticket(db, ticket.conversation_id)
+        conversation = db.get(Conversation, ticket.conversation_id)
+        if conversation is not None and (
+            open_ticket is None or open_ticket.id == ticket.id
+        ):
+            conversation.support_state = BOT
+            conversation.assigned_user_id = None
+            conversation.support_resolved_at = now
+        ticket.status = RESOLVED
+        ticket.resolved_at = now
+        ticket.last_activity_at = now
+        released += 1
+        user = db.get(User, ticket.user_id)
+        logger.info(
+            "Auto-released support conversation %s for %s after %.1fh without staff activity",
+            ticket.conversation_id,
+            mask_phone(user.phone if user else None),
+            hours,
+        )
+    if released:
+        db.commit()
+    return released
 
 
 def bot_is_paused(phone_number: str) -> bool:

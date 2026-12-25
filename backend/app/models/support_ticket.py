@@ -11,9 +11,11 @@ from app.database import Base
 class SupportTicket(Base):
     """One human-support handoff for a conversation.
 
-    ``status`` moves ``waiting`` -> ``assigned`` -> ``resolved``. The
-    conversation's ``support_state`` mirrors the open ticket so the webhook can
-    pause the bot cheaply.
+    ``status`` moves ``waiting`` -> ``assigned`` -> ``resolved``. Claiming a
+    ticket reserves it without pausing the bot; the conversation's
+    ``support_state`` becomes ``assigned`` on the first staff reply and returns
+    to ``bot`` on resolve or after ``SUPPORT_AUTO_RELEASE_HOURS`` of staff
+    inactivity.
     """
 
     __tablename__ = "support_tickets"
