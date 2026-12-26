@@ -26,6 +26,7 @@ from app.models import (
 from app.services import (
     class_lookup,
     exam_lookup,
+    media_service,
     navigation,
     onboarding,
     reply_engine,
@@ -419,16 +420,114 @@ def quick_reply(phone_number: str, message_text: str) -> tuple[str, str | None, 
     return reply
 
 
+_LAST_DOCUMENTS_KEY = "last_document_ids"
+_LAST_DOCUMENTS_LIMIT = 5
+
+
+def _last_document_ids(phone_number: str) -> list[str]:
+    try:
+        state = state_store.get(phone_number)
+    except Exception:  # noqa: BLE001 - memory must never break a reply
+        logger.exception("Could not read last documents for %s", mask_phone(phone_number))
+        return []
+    data = getattr(state, "data", None) if state is not None else None
+    raw = data.get(_LAST_DOCUMENTS_KEY) if isinstance(data, dict) else None
+    if not isinstance(raw, (list, tuple)):
+        return []
+    seen: list[str] = []
+    for item in raw:
+        if item is None:
+            continue
+        key = str(item)
+        if key and key not in seen:
+            seen.append(key)
+    return seen[:_LAST_DOCUMENTS_LIMIT]
+
+
+def _remember_last_documents(phone_number: str, sources) -> None:
+    document_ids: list[str] = []
+    for source in sources or ():
+        document_id = getattr(source, "document_id", None)
+        if document_id is None:
+            continue
+        key = str(document_id)
+        if key and key not in document_ids:
+            document_ids.append(key)
+    if not document_ids:
+        return
+    try:
+        state_store.save(
+            phone_number,
+            data={_LAST_DOCUMENTS_KEY: document_ids[:_LAST_DOCUMENTS_LIMIT]},
+        )
+    except Exception:  # noqa: BLE001 - memory must never break a reply
+        logger.exception(
+            "Could not remember cited documents for %s", mask_phone(phone_number)
+        )
+
+
+def _documents_have_media(
+    document_ids: list[str], preferred_kind: str | None = None
+) -> bool:
+    if not document_ids or not media_service.is_configured() or SessionLocal is None:
+        return False
+    db = None
+    try:
+        db = SessionLocal()
+        sources = [
+            reply_engine.ReplySource(document_id=document_id, score=1.0)
+            for document_id in document_ids
+        ]
+        return bool(
+            media_service.select_attachments(
+                db, sources=sources, limit=1, preferred_kind=preferred_kind
+            )
+        )
+    except Exception:  # noqa: BLE001 - fall back to the normal reply path
+        logger.exception("Could not check attachments for cited documents")
+        return False
+    finally:
+        if db is not None:
+            db.close()
+
+
+def _file_request_result(phone_number: str, message_text: str):
+    """Reply with the original of the last cited document when asked for it."""
+    if not reply_engine.is_file_request(message_text):
+        return None
+    document_ids = _last_document_ids(phone_number)
+    if not document_ids:
+        return None
+    preferred_kind = reply_engine.preferred_kind_for(message_text)
+    if not _documents_have_media(document_ids, preferred_kind):
+        return None
+    return reply_engine.ReplyResult(
+        text="Here is the file you asked for.",
+        intent="file_request",
+        routing="file",
+        sources=tuple(
+            reply_engine.ReplySource(document_id=document_id, score=1.0)
+            for document_id in document_ids
+        ),
+        preferred_kind=preferred_kind,
+    )
+
+
 def quick_reply_result(phone_number: str, message_text: str):
     """Like :func:`quick_reply` but returns a ReplyResult with attachment metadata."""
     reply_engine.clear_last_sources()
     timetable_lookup.clear_last_slots()
+    file_result = _file_request_result(phone_number, message_text)
+    if file_result is not None:
+        return file_result
     reply, intent, routing = quick_reply(phone_number, message_text)
+    sources = reply_engine.sources_for_routing(routing)
+    _remember_last_documents(phone_number, sources)
     return reply_engine.ReplyResult(
         text=reply,
         intent=intent,
         routing=routing,
-        sources=reply_engine.sources_for_routing(routing),
+        sources=sources,
         menu_key=reply_engine.menu_key_for(message_text) if routing == "menu" else None,
         timetable_slots=(
             tuple(timetable_lookup.last_slots()) if routing == "timetable" else ()

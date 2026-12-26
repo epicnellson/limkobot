@@ -155,7 +155,10 @@ def _deliver_attachments(from_number: str, result) -> None:
     try:
         db = SessionLocal()
         assets = media_service.select_attachments(
-            db, menu_key=result.menu_key, sources=result.sources
+            db,
+            menu_key=result.menu_key,
+            sources=result.sources,
+            preferred_kind=getattr(result, "preferred_kind", None),
         )
         if assets:
             media_service.deliver_attachments(db, from_number, assets)

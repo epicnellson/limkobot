@@ -12,6 +12,7 @@ from app.services import (
     chat_store,
     media_service,
     reply_engine,
+    state_store,
     whatsapp_service,
 )
 from main import app
@@ -645,6 +646,147 @@ def test_quick_reply_result_sources_for_rag(monkeypatch):
     assert [(s.document_id, s.score) for s in result.sources] == [("doc-1", 0.88)]
 
 
+def test_file_request_helpers():
+    assert reply_engine.is_file_request("send me the pdf")
+    assert reply_engine.is_file_request("Can you send the timetable image?")
+    assert reply_engine.is_file_request("please send the file")
+    assert reply_engine.is_file_request("I need the pdf")
+    assert reply_engine.is_file_request("share the document with me")
+    assert not reply_engine.is_file_request("how do I send the document")
+    assert not reply_engine.is_file_request("where can I send my document")
+    assert not reply_engine.is_file_request("can i send the document to school")
+    assert not reply_engine.is_file_request("I need the documents for admission")
+    assert not reply_engine.is_file_request("hi")
+    assert not reply_engine.is_file_request("")
+
+    assert reply_engine.preferred_kind_for("send me the image") == "image"
+    assert reply_engine.preferred_kind_for("send me the pdf") == "document"
+    assert reply_engine.preferred_kind_for("send the timetable") is None
+
+
+def test_quick_reply_result_file_request_uses_last_cited_documents(monkeypatch):
+    phone = "232760000001"
+    state_store.reset(phone)
+    db = _FakeDB()
+    selected = []
+    monkeypatch.setattr(chat_store, "database_available", lambda: False)
+    monkeypatch.setattr(chat_store, "_menu_allowed", lambda *a, **k: True)
+    monkeypatch.setattr(chat_store, "_apply_fallback_chain", lambda d, p, r: r)
+    monkeypatch.setattr(chat_store, "_track_intent", lambda *a, **k: None)
+    monkeypatch.setattr(chat_store, "_remember_turn", lambda *a, **k: None)
+    monkeypatch.setattr(reply_engine, "select_reply", lambda *a, **k: ("Grounded", "fees", "rag"))
+    monkeypatch.setattr(
+        reply_engine,
+        "last_sources",
+        lambda: [
+            SimpleNamespace(document_id="doc-1", score=0.9),
+            SimpleNamespace(document_id="doc-2", score=0.5),
+        ],
+    )
+    monkeypatch.setattr(media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(chat_store, "SessionLocal", _SessionFactory(db))
+
+    def fake_select(session, **kwargs):
+        selected.append(kwargs)
+        return [_asset(owner_id="doc-1")]
+
+    monkeypatch.setattr(media_service, "select_attachments", fake_select)
+
+    first = chat_store.quick_reply_result(phone, "how much is tuition")
+    assert first.routing == "rag"
+    assert state_store.get(phone).data["last_document_ids"] == ["doc-1", "doc-2"]
+
+    def should_not_reply(*a, **k):
+        raise AssertionError("file request should not run the normal reply engine")
+
+    monkeypatch.setattr(reply_engine, "select_reply", should_not_reply)
+    result = chat_store.quick_reply_result(phone, "send me the pdf")
+
+    assert result.routing == "file"
+    assert result.intent == "file_request"
+    assert result.text == "Here is the file you asked for."
+    assert [s.document_id for s in result.sources] == ["doc-1", "doc-2"]
+    assert result.preferred_kind == "document"
+    assert selected[-1] == {
+        "sources": [
+            reply_engine.ReplySource("doc-1", 1.0),
+            reply_engine.ReplySource("doc-2", 1.0),
+        ],
+        "limit": 1,
+        "preferred_kind": "document",
+    }
+    state_store.reset(phone)
+
+
+def test_quick_reply_result_file_request_falls_back_without_media(monkeypatch):
+    phone = "232760000002"
+    state_store.reset(phone)
+    state_store.save(
+        phone, data={"last_document_ids": ["doc-1"]}
+    )
+    monkeypatch.setattr(chat_store, "database_available", lambda: False)
+    monkeypatch.setattr(chat_store, "_menu_allowed", lambda *a, **k: True)
+    monkeypatch.setattr(
+        chat_store,
+        "quick_reply",
+        lambda p, t: ("Here is the answer", "fees", "rag"),
+    )
+    monkeypatch.setattr(media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(chat_store, "SessionLocal", _SessionFactory(_FakeDB()))
+    checked = []
+    monkeypatch.setattr(
+        media_service,
+        "select_attachments",
+        lambda session, **kwargs: checked.append(kwargs) or [],
+    )
+
+    result = chat_store.quick_reply_result(phone, "send me the pdf")
+
+    assert result.routing == "rag"
+    assert result.text == "Here is the answer"
+    assert checked, "should have checked whether the cited document has media"
+    state_store.reset(phone)
+
+
+def test_deliver_attachments_passes_preferred_kind(monkeypatch):
+    from app.routers import webhook
+
+    db = _FakeDB()
+    asset = _asset()
+    delivered = []
+    result = reply_engine.ReplyResult(
+        text="Here is the file you asked for.",
+        intent="file_request",
+        routing="file",
+        sources=(reply_engine.ReplySource("doc-1", 1.0),),
+        preferred_kind="image",
+    )
+    monkeypatch.setattr(webhook.media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(webhook, "SessionLocal", _SessionFactory(db))
+    monkeypatch.setattr(
+        webhook.media_service,
+        "select_attachments",
+        lambda session, **kwargs: delivered.append(("select", kwargs)) or [asset],
+    )
+    monkeypatch.setattr(
+        webhook.media_service,
+        "deliver_attachments",
+        lambda session, phone, assets: delivered.append(("deliver", phone, assets)) or 1,
+    )
+
+    webhook._deliver_attachments("232760000000", result)
+
+    assert delivered[0] == (
+        "select",
+        {
+            "menu_key": None,
+            "sources": (reply_engine.ReplySource("doc-1", 1.0),),
+            "preferred_kind": "image",
+        },
+    )
+    assert delivered[1] == ("deliver", "232760000000", [asset])
+
+
 def test_deliver_attachments_skips_when_not_configured(monkeypatch):
     from app.routers import webhook
 
@@ -685,7 +827,10 @@ def test_deliver_attachments_selects_and_delivers(monkeypatch):
         "232760000000", reply_engine.ReplyResult(text="x", menu_key="menu_fees")
     )
 
-    assert delivered[0] == ("select", {"menu_key": "menu_fees", "sources": ()})
+    assert delivered[0] == (
+        "select",
+        {"menu_key": "menu_fees", "sources": (), "preferred_kind": None},
+    )
     assert delivered[1][0] == "deliver"
     assert delivered[1][2] == [asset]
     assert db.closed == 1
