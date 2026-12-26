@@ -330,6 +330,84 @@ def test_admin_knowledge_base_rejects_unreadable_image(monkeypatch):
     assert response.status_code == 422
 
 
+def test_admin_knowledge_base_archives_image_original(monkeypatch):
+    db = _use_upload_db()
+    archived = []
+
+    monkeypatch.setattr(
+        admin_router.llm_service,
+        "extract_image_text",
+        lambda *args, **kwargs: "Open Day 12 March 2026",
+    )
+    monkeypatch.setattr(
+        admin_router.media_service,
+        "archive_document_original",
+        lambda session, doc_id, data, filename, mime_type="application/pdf": archived.append(
+            (session, doc_id, data, filename, mime_type)
+        )
+        or True,
+    )
+    response = client.post(
+        "/admin/knowledge-base",
+        data={"title": "Open Day Poster", "category": "Events"},
+        files={"file": ("poster.png", b"\x89PNG fake", "image/png")},
+    )
+
+    assert response.status_code == 201
+    saved = db.added[0]
+    assert archived == [
+        (db, saved.id, b"\x89PNG fake", "poster.png", "image/png")
+    ]
+
+
+def test_admin_knowledge_base_archives_pdf_original(monkeypatch):
+    db = _use_upload_db()
+    archived = []
+
+    async def fake_extract(filename, content):
+        return "pdf", "Fee schedule text"
+
+    monkeypatch.setattr(admin_router, "_extract_text", fake_extract)
+    monkeypatch.setattr(
+        admin_router.media_service,
+        "archive_document_original",
+        lambda session, doc_id, data, filename, mime_type="application/pdf": archived.append(
+            (doc_id, data, filename, mime_type)
+        )
+        or True,
+    )
+    response = client.post(
+        "/admin/knowledge-base",
+        data={"title": "Fee Schedule 2026", "category": "fees"},
+        files={"file": ("fees.pdf", b"%PDF-1.4 fake", "application/pdf")},
+    )
+
+    assert response.status_code == 201
+    saved = db.added[0]
+    assert saved.source_type == "pdf"
+    assert archived == [
+        (saved.id, b"%PDF-1.4 fake", "fees.pdf", "application/pdf")
+    ]
+
+
+def test_admin_knowledge_base_text_upload_does_not_archive(monkeypatch):
+    _use_upload_db()
+    called = []
+    monkeypatch.setattr(
+        admin_router.media_service,
+        "archive_document_original",
+        lambda *args, **kwargs: called.append(1) or True,
+    )
+    response = client.post(
+        "/admin/knowledge-base",
+        data={"title": "Fee Schedule 2026", "category": "fees"},
+        files={"file": ("fees.txt", b"Tuition fees for 2026", "text/plain")},
+    )
+
+    assert response.status_code == 201
+    assert called == []
+
+
 def test_admin_flags_listing_and_filter():
     flag = SimpleNamespace(
         flag_id=uuid.uuid4(),

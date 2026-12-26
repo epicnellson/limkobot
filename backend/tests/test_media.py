@@ -484,6 +484,41 @@ def test_archive_document_original_stores_under_document_owner(monkeypatch):
     assert asset.visibility == "student"
 
 
+def test_archive_document_original_supports_image_mime(monkeypatch):
+    bucket = _FakeBucket()
+    monkeypatch.setattr(media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(media_service, "_bucket", lambda: bucket)
+    db = _FakeDB()
+    doc_id = uuid4()
+
+    assert (
+        media_service.archive_document_original(
+            db, doc_id, b"\x89PNG-bytes", "poster.png", mime_type="image/png"
+        )
+        is True
+    )
+    asset = db.added[0]
+    assert asset.kind == "image"
+    assert asset.mime_type == "image/png"
+    assert asset.filename == "poster.png"
+    assert asset.storage_path.endswith(".png")
+
+
+def test_archive_document_original_defaults_filename_by_mime(monkeypatch):
+    bucket = _FakeBucket()
+    monkeypatch.setattr(media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(media_service, "_bucket", lambda: bucket)
+    db = _FakeDB()
+
+    assert (
+        media_service.archive_document_original(
+            db, uuid4(), b"\x89PNG-bytes", "", mime_type="image/png"
+        )
+        is True
+    )
+    assert db.added[0].filename == "document.png"
+
+
 def test_delete_document_media_removes_objects_and_rows(monkeypatch):
     asset = _asset()
     bucket = _FakeBucket()

@@ -134,6 +134,26 @@ async def _extract_text(filename: str, content: bytes) -> tuple[str, str]:
     return source_type, text
 
 
+def _original_mime_type(filename: str) -> str | None:
+    suffix = Path(filename or "").suffix.lower()
+    if suffix == ".pdf":
+        return "application/pdf"
+    return IMAGE_MIME_TYPES.get(suffix)
+
+
+def _archive_original(db, document, filename: str, content: bytes) -> None:
+    """Keep the uploaded PDF/image bytes so the bot can send them back."""
+    mime_type = _original_mime_type(filename)
+    if not mime_type or not content:
+        return
+    try:
+        media_service.archive_document_original(
+            db, document.id, content, filename, mime_type=mime_type
+        )
+    except Exception:  # noqa: BLE001 - archiving must not fail ingestion
+        logger.exception("Failed to archive original for document %s", document.id)
+
+
 @router.get("/dashboard/stats", response_model=dict)
 def dashboard_stats(
     _admin: User = Depends(require_admin), db: Session = Depends(get_db)
@@ -287,6 +307,7 @@ async def upload_knowledge_base(
         logger.exception("Auto-chunk failed for document %s", document.id)
         db.rollback()
     db.refresh(document)
+    _archive_original(db, document, file.filename or "", content)
 
     return {
         "doc_id": str(document.id),

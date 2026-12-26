@@ -263,16 +263,17 @@ def archive_document_original(
     filename: str,
     mime_type: str = "application/pdf",
 ) -> bool:
-    """Store the original uploaded PDF next to its Document; never raises."""
+    """Store an uploaded original (PDF or image) next to its Document; never raises."""
     if not data or not is_configured():
         return False
+    fallback_name = f"document{mimetypes.guess_extension(mime_type) or '.bin'}"
     try:
         upload_bytes(
             OWNER_DOCUMENT,
             str(document_id),
             data,
             mime_type,
-            filename or "document.pdf",
+            filename or fallback_name,
             attachable=True,
             visibility=VISIBILITY_STUDENT,
             db=db,
