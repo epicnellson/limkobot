@@ -127,3 +127,16 @@ def test_is_student_record_ignores_exam_timetable():
     )
 
     assert not class_lists.is_student_record(body, title="DRAFT TIMETABLE")
+
+
+def test_looks_like_student_record_name_flags_titles_and_filenames():
+    assert class_lists.looks_like_student_record_name("Semester 3 Class List")
+    assert class_lists.looks_like_student_record_name(
+        "", "BABJ-SEM-1 UPDATED LIST.pdf"
+    )
+    assert class_lists.looks_like_student_record_name(
+        "Attendance List", "Attendance.xlsx"
+    )
+    assert not class_lists.looks_like_student_record_name(
+        "Fee Schedule 2026", "fees.pdf"
+    )

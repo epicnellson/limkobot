@@ -12,6 +12,7 @@ from app.services import (
     chat_store,
     media_service,
     reply_engine,
+    state_store,
     whatsapp_service,
 )
 from main import app
@@ -254,7 +255,7 @@ def test_select_attachments_menu_always_attaches(monkeypatch):
     )
 
     assert result == [menu_asset]
-    assert calls == [("menu_item", "menu_fees", settings.MEDIA_MAX_ATTACHMENTS)]
+    assert calls == [("menu_item", "menu_fees", None)]
 
 
 def test_select_attachments_rag_uses_only_threshold_sources_in_order(monkeypatch):
@@ -273,7 +274,7 @@ def test_select_attachments_rag_uses_only_threshold_sources_in_order(monkeypatch
 
     monkeypatch.setattr(media_service, "assets_for_owner", fake_assets)
     monkeypatch.setattr(settings, "MEDIA_ATTACH_MIN_SCORE", 0.7)
-    monkeypatch.setattr(settings, "MEDIA_MAX_ATTACHMENTS", 2)
+    monkeypatch.setattr(settings, "MEDIA_MAX_ATTACHMENTS", 3)
 
     result = media_service.select_attachments(
         _FakeDB(),
@@ -286,7 +287,27 @@ def test_select_attachments_rag_uses_only_threshold_sources_in_order(monkeypatch
         ],
     )
 
-    assert result == [doc_b, doc_c]
+    assert result == [doc_b, image, doc_c]
+
+
+def test_select_attachments_prefers_requested_kind(monkeypatch):
+    pdf = _asset(owner_id="doc-a", filename="a.pdf")
+    image = _asset(owner_id="doc-a", kind="image", mime_type="image/png", filename="a.png")
+    logo = _asset(owner_id="doc-a", kind="logo", filename="a.txt", mime_type="text/plain")
+    monkeypatch.setattr(
+        media_service,
+        "assets_for_owner",
+        lambda db, owner_type, owner_id, **kwargs: [logo, pdf, image],
+    )
+    monkeypatch.setattr(settings, "MEDIA_MAX_ATTACHMENTS", 2)
+
+    result = media_service.select_attachments(
+        _FakeDB(),
+        sources=[{"document_id": "doc-a", "score": 0.99}],
+        preferred_kind="image",
+    )
+
+    assert result == [image, pdf]
 
 
 def test_select_attachments_caps_at_configured_limit(monkeypatch):
@@ -484,6 +505,56 @@ def test_archive_document_original_stores_under_document_owner(monkeypatch):
     assert asset.visibility == "student"
 
 
+def test_archive_document_original_supports_image_mime(monkeypatch):
+    bucket = _FakeBucket()
+    monkeypatch.setattr(media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(media_service, "_bucket", lambda: bucket)
+    db = _FakeDB()
+    doc_id = uuid4()
+
+    assert (
+        media_service.archive_document_original(
+            db, doc_id, b"\x89PNG-bytes", "poster.png", mime_type="image/png"
+        )
+        is True
+    )
+    asset = db.added[0]
+    assert asset.kind == "image"
+    assert asset.mime_type == "image/png"
+    assert asset.filename == "poster.png"
+    assert asset.storage_path.endswith(".png")
+
+
+def test_archive_document_original_can_disable_attachable(monkeypatch):
+    bucket = _FakeBucket()
+    monkeypatch.setattr(media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(media_service, "_bucket", lambda: bucket)
+    db = _FakeDB()
+
+    assert (
+        media_service.archive_document_original(
+            db, uuid4(), b"%PDF-1", "list.pdf", attachable=False
+        )
+        is True
+    )
+    assert db.added[0].attachable is False
+
+
+def test_archive_document_original_defaults_filename_by_mime(monkeypatch):
+    bucket = _FakeBucket()
+    monkeypatch.setattr(media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(media_service, "_bucket", lambda: bucket)
+    db = _FakeDB()
+
+    assert (
+        media_service.archive_document_original(
+            db, uuid4(), b"\x89PNG-bytes", "", mime_type="image/png"
+        )
+        is True
+    )
+    assert db.added[0].filename == "document.png"
+
+
 def test_delete_document_media_removes_objects_and_rows(monkeypatch):
     asset = _asset()
     bucket = _FakeBucket()
@@ -575,6 +646,147 @@ def test_quick_reply_result_sources_for_rag(monkeypatch):
     assert [(s.document_id, s.score) for s in result.sources] == [("doc-1", 0.88)]
 
 
+def test_file_request_helpers():
+    assert reply_engine.is_file_request("send me the pdf")
+    assert reply_engine.is_file_request("Can you send the timetable image?")
+    assert reply_engine.is_file_request("please send the file")
+    assert reply_engine.is_file_request("I need the pdf")
+    assert reply_engine.is_file_request("share the document with me")
+    assert not reply_engine.is_file_request("how do I send the document")
+    assert not reply_engine.is_file_request("where can I send my document")
+    assert not reply_engine.is_file_request("can i send the document to school")
+    assert not reply_engine.is_file_request("I need the documents for admission")
+    assert not reply_engine.is_file_request("hi")
+    assert not reply_engine.is_file_request("")
+
+    assert reply_engine.preferred_kind_for("send me the image") == "image"
+    assert reply_engine.preferred_kind_for("send me the pdf") == "document"
+    assert reply_engine.preferred_kind_for("send the timetable") is None
+
+
+def test_quick_reply_result_file_request_uses_last_cited_documents(monkeypatch):
+    phone = "232760000001"
+    state_store.reset(phone)
+    db = _FakeDB()
+    selected = []
+    monkeypatch.setattr(chat_store, "database_available", lambda: False)
+    monkeypatch.setattr(chat_store, "_menu_allowed", lambda *a, **k: True)
+    monkeypatch.setattr(chat_store, "_apply_fallback_chain", lambda d, p, r: r)
+    monkeypatch.setattr(chat_store, "_track_intent", lambda *a, **k: None)
+    monkeypatch.setattr(chat_store, "_remember_turn", lambda *a, **k: None)
+    monkeypatch.setattr(reply_engine, "select_reply", lambda *a, **k: ("Grounded", "fees", "rag"))
+    monkeypatch.setattr(
+        reply_engine,
+        "last_sources",
+        lambda: [
+            SimpleNamespace(document_id="doc-1", score=0.9),
+            SimpleNamespace(document_id="doc-2", score=0.5),
+        ],
+    )
+    monkeypatch.setattr(media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(chat_store, "SessionLocal", _SessionFactory(db))
+
+    def fake_select(session, **kwargs):
+        selected.append(kwargs)
+        return [_asset(owner_id="doc-1")]
+
+    monkeypatch.setattr(media_service, "select_attachments", fake_select)
+
+    first = chat_store.quick_reply_result(phone, "how much is tuition")
+    assert first.routing == "rag"
+    assert state_store.get(phone).data["last_document_ids"] == ["doc-1", "doc-2"]
+
+    def should_not_reply(*a, **k):
+        raise AssertionError("file request should not run the normal reply engine")
+
+    monkeypatch.setattr(reply_engine, "select_reply", should_not_reply)
+    result = chat_store.quick_reply_result(phone, "send me the pdf")
+
+    assert result.routing == "file"
+    assert result.intent == "file_request"
+    assert result.text == "Here is the file you asked for."
+    assert [s.document_id for s in result.sources] == ["doc-1", "doc-2"]
+    assert result.preferred_kind == "document"
+    assert selected[-1] == {
+        "sources": [
+            reply_engine.ReplySource("doc-1", 1.0),
+            reply_engine.ReplySource("doc-2", 1.0),
+        ],
+        "limit": 1,
+        "preferred_kind": "document",
+    }
+    state_store.reset(phone)
+
+
+def test_quick_reply_result_file_request_falls_back_without_media(monkeypatch):
+    phone = "232760000002"
+    state_store.reset(phone)
+    state_store.save(
+        phone, data={"last_document_ids": ["doc-1"]}
+    )
+    monkeypatch.setattr(chat_store, "database_available", lambda: False)
+    monkeypatch.setattr(chat_store, "_menu_allowed", lambda *a, **k: True)
+    monkeypatch.setattr(
+        chat_store,
+        "quick_reply",
+        lambda p, t: ("Here is the answer", "fees", "rag"),
+    )
+    monkeypatch.setattr(media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(chat_store, "SessionLocal", _SessionFactory(_FakeDB()))
+    checked = []
+    monkeypatch.setattr(
+        media_service,
+        "select_attachments",
+        lambda session, **kwargs: checked.append(kwargs) or [],
+    )
+
+    result = chat_store.quick_reply_result(phone, "send me the pdf")
+
+    assert result.routing == "rag"
+    assert result.text == "Here is the answer"
+    assert checked, "should have checked whether the cited document has media"
+    state_store.reset(phone)
+
+
+def test_deliver_attachments_passes_preferred_kind(monkeypatch):
+    from app.routers import webhook
+
+    db = _FakeDB()
+    asset = _asset()
+    delivered = []
+    result = reply_engine.ReplyResult(
+        text="Here is the file you asked for.",
+        intent="file_request",
+        routing="file",
+        sources=(reply_engine.ReplySource("doc-1", 1.0),),
+        preferred_kind="image",
+    )
+    monkeypatch.setattr(webhook.media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(webhook, "SessionLocal", _SessionFactory(db))
+    monkeypatch.setattr(
+        webhook.media_service,
+        "select_attachments",
+        lambda session, **kwargs: delivered.append(("select", kwargs)) or [asset],
+    )
+    monkeypatch.setattr(
+        webhook.media_service,
+        "deliver_attachments",
+        lambda session, phone, assets: delivered.append(("deliver", phone, assets)) or 1,
+    )
+
+    webhook._deliver_attachments("232760000000", result)
+
+    assert delivered[0] == (
+        "select",
+        {
+            "menu_key": None,
+            "sources": (reply_engine.ReplySource("doc-1", 1.0),),
+            "preferred_kind": "image",
+        },
+    )
+    assert delivered[1] == ("deliver", "232760000000", [asset])
+
+
 def test_deliver_attachments_skips_when_not_configured(monkeypatch):
     from app.routers import webhook
 
@@ -615,7 +827,10 @@ def test_deliver_attachments_selects_and_delivers(monkeypatch):
         "232760000000", reply_engine.ReplyResult(text="x", menu_key="menu_fees")
     )
 
-    assert delivered[0] == ("select", {"menu_key": "menu_fees", "sources": ()})
+    assert delivered[0] == (
+        "select",
+        {"menu_key": "menu_fees", "sources": (), "preferred_kind": None},
+    )
     assert delivered[1][0] == "deliver"
     assert delivered[1][2] == [asset]
     assert db.closed == 1
@@ -785,6 +1000,109 @@ def test_upload_pdf_archives_original_bytes(monkeypatch):
 
     assert response.status_code == 201, response.text
     assert archived == [(doc.id, b"%PDF-1.4 data", "fees.pdf", "application/pdf")]
+
+
+class _DocDB(_FakeDB):
+    def __init__(self, document, rows=None):
+        super().__init__(rows=rows, first=None)
+        self.document = document
+
+    def get(self, model, key):
+        return self.document
+
+
+def _doc(title="Fee Schedule 2026"):
+    return SimpleNamespace(id=uuid4(), title=title)
+
+
+def test_document_original_lists_replaces_and_deletes(monkeypatch):
+    bucket = _FakeBucket()
+    monkeypatch.setattr(media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(media_service, "_bucket", lambda: bucket)
+    doc = _doc()
+    old = _asset(owner_id=str(doc.id), filename="old.pdf", sha256="old", storage_path="document/x/old.pdf")
+    db = _DocDB(doc, rows=[old])
+    _admin_overrides(db)
+
+    listed = client.get(f"/documents/{doc.id}/original")
+    assert listed.status_code == 200
+    assert [row["filename"] for row in listed.json()] == ["old.pdf"]
+
+    replaced = client.put(
+        f"/documents/{doc.id}/original",
+        data={"attachable": "true"},
+        files={"file": ("poster.png", b"\x89PNG-new", "image/png")},
+    )
+    assert replaced.status_code == 200, replaced.text
+    body = replaced.json()
+    assert body["owner_type"] == "document"
+    assert body["owner_id"] == str(doc.id)
+    assert body["filename"] == "poster.png"
+    assert body["kind"] == "image"
+    assert body["attachable"] is True
+    assert db.deleted == [old]
+    assert bucket.removed == [old.storage_path]
+
+    db.rows = [db.added[-1]]
+    removed = client.delete(f"/documents/{doc.id}/original")
+    assert removed.status_code == 200
+    assert removed.json() == {"removed": 1}
+    assert db.rows[0] in db.deleted
+
+
+def test_document_original_delete_removes_asset(monkeypatch):
+    bucket = _FakeBucket()
+    monkeypatch.setattr(media_service, "_bucket", lambda: bucket)
+    doc = _doc()
+    asset = _asset(owner_id=str(doc.id), owner_type="document")
+    db = _DocDB(doc, rows=[asset])
+    _admin_overrides(db)
+
+    removed = client.delete(f"/documents/{doc.id}/original")
+
+    assert removed.status_code == 200
+    assert removed.json() == {"removed": 1}
+    assert db.deleted == [asset]
+    assert bucket.removed == [asset.storage_path]
+
+
+def test_document_original_class_list_title_disables_attachable(monkeypatch):
+    bucket = _FakeBucket()
+    monkeypatch.setattr(media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(media_service, "_bucket", lambda: bucket)
+    doc = _doc(title="Semester 3 Class List")
+    db = _DocDB(doc)
+    _admin_overrides(db)
+
+    response = client.put(
+        f"/documents/{doc.id}/original",
+        data={"attachable": "true"},
+        files={"file": ("list.png", b"\x89PNG-list", "image/png")},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["attachable"] is False
+
+
+def test_document_original_rejects_bad_extension_and_unconfigured(monkeypatch):
+    doc = _doc()
+    db = _DocDB(doc)
+    _admin_overrides(db)
+
+    bad = client.put(
+        f"/documents/{doc.id}/original",
+        files={"file": ("notes.exe", b"MZ", "application/octet-stream")},
+    )
+    assert bad.status_code == 422
+
+    monkeypatch.setattr(media_service, "is_configured", lambda: False)
+    media_service.reset_client()
+    unconfigured = client.put(
+        f"/documents/{doc.id}/original",
+        files={"file": ("fees.pdf", b"%PDF-1.4", "application/pdf")},
+    )
+    assert unconfigured.status_code == 503
+    media_service.reset_client()
 
 
 def test_upload_pdf_rejects_oversize(monkeypatch):

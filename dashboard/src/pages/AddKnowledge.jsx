@@ -47,6 +47,35 @@ const CATEGORY_SUGGESTIONS = [
     "Policies",
     "Extracurricular Activities",
 ]
+const CLASS_LIST_HINTS = [
+    "class list",
+    "classlist",
+    "class-list",
+    "student list",
+    "students list",
+    "attendance list",
+    "updated list",
+    "update list",
+    "exam list",
+    "examination list",
+    "exam schedule",
+    "examination schedule",
+    "exam timetable",
+    "examination timetable",
+    "title of examination",
+    "nominal roll",
+    "matric",
+    "index number",
+    "index no",
+    "timetable",
+    "time table",
+    "semester list",
+]
+
+function looksLikeClassList(...parts) {
+    const sample = parts.filter(Boolean).join(" ").toLowerCase()
+    return CLASS_LIST_HINTS.some((hint) => sample.includes(hint))
+}
 
 function formatBytes(bytes) {
     if (!bytes) return "0 KB"
@@ -96,6 +125,7 @@ export default function AddKnowledge() {
     const [isSubmitting, setIsSubmitting] = useState(false)
     const [uploadProgress, setUploadProgress] = useState("")
     const [status, setStatus] = useState(null)
+    const [sendOriginal, setSendOriginal] = useState(true)
     const [added, setAdded] = useState([])
     const fileInputRef = useRef(null)
 
@@ -251,6 +281,13 @@ export default function AddKnowledge() {
                     if (queuedCategory) {
                         formData.append("category", queuedCategory)
                     }
+                    formData.append(
+                        "attachable",
+                        String(
+                            sendOriginal &&
+                                !looksLikeClassList(targetTitle, selected.name)
+                        )
+                    )
 
                     try {
                         const result = await api("/admin/knowledge-base", {
@@ -378,6 +415,11 @@ export default function AddKnowledge() {
     }
 
     const success = status?.type === "success"
+    const classListDetected =
+        mode === "file" &&
+        (looksLikeClassList(title) ||
+            files.some((selected) => looksLikeClassList(selected.name)))
+    const effectiveSendOriginal = sendOriginal && !classListDetected
 
     return (
         <>
@@ -632,6 +674,36 @@ export default function AddKnowledge() {
                                 <p className="text-xs text-muted-foreground tabular-nums">
                                     {content.length.toLocaleString()} characters
                                 </p>
+                            </div>
+                        ) : null}
+
+                        {mode === "file" ? (
+                            <div className="rounded-nested border border-border p-3">
+                                <div className="flex items-start gap-3">
+                                    <input
+                                        id="knowledge-send-original"
+                                        type="checkbox"
+                                        checked={effectiveSendOriginal}
+                                        disabled={isSubmitting || classListDetected}
+                                        onChange={(event) =>
+                                            setSendOriginal(event.target.checked)
+                                        }
+                                        className="mt-0.5 size-4 accent-foreground"
+                                    />
+                                    <div className="min-w-0">
+                                        <Label
+                                            htmlFor="knowledge-send-original"
+                                            className="text-sm font-medium"
+                                        >
+                                            Send the original file when students ask for it
+                                        </Label>
+                                        <p className="mt-0.5 text-xs text-muted-foreground">
+                                            {classListDetected
+                                                ? "Turned off automatically because class lists and student records contain personal data."
+                                                : "The assistant can attach this PDF or image in WhatsApp replies."}
+                                        </p>
+                                    </div>
+                                </div>
                             </div>
                         ) : null}
 

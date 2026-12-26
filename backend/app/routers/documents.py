@@ -1,8 +1,10 @@
 import logging
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.database import get_db
@@ -10,10 +12,24 @@ from app.dependencies import get_current_student, require_admin
 from app.models import Chunk, Document, User
 from app.schemas.document import DocumentCreate, DocumentDetail, DocumentOut, DocumentUpdate
 from app.schemas.document_request import DocumentRequestCreate, DocumentRequestOut
-from app.services import ingest_service, media_service, retrieval, student_store
+from app.schemas.media import MediaAssetOut
+from app.services import (
+    class_lists,
+    ingest_service,
+    media_service,
+    retrieval,
+    student_store,
+)
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 logger = logging.getLogger(__name__)
+
+ORIGINAL_MIME_TYPES = {
+    ".pdf": "application/pdf",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+}
 
 
 def _get_document(document_id: UUID, db: Session) -> Document:
@@ -286,6 +302,93 @@ def rechunk_document(
         "chunks": count,
         "chunked": document.chunked,
     }
+
+
+@router.get("/{document_id}/original", response_model=list[MediaAssetOut])
+def list_document_original(
+    document_id: UUID,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> list:
+    document = _get_document(document_id, db)
+    return media_service.assets_for_owner(
+        db, media_service.OWNER_DOCUMENT, str(document.id), only_public=False
+    )
+
+
+@router.put("/{document_id}/original", response_model=MediaAssetOut)
+async def upload_document_original(
+    document_id: UUID,
+    file: UploadFile = File(...),
+    attachable: bool = Form(default=True),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    document = _get_document(document_id, db)
+    filename = (file.filename or "").strip()
+    mime_type = ORIGINAL_MIME_TYPES.get(Path(filename).suffix.lower())
+    if not mime_type:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Unsupported file type. Use PDF, JPG or PNG.",
+        )
+    max_upload = max(
+        int(settings.MEDIA_MAX_IMAGE_BYTES), int(settings.MEDIA_MAX_PDF_BYTES)
+    )
+    content = await file.read(max_upload + 1)
+    send_original = bool(attachable) and not class_lists.looks_like_student_record_name(
+        document.title, filename
+    )
+    try:
+        asset = await run_in_threadpool(
+            media_service.upload_bytes,
+            media_service.OWNER_DOCUMENT,
+            str(document.id),
+            content,
+            mime_type,
+            filename,
+            attachable=send_original,
+            visibility=media_service.VISIBILITY_STUDENT,
+            db=db,
+        )
+    except media_service.MediaNotConfigured as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Media storage is not configured.",
+        ) from exc
+    except media_service.MediaValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+    except media_service.MediaError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Media upload failed. Please try again.",
+        ) from exc
+
+    if bool(getattr(asset, "attachable", False)) != send_original:
+        asset.attachable = send_original
+        db.commit()
+        db.refresh(asset)
+
+    for existing in media_service.assets_for_owner(
+        db, media_service.OWNER_DOCUMENT, str(document.id), only_public=False
+    ):
+        if getattr(existing, "id", None) == getattr(asset, "id", None):
+            continue
+        media_service.delete_asset(existing, db)
+    return asset
+
+
+@router.delete("/{document_id}/original", response_model=dict)
+def delete_document_original(
+    document_id: UUID,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    document = _get_document(document_id, db)
+    removed = media_service.delete_document_media(db, document.id)
+    return {"removed": removed}
 
 
 @router.get("/{document_id}/chunks", response_model=list[dict])

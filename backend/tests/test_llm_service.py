@@ -98,6 +98,14 @@ def test_system_prompt_forbids_extra_sentences_on_missing_info():
     assert "Reply a number:" in prompt
 
 
+def test_system_prompt_forbids_inventing_links_or_claimed_sends():
+    prompt = llm_service.SYSTEM_PROMPT
+
+    assert "Never invent URLs, download links, portal pages or attachment names" in prompt
+    assert "never claim you emailed or uploaded a file" in prompt
+    assert "the file is attached here" in prompt
+
+
 def test_language_rule_keeps_the_whole_reply_in_one_language():
     prompt = llm_service.SYSTEM_PROMPT
 

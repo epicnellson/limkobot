@@ -262,18 +262,20 @@ def archive_document_original(
     data: bytes,
     filename: str,
     mime_type: str = "application/pdf",
+    attachable: bool = True,
 ) -> bool:
-    """Store the original uploaded PDF next to its Document; never raises."""
+    """Store an uploaded original (PDF or image) next to its Document; never raises."""
     if not data or not is_configured():
         return False
+    fallback_name = f"document{mimetypes.guess_extension(mime_type) or '.bin'}"
     try:
         upload_bytes(
             OWNER_DOCUMENT,
             str(document_id),
             data,
             mime_type,
-            filename or "document.pdf",
-            attachable=True,
+            filename or fallback_name,
+            attachable=bool(attachable),
             visibility=VISIBILITY_STUDENT,
             db=db,
         )
@@ -343,36 +345,52 @@ def _source_pairs(sources: Iterable[Any]) -> list[tuple[str, float]]:
     return [(key, best[key]) for key in order]
 
 
+_SENDABLE_KINDS = ("document", "image")
+
+
+def _sendable_assets(assets: Iterable[Any], preferred_kind: str | None = None) -> list:
+    """Keep sendable kinds, putting the preferred kind first (stable otherwise)."""
+    priority = {preferred_kind: 0}
+    for index, kind in enumerate(_SENDABLE_KINDS):
+        priority.setdefault(kind, index + 1)
+    return sorted(
+        (asset for asset in assets or () if getattr(asset, "kind", "") in priority),
+        key=lambda asset: priority.get(getattr(asset, "kind", ""), len(priority)),
+    )
+
+
 def select_attachments(
     db,
     *,
     menu_key: str | None = None,
     sources: Iterable[Any] | None = None,
     limit: int | None = None,
+    preferred_kind: str | None = None,
 ) -> list:
     """Pick attachments for one answer.
 
     Menu answers attach their own files unconditionally; RAG answers attach only
-    documents cited above the score threshold, in citation order.
+    documents cited above the score threshold, in citation order. Only sendable
+    (public, attachable) assets are returned; preferred_kind is put first.
     """
     cap = max(1, int(limit or settings.MEDIA_MAX_ATTACHMENTS))
     cap = min(cap, int(settings.MEDIA_MAX_ATTACHMENTS), 3)
 
     if menu_key:
-        return assets_for_owner(db, OWNER_MENU_ITEM, menu_key, limit=cap)
+        assets = assets_for_owner(
+            db, OWNER_MENU_ITEM, menu_key, only_public=True
+        )
+        return _sendable_assets(assets, preferred_kind)[:cap]
 
     min_score = float(settings.MEDIA_ATTACH_MIN_SCORE)
     selected: list = []
-    seen: set[str] = set()
     for document_id, score in _source_pairs(sources or ()):
-        if score < min_score or document_id in seen:
+        if score < min_score:
             continue
-        seen.add(document_id)
-        for asset in assets_for_owner(
-            db, OWNER_DOCUMENT, document_id, limit=cap - len(selected)
-        ):
-            if asset.kind != "document":
-                continue
+        assets = assets_for_owner(
+            db, OWNER_DOCUMENT, document_id, only_public=True
+        )
+        for asset in _sendable_assets(assets, preferred_kind):
             selected.append(asset)
             if len(selected) >= cap:
                 return selected

@@ -42,6 +42,7 @@ class ReplyResult:
     sources: tuple[ReplySource, ...] = field(default_factory=tuple)
     menu_key: str | None = None
     timetable_slots: tuple[dict, ...] = field(default_factory=tuple)
+    preferred_kind: str | None = None
 
     def __iter__(self):
         # Keeps unpacking ``reply, intent, routing = result`` working.
@@ -69,6 +70,72 @@ def sources_for_routing(routing: str | None) -> tuple[ReplySource, ...]:
         else:
             best[key] = max(best[key], score)
     return tuple(ReplySource(document_id=key, score=best[key]) for key in order)
+
+
+_FILE_REQUEST_VERBS = r"(?:send|share|give|resend|forward|attach)"
+_FILE_NOUNS = (
+    r"(?:file|files|pdf|pdfs|document|documents|doc|docs|image|images|photo|"
+    r"photos|picture|pictures|pic|pics|screenshot|screenshots|poster|posters|"
+    r"flyer|flyers|original|attachment|attachments|jpg|jpeg|png|certificate|"
+    r"prospectus|letter|timetable)"
+)
+_FILE_NOUNS_SPECIFIC = (
+    r"(?:file|files|pdf|pdfs|image|images|photo|photos|picture|pictures|pic|"
+    r"pics|screenshot|screenshots|poster|posters|flyer|flyers|original|"
+    r"attachment|attachments|jpg|jpeg|png)"
+)
+_FILE_REQUEST_PATTERNS = (
+    re.compile(
+        rf"(?i)\b{_FILE_REQUEST_VERBS}\b\s+(?:me|us|it|them|that|this|those)\b"
+    ),
+    re.compile(
+        rf"(?i)\b(?:can|could|would|will|please|kindly)\s+(?:you\s+)?"
+        rf"{_FILE_REQUEST_VERBS}\b"
+    ),
+    re.compile(
+        rf"(?i)\b(?:i|we)\s+(?:need|want|would\s+like|wanna)\s+"
+        rf"(?:the|a|an|that|this)\s+(?:[\w-]+\s+){{0,3}}?{_FILE_NOUNS_SPECIFIC}\b"
+    ),
+    re.compile(
+        rf"(?i)\b{_FILE_REQUEST_VERBS}\s+(?:the|a|an|your|my)\s+"
+        rf"(?:[\w-]+\s+){{0,3}}?{_FILE_NOUNS}\b"
+    ),
+    re.compile(
+        rf"(?i)\b(?:can|could|may)\s+i\s+(?:get|have|see)\s+"
+        rf"(?:the|a|an|that|this|your)\s+(?:[\w-]+\s+){{0,3}}?{_FILE_NOUNS}\b"
+    ),
+)
+_FILE_REQUEST_EXCLUDE_RE = re.compile(
+    r"(?i)(?:\b(?:how|where|who|when|what)\b[^?.!\n]{0,40}"
+    r"\b(?:send|share|submit|upload|forward|attach)\b"
+    r"|\b(?:can|could|should|do|may)\s+(?:i|we)\s+(?:send|share|submit|upload|forward|attach)\b)"
+)
+_IMAGE_REQUEST_RE = re.compile(
+    r"(?i)\b(?:image|images|photo|photos|picture|pictures|pic|pics|"
+    r"screenshot|screenshots|poster|posters|flyer|flyers|jpg|jpeg|png)\b"
+)
+_DOCUMENT_REQUEST_RE = re.compile(
+    r"(?i)\b(?:file|files|pdf|pdfs|document|documents|doc|docs|"
+    r"attachment|attachments|original)\b"
+)
+
+
+def is_file_request(message_text: str | None) -> bool:
+    """True when the sender asks the bot to send back a stored original file."""
+    text = (message_text or "").strip()
+    if not text or _FILE_REQUEST_EXCLUDE_RE.search(text):
+        return False
+    return any(pattern.search(text) for pattern in _FILE_REQUEST_PATTERNS)
+
+
+def preferred_kind_for(message_text: str | None) -> str | None:
+    """Which attachment kind the sender named, when they named one."""
+    text = message_text or ""
+    if _IMAGE_REQUEST_RE.search(text):
+        return "image"
+    if _DOCUMENT_REQUEST_RE.search(text):
+        return "document"
+    return None
 
 
 def _menu_count() -> int:
