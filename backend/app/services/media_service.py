@@ -262,6 +262,7 @@ def archive_document_original(
     data: bytes,
     filename: str,
     mime_type: str = "application/pdf",
+    attachable: bool = True,
 ) -> bool:
     """Store an uploaded original (PDF or image) next to its Document; never raises."""
     if not data or not is_configured():
@@ -274,7 +275,7 @@ def archive_document_original(
             data,
             mime_type,
             filename or fallback_name,
-            attachable=True,
+            attachable=bool(attachable),
             visibility=VISIBILITY_STUDENT,
             db=db,
         )

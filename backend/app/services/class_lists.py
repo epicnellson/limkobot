@@ -225,6 +225,12 @@ def looks_like_class_list(text: str | None, hint: str = "") -> bool:
     return any(marker in sample for marker in _CLASS_LIST_HINTS)
 
 
+def looks_like_student_record_name(*parts: str | None) -> bool:
+    """Return True when a title or filename hints at a class list."""
+    sample = " ".join(part or "" for part in parts).lower()
+    return any(marker in sample for marker in _CLASS_LIST_HINTS)
+
+
 def is_student_record(text: str | None, *, title: str = "") -> bool:
     """Return True for uploads that contain named student records.
 

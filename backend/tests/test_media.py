@@ -504,6 +504,21 @@ def test_archive_document_original_supports_image_mime(monkeypatch):
     assert asset.storage_path.endswith(".png")
 
 
+def test_archive_document_original_can_disable_attachable(monkeypatch):
+    bucket = _FakeBucket()
+    monkeypatch.setattr(media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(media_service, "_bucket", lambda: bucket)
+    db = _FakeDB()
+
+    assert (
+        media_service.archive_document_original(
+            db, uuid4(), b"%PDF-1", "list.pdf", attachable=False
+        )
+        is True
+    )
+    assert db.added[0].attachable is False
+
+
 def test_archive_document_original_defaults_filename_by_mime(monkeypatch):
     bucket = _FakeBucket()
     monkeypatch.setattr(media_service, "is_configured", lambda: True)

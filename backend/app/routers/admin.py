@@ -141,14 +141,26 @@ def _original_mime_type(filename: str) -> str | None:
     return IMAGE_MIME_TYPES.get(suffix)
 
 
-def _archive_original(db, document, filename: str, content: bytes) -> None:
+def _archive_original(
+    db,
+    document,
+    filename: str,
+    content: bytes,
+    *,
+    attachable: bool = True,
+) -> None:
     """Keep the uploaded PDF/image bytes so the bot can send them back."""
     mime_type = _original_mime_type(filename)
     if not mime_type or not content:
         return
     try:
         media_service.archive_document_original(
-            db, document.id, content, filename, mime_type=mime_type
+            db,
+            document.id,
+            content,
+            filename,
+            mime_type=mime_type,
+            attachable=attachable,
         )
     except Exception:  # noqa: BLE001 - archiving must not fail ingestion
         logger.exception("Failed to archive original for document %s", document.id)
@@ -242,6 +254,7 @@ async def upload_knowledge_base(
     file: UploadFile = File(...),
     title: str = Form(...),
     category: str | None = Form(default=None),
+    attachable: bool = Form(default=True),
     _admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -307,7 +320,12 @@ async def upload_knowledge_base(
         logger.exception("Auto-chunk failed for document %s", document.id)
         db.rollback()
     db.refresh(document)
-    _archive_original(db, document, file.filename or "", content)
+    send_original = bool(attachable) and not class_lists.looks_like_student_record_name(
+        clean_title, file.filename
+    )
+    _archive_original(
+        db, document, file.filename or "", content, attachable=send_original
+    )
 
     return {
         "doc_id": str(document.id),
@@ -315,6 +333,7 @@ async def upload_knowledge_base(
         "category": document.category,
         "embedded": document.chunked,
         "chunks": chunks,
+        "attachable": send_original,
         "detected": detected.as_dict() if applied else None,
         "updated_at": (
             document.updated_at.isoformat() if document.updated_at else None
