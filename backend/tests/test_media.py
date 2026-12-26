@@ -837,6 +837,109 @@ def test_upload_pdf_archives_original_bytes(monkeypatch):
     assert archived == [(doc.id, b"%PDF-1.4 data", "fees.pdf", "application/pdf")]
 
 
+class _DocDB(_FakeDB):
+    def __init__(self, document, rows=None):
+        super().__init__(rows=rows, first=None)
+        self.document = document
+
+    def get(self, model, key):
+        return self.document
+
+
+def _doc(title="Fee Schedule 2026"):
+    return SimpleNamespace(id=uuid4(), title=title)
+
+
+def test_document_original_lists_replaces_and_deletes(monkeypatch):
+    bucket = _FakeBucket()
+    monkeypatch.setattr(media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(media_service, "_bucket", lambda: bucket)
+    doc = _doc()
+    old = _asset(owner_id=str(doc.id), filename="old.pdf", sha256="old", storage_path="document/x/old.pdf")
+    db = _DocDB(doc, rows=[old])
+    _admin_overrides(db)
+
+    listed = client.get(f"/documents/{doc.id}/original")
+    assert listed.status_code == 200
+    assert [row["filename"] for row in listed.json()] == ["old.pdf"]
+
+    replaced = client.put(
+        f"/documents/{doc.id}/original",
+        data={"attachable": "true"},
+        files={"file": ("poster.png", b"\x89PNG-new", "image/png")},
+    )
+    assert replaced.status_code == 200, replaced.text
+    body = replaced.json()
+    assert body["owner_type"] == "document"
+    assert body["owner_id"] == str(doc.id)
+    assert body["filename"] == "poster.png"
+    assert body["kind"] == "image"
+    assert body["attachable"] is True
+    assert db.deleted == [old]
+    assert bucket.removed == [old.storage_path]
+
+    db.rows = [db.added[-1]]
+    removed = client.delete(f"/documents/{doc.id}/original")
+    assert removed.status_code == 200
+    assert removed.json() == {"removed": 1}
+    assert db.rows[0] in db.deleted
+
+
+def test_document_original_delete_removes_asset(monkeypatch):
+    bucket = _FakeBucket()
+    monkeypatch.setattr(media_service, "_bucket", lambda: bucket)
+    doc = _doc()
+    asset = _asset(owner_id=str(doc.id), owner_type="document")
+    db = _DocDB(doc, rows=[asset])
+    _admin_overrides(db)
+
+    removed = client.delete(f"/documents/{doc.id}/original")
+
+    assert removed.status_code == 200
+    assert removed.json() == {"removed": 1}
+    assert db.deleted == [asset]
+    assert bucket.removed == [asset.storage_path]
+
+
+def test_document_original_class_list_title_disables_attachable(monkeypatch):
+    bucket = _FakeBucket()
+    monkeypatch.setattr(media_service, "is_configured", lambda: True)
+    monkeypatch.setattr(media_service, "_bucket", lambda: bucket)
+    doc = _doc(title="Semester 3 Class List")
+    db = _DocDB(doc)
+    _admin_overrides(db)
+
+    response = client.put(
+        f"/documents/{doc.id}/original",
+        data={"attachable": "true"},
+        files={"file": ("list.png", b"\x89PNG-list", "image/png")},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["attachable"] is False
+
+
+def test_document_original_rejects_bad_extension_and_unconfigured(monkeypatch):
+    doc = _doc()
+    db = _DocDB(doc)
+    _admin_overrides(db)
+
+    bad = client.put(
+        f"/documents/{doc.id}/original",
+        files={"file": ("notes.exe", b"MZ", "application/octet-stream")},
+    )
+    assert bad.status_code == 422
+
+    monkeypatch.setattr(media_service, "is_configured", lambda: False)
+    media_service.reset_client()
+    unconfigured = client.put(
+        f"/documents/{doc.id}/original",
+        files={"file": ("fees.pdf", b"%PDF-1.4", "application/pdf")},
+    )
+    assert unconfigured.status_code == 503
+    media_service.reset_client()
+
+
 def test_upload_pdf_rejects_oversize(monkeypatch):
     from app.routers import documents
 

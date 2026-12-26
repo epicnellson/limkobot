@@ -1,13 +1,15 @@
-import { useId, useState } from "react"
+import { useId, useRef, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import {
     ArrowLeft,
     CircleAlert,
     CircleCheck,
     FileText,
+    Paperclip,
     Save,
     ShieldAlert,
     Trash2,
+    Upload,
 } from "lucide-react"
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog"
 import ErrorState from "@/components/shared/ErrorState"
@@ -36,6 +38,46 @@ const CATEGORY_SUGGESTIONS = [
     "Policies",
     "Extracurricular Activities",
 ]
+
+const ORIGINAL_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png"]
+const ORIGINAL_ACCEPT =
+    ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+const CLASS_LIST_HINTS = [
+    "class list",
+    "classlist",
+    "class-list",
+    "student list",
+    "students list",
+    "attendance list",
+    "updated list",
+    "update list",
+    "exam list",
+    "examination list",
+    "exam schedule",
+    "examination schedule",
+    "exam timetable",
+    "examination timetable",
+    "title of examination",
+    "nominal roll",
+    "matric",
+    "index number",
+    "index no",
+    "timetable",
+    "time table",
+    "semester list",
+]
+
+function looksLikeClassList(...parts) {
+    const sample = parts.filter(Boolean).join(" ").toLowerCase()
+    return CLASS_LIST_HINTS.some((hint) => sample.includes(hint))
+}
+
+function formatBytes(bytes) {
+    if (!bytes) return "0 KB"
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
 
 const sourceLabels = {
     manual: "Manual entry",
@@ -111,16 +153,27 @@ export default function KnowledgeDocument() {
     const { data, error, isLoading, refetch } = useApiData(
         `/documents/${documentId}`
     )
+    const {
+        data: originals,
+        error: originalsError,
+        isLoading: originalsLoading,
+        refetch: refetchOriginals,
+    } = useApiData(`/documents/${documentId}/original`)
 
     const [draft, setDraft] = useState(null)
     const [isSaving, setIsSaving] = useState(false)
     const [isDeleting, setIsDeleting] = useState(false)
+    const [isOriginalBusy, setIsOriginalBusy] = useState(false)
+    const [originalAttachable, setOriginalAttachable] = useState(true)
     const [status, setStatus] = useState(null)
     const [isDeleteOpen, setIsDeleteOpen] = useState(false)
+    const originalInputRef = useRef(null)
     const active = draft && draft.id === data?.id ? draft : null
     const title = active?.title ?? data?.title ?? ""
     const category = active?.category ?? data?.category ?? ""
     const content = active?.content ?? data?.content ?? ""
+    const originalAsset = Array.isArray(originals) ? originals[0] : null
+    const classListTitle = looksLikeClassList(title)
 
     function edit(fields) {
         setDraft({ id: data.id, title, category, content, ...fields })
@@ -199,6 +252,104 @@ export default function KnowledgeDocument() {
         }
     }
 
+    function clearOriginalInput() {
+        if (originalInputRef.current) originalInputRef.current.value = ""
+    }
+
+    async function handleOriginalFile(file) {
+        if (!file || isOriginalBusy) return
+        const extension = file.name
+            .slice(file.name.lastIndexOf("."))
+            .toLowerCase()
+        if (!ORIGINAL_EXTENSIONS.includes(extension)) {
+            const message = "Unsupported file type. Use PDF, JPG or PNG."
+            setStatus({ type: "error", message })
+            toast.error(message)
+            clearOriginalInput()
+            return
+        }
+        const formData = new FormData()
+        formData.append("file", file)
+        formData.append(
+            "attachable",
+            String(
+                originalAttachable &&
+                    !classListTitle &&
+                    !looksLikeClassList(file.name)
+            )
+        )
+        try {
+            setIsOriginalBusy(true)
+            setStatus(null)
+            await api(`/documents/${documentId}/original`, {
+                method: "PUT",
+                formData,
+            })
+            refetchOriginals()
+            setOriginalAttachable(true)
+            setStatus({
+                type: "success",
+                message: originalAsset
+                    ? "Original file replaced."
+                    : "Original file attached.",
+            })
+            toast.success(
+                originalAsset ? "Original file replaced" : "Original file attached"
+            )
+        } catch (raised) {
+            setStatus({ type: "error", message: raised.message })
+            toast.error(raised.message || "Couldn't save original file")
+        } finally {
+            clearOriginalInput()
+            setIsOriginalBusy(false)
+        }
+    }
+
+    async function toggleOriginalAttachable(asset) {
+        if (!asset || isOriginalBusy) return
+        try {
+            setIsOriginalBusy(true)
+            setStatus(null)
+            await api(`/admin/media/${asset.id}`, {
+                method: "PATCH",
+                body: { attachable: !asset.attachable },
+            })
+            refetchOriginals()
+            toast.success(
+                !asset.attachable
+                    ? "Original file will be sent on request"
+                    : "Original file will no longer be sent"
+            )
+        } catch (raised) {
+            setStatus({ type: "error", message: raised.message })
+            toast.error(raised.message || "Couldn't update original file")
+        } finally {
+            setIsOriginalBusy(false)
+        }
+    }
+
+    async function removeOriginal() {
+        if (!originalAsset || isOriginalBusy) return
+        try {
+            setIsOriginalBusy(true)
+            setStatus(null)
+            await api(`/documents/${documentId}/original`, {
+                method: "DELETE",
+            })
+            refetchOriginals()
+            setStatus({
+                type: "success",
+                message: "Original file removed.",
+            })
+            toast.success("Original file removed")
+        } catch (raised) {
+            setStatus({ type: "error", message: raised.message })
+            toast.error(raised.message || "Couldn't remove original file")
+        } finally {
+            setIsOriginalBusy(false)
+        }
+    }
+
     function handleDelete() {
         if (isSaving || isDeleting) return
         setIsDeleteOpen(true)
@@ -221,8 +372,10 @@ export default function KnowledgeDocument() {
     }
 
     const success = status?.type === "success"
-    const busy = isSaving || isDeleting
+    const busy = isSaving || isDeleting || isOriginalBusy
     const deleteName = (data?.title ?? title).trim() || "this document"
+    const originalSendEnabled =
+        originalAsset?.attachable && !classListTitle
 
     return (
         <>
@@ -381,6 +534,139 @@ export default function KnowledgeDocument() {
                                 <p className="text-xs text-muted-foreground tabular-nums">
                                     {content.length.toLocaleString()} characters
                                 </p>
+                            </div>
+
+                            <div className="space-y-3 rounded-nested border border-border p-3">
+                                <div className="flex items-start gap-3">
+                                    <span className="grid size-8 shrink-0 place-items-center rounded-nested border border-border bg-muted text-muted-foreground">
+                                        <Paperclip className="size-4" aria-hidden="true" />
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                        <p className="font-heading text-sm font-semibold">
+                                            Original file
+                                        </p>
+                                        <p className="mt-0.5 text-xs text-muted-foreground">
+                                            The bot can attach the uploaded PDF or image in
+                                            WhatsApp replies.
+                                        </p>
+                                    </div>
+                                    <input
+                                        ref={originalInputRef}
+                                        id="document-original-file"
+                                        type="file"
+                                        accept={ORIGINAL_ACCEPT}
+                                        className="sr-only"
+                                        onChange={(event) => {
+                                            handleOriginalFile(event.target.files?.[0])
+                                        }}
+                                    />
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        disabled={busy || originalsLoading}
+                                        onClick={() =>
+                                            originalInputRef.current?.click()
+                                        }
+                                    >
+                                        {isOriginalBusy ? <Spinner /> : <Upload />}
+                                        {isOriginalBusy
+                                            ? "Uploading…"
+                                            : originalAsset
+                                              ? "Replace"
+                                              : "Attach"}
+                                    </Button>
+                                </div>
+
+                                {originalsError ? (
+                                    <p role="alert" className="text-xs text-destructive">
+                                        {originalsError.message}
+                                    </p>
+                                ) : originalsLoading ? (
+                                    <Skeleton className="h-10 w-full" />
+                                ) : originalAsset ? (
+                                    <div className="flex flex-col gap-2 rounded-nested border border-border/70 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+                                        <div className="min-w-0">
+                                            <p className="truncate text-sm font-medium">
+                                                {originalAsset.filename}
+                                            </p>
+                                            <p className="text-xs text-muted-foreground tabular-nums">
+                                                {originalAsset.kind === "image"
+                                                    ? "Image"
+                                                    : "PDF"}{" "}
+                                                · {formatBytes(originalAsset.size_bytes)}
+                                            </p>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-3">
+                                            <span className="flex items-center gap-2">
+                                                <input
+                                                    id="document-original-attachable"
+                                                    type="checkbox"
+                                                    checked={Boolean(originalSendEnabled)}
+                                                    disabled={busy || classListTitle}
+                                                    onChange={() =>
+                                                        toggleOriginalAttachable(
+                                                            originalAsset
+                                                        )
+                                                    }
+                                                    className="size-4 accent-foreground"
+                                                />
+                                                <Label
+                                                    htmlFor="document-original-attachable"
+                                                    className="text-xs font-medium"
+                                                >
+                                                    Send on request
+                                                </Label>
+                                            </span>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                disabled={busy}
+                                                onClick={removeOriginal}
+                                            >
+                                                <Trash2 />
+                                                Remove
+                                            </Button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-nested border border-border/70 px-3 py-2">
+                                        <p className="text-xs text-muted-foreground">
+                                            No original file stored yet. Attach the PDF or
+                                            image this document came from.
+                                        </p>
+                                        <span className="flex items-center gap-2">
+                                            <input
+                                                id="document-original-attachable"
+                                                type="checkbox"
+                                                checked={
+                                                    originalAttachable && !classListTitle
+                                                }
+                                                disabled={busy || classListTitle}
+                                                onChange={(event) =>
+                                                    setOriginalAttachable(
+                                                        event.target.checked
+                                                    )
+                                                }
+                                                className="size-4 accent-foreground"
+                                            />
+                                            <Label
+                                                htmlFor="document-original-attachable"
+                                                className="text-xs font-medium"
+                                            >
+                                                Send on request
+                                            </Label>
+                                        </span>
+                                    </div>
+                                )}
+
+                                {classListTitle ? (
+                                    <p className="text-xs text-muted-foreground">
+                                        Sending is off for class lists and student records
+                                        because they contain personal data.
+                                    </p>
+                                ) : null}
                             </div>
                         </div>
 
