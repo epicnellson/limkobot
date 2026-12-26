@@ -254,7 +254,7 @@ def test_select_attachments_menu_always_attaches(monkeypatch):
     )
 
     assert result == [menu_asset]
-    assert calls == [("menu_item", "menu_fees", settings.MEDIA_MAX_ATTACHMENTS)]
+    assert calls == [("menu_item", "menu_fees", None)]
 
 
 def test_select_attachments_rag_uses_only_threshold_sources_in_order(monkeypatch):
@@ -273,7 +273,7 @@ def test_select_attachments_rag_uses_only_threshold_sources_in_order(monkeypatch
 
     monkeypatch.setattr(media_service, "assets_for_owner", fake_assets)
     monkeypatch.setattr(settings, "MEDIA_ATTACH_MIN_SCORE", 0.7)
-    monkeypatch.setattr(settings, "MEDIA_MAX_ATTACHMENTS", 2)
+    monkeypatch.setattr(settings, "MEDIA_MAX_ATTACHMENTS", 3)
 
     result = media_service.select_attachments(
         _FakeDB(),
@@ -286,7 +286,27 @@ def test_select_attachments_rag_uses_only_threshold_sources_in_order(monkeypatch
         ],
     )
 
-    assert result == [doc_b, doc_c]
+    assert result == [doc_b, image, doc_c]
+
+
+def test_select_attachments_prefers_requested_kind(monkeypatch):
+    pdf = _asset(owner_id="doc-a", filename="a.pdf")
+    image = _asset(owner_id="doc-a", kind="image", mime_type="image/png", filename="a.png")
+    logo = _asset(owner_id="doc-a", kind="logo", filename="a.txt", mime_type="text/plain")
+    monkeypatch.setattr(
+        media_service,
+        "assets_for_owner",
+        lambda db, owner_type, owner_id, **kwargs: [logo, pdf, image],
+    )
+    monkeypatch.setattr(settings, "MEDIA_MAX_ATTACHMENTS", 2)
+
+    result = media_service.select_attachments(
+        _FakeDB(),
+        sources=[{"document_id": "doc-a", "score": 0.99}],
+        preferred_kind="image",
+    )
+
+    assert result == [image, pdf]
 
 
 def test_select_attachments_caps_at_configured_limit(monkeypatch):
