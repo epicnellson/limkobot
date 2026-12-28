@@ -11,10 +11,12 @@ from __future__ import annotations
 import hashlib
 import logging
 import mimetypes
-import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import PurePosixPath
 from typing import Any, Iterable
+from urllib.parse import quote
+
+import httpx
 
 from app.config import settings
 
@@ -30,8 +32,7 @@ OWNER_DOCUMENT = "document"
 VISIBILITY_STUDENT = "student"
 VISIBILITY_INTERNAL = "internal"
 
-_client_lock = threading.Lock()
-_client: Any | None = None
+_STORAGE_TIMEOUT_SECONDS = 20.0
 
 
 class MediaError(Exception):
@@ -53,33 +54,120 @@ def is_configured() -> bool:
     )
 
 
-def _get_client():
-    """Return a cached Supabase client, or None when unconfigured."""
-    global _client
-    if not is_configured():
-        return None
-    with _client_lock:
-        if _client is None:
-            from supabase import create_client
-
-            _client = create_client(
-                settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY
-            )
-        return _client
-
-
 def reset_client() -> None:
-    """Drop the cached client (used by tests and after a credential change)."""
-    global _client
-    with _client_lock:
-        _client = None
+    """Kept for callers that reset state between tests or credential changes."""
+
+
+def _storage_headers(api_key: str) -> dict[str, str]:
+    """Build Storage headers for both legacy JWT and new sb_secret_ keys."""
+    headers = {"apikey": api_key}
+    if api_key.startswith("eyJ") and api_key.count(".") == 2:
+        headers["Authorization"] = f"Bearer {api_key}"
+    return headers
+
+
+class _StorageBucket:
+    """Minimal Supabase Storage REST client with API-key-aware auth headers."""
+
+    def __init__(self, base_url: str, api_key: str, bucket: str) -> None:
+        self._base = base_url.rstrip("/") + "/storage/v1"
+        self._api_key = api_key
+        self._headers = _storage_headers(api_key)
+        self._bucket = bucket
+
+    def _detail(self, response: httpx.Response) -> str:
+        try:
+            payload = response.json()
+        except ValueError:
+            detail = response.text or ""
+        else:
+            if isinstance(payload, dict):
+                parts = (
+                    payload.get("message"),
+                    payload.get("error"),
+                    payload.get("code") or payload.get("statusCode"),
+                )
+                detail = " ".join(str(part) for part in parts if part)
+            else:
+                detail = response.text or ""
+        detail = " ".join(detail.split())[:300]
+        return detail.replace(self._api_key, "[redacted]") if self._api_key else detail
+
+    def _request(self, method: str, path: str, action: str, **kwargs) -> httpx.Response:
+        url = f"{self._base}/{path}"
+        headers = {**self._headers, **kwargs.pop("headers", {})}
+        try:
+            response = httpx.request(
+                method,
+                url,
+                headers=headers,
+                timeout=_STORAGE_TIMEOUT_SECONDS,
+                **kwargs,
+            )
+        except httpx.HTTPError as exc:
+            logger.error("Supabase Storage %s request failed: %s", action, exc)
+            raise MediaError(f"Storage {action} request failed") from exc
+        if response.is_error:
+            detail = self._detail(response) or "empty response body"
+            logger.error(
+                "Supabase Storage %s failed (HTTP %s): %s",
+                action,
+                response.status_code,
+                detail,
+            )
+            raise MediaError(f"Storage {action} failed (HTTP {response.status_code})")
+        return response
+
+    def upload(self, path: str, data: bytes, options: dict | None = None):
+        opts = dict(options or {})
+        headers = {}
+        if opts.get("upsert"):
+            headers["x-upsert"] = str(opts["upsert"])
+        if opts.get("cache-control"):
+            headers["cache-control"] = f"max-age={opts['cache-control']}"
+        content_type = opts.get("content-type", "text/plain;charset=UTF-8")
+        filename = PurePosixPath(path).name
+        encoded = quote(path, safe="/")
+        response = self._request(
+            "POST",
+            f"object/{self._bucket}/{encoded}",
+            "upload",
+            headers=headers,
+            files={"file": (filename, data, content_type)},
+        )
+        try:
+            return response.json()
+        except ValueError:
+            return {"path": path}
+
+    def download(self, path: str) -> bytes:
+        encoded = quote(path, safe="/")
+        response = self._request(
+            "GET", f"object/{self._bucket}/{encoded}", "download"
+        )
+        return response.content
+
+    def remove(self, paths: list[str]):
+        response = self._request(
+            "DELETE",
+            f"object/{self._bucket}",
+            "delete",
+            json={"prefixes": paths},
+        )
+        try:
+            return response.json()
+        except ValueError:
+            return []
 
 
 def _bucket():
-    client = _get_client()
-    if client is None:
+    if not is_configured():
         raise MediaNotConfigured("Supabase Storage is not configured")
-    return client.storage.from_(settings.SUPABASE_STORAGE_BUCKET)
+    return _StorageBucket(
+        settings.SUPABASE_URL,
+        settings.SUPABASE_SERVICE_ROLE_KEY,
+        settings.SUPABASE_STORAGE_BUCKET,
+    )
 
 
 def kind_for_mime(mime_type: str) -> str:
