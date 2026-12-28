@@ -1,7 +1,9 @@
+import logging
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -238,6 +240,100 @@ def test_upload_bytes_wraps_storage_failure(monkeypatch):
         media_service.upload_bytes(
             "menu_item", "menu_fees", b"%PDF-1", "application/pdf", "fees.pdf"
         )
+
+
+def test_storage_headers_support_legacy_jwt_and_sb_secret():
+    jwt = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.sig"
+    assert media_service._storage_headers(jwt) == {
+        "apikey": jwt,
+        "Authorization": f"Bearer {jwt}",
+    }
+    assert media_service._storage_headers("sb_secret_abc") == {
+        "apikey": "sb_secret_abc"
+    }
+
+
+def test_upload_bytes_uses_storage_rest_headers(monkeypatch):
+    monkeypatch.setattr(settings, "SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setattr(settings, "SUPABASE_SERVICE_ROLE_KEY", "sb_secret_test")
+    monkeypatch.setattr(settings, "SUPABASE_STORAGE_BUCKET", "limkobot-media")
+    captured = {}
+
+    def fake_request(method, url, **kwargs):
+        captured.update(method=method, url=url, **kwargs)
+        return httpx.Response(
+            200,
+            json={"Key": "ok"},
+            request=httpx.Request(method, url),
+        )
+
+    monkeypatch.setattr(media_service.httpx, "request", fake_request)
+    db = _FakeDB()
+
+    asset = media_service.upload_bytes(
+        "menu_item", "menu_fees", b"%PDF-1", "application/pdf", "fees.pdf", db=db
+    )
+
+    assert captured["method"] == "POST"
+    assert captured["url"] == (
+        "https://example.supabase.co/storage/v1/object/limkobot-media/"
+        + asset.storage_path
+    )
+    assert captured["headers"]["apikey"] == "sb_secret_test"
+    assert "Authorization" not in captured["headers"]
+    assert captured["headers"]["x-upsert"] == "true"
+    assert captured["files"]["file"][2] == "application/pdf"
+
+
+def test_storage_error_body_without_error_key_is_logged_without_key(
+    monkeypatch, caplog
+):
+    key = "sb_secret_supersecretvalue"
+    monkeypatch.setattr(settings, "SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setattr(settings, "SUPABASE_SERVICE_ROLE_KEY", key)
+    monkeypatch.setattr(settings, "SUPABASE_STORAGE_BUCKET", "limkobot-media")
+
+    def fake_request(method, url, **kwargs):
+        return httpx.Response(
+            401,
+            json={"message": f"Invalid API key {key}", "code": "401"},
+            request=httpx.Request(method, url),
+        )
+
+    monkeypatch.setattr(media_service.httpx, "request", fake_request)
+    with caplog.at_level(logging.ERROR, logger=media_service.__name__):
+        with pytest.raises(media_service.MediaError, match="upload failed"):
+            media_service.upload_bytes(
+                "menu_item", "menu_fees", b"%PDF-1", "application/pdf", "fees.pdf"
+            )
+
+    assert "HTTP 401" in caplog.text
+    assert "Invalid API key" in caplog.text
+    assert key not in caplog.text
+    assert "[redacted]" in caplog.text
+
+
+def test_storage_error_handles_non_json_body(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setattr(settings, "SUPABASE_SERVICE_ROLE_KEY", "sb_secret_test")
+    monkeypatch.setattr(settings, "SUPABASE_STORAGE_BUCKET", "limkobot-media")
+
+    def fake_request(method, url, **kwargs):
+        return httpx.Response(
+            502,
+            text="<html>Bad Gateway</html>",
+            request=httpx.Request(method, url),
+        )
+
+    monkeypatch.setattr(media_service.httpx, "request", fake_request)
+    with caplog.at_level(logging.ERROR, logger=media_service.__name__):
+        with pytest.raises(media_service.MediaError, match="upload failed"):
+            media_service.upload_bytes(
+                "menu_item", "menu_fees", b"%PDF-1", "application/pdf", "fees.pdf"
+            )
+
+    assert "HTTP 502" in caplog.text
+    assert "Bad Gateway" in caplog.text
 
 
 def test_select_attachments_menu_always_attaches(monkeypatch):
