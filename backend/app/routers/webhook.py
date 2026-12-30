@@ -246,35 +246,37 @@ def _answer_and_persist(
     if isinstance(reply, (tuple, list)):
         logger.error("Reply engine returned a %s; using its first element", type(reply).__name__)
         reply = reply[0] if reply else ""
+    show_list = input_type == "text" and (
+        reply_engine.is_full_welcome(reply)
+        or reply in (reply_engine.welcome_back_text(), reply_engine.krio_welcome_back_text())
+        or intent_type == "greeting"
+        or routing == "clarify"
+        or reply_engine.is_generic_fallback(reply)
+    )
     reply = reply_format.format_for_routing(reply, routing)
     with timing.timed("send"):
         sent = False
-        if (
-            routing in ("menu", "welcome")
-            and input_type == "text"
-            and reply_engine.shows_menu_block(reply)
-        ):
-            rows = menu_service.list_rows()
-            if rows:
-                sent = (
-                    whatsapp_service.send_list(
-                        from_number,
-                        reply_engine.menu_list_body(reply),
-                        "See options",
-                        [{"title": "Topics", "rows": rows}],
-                        header_text="LimkoBot",
-                    )
-                    is not None
-                )
-        if not sent and routing == "clarify" and input_type == "text":
+        if show_list:
             sent = (
-                whatsapp_service.send_buttons(
-                    from_number, reply, reply_engine.FALLBACK_SUGGESTIONS
+                whatsapp_service.send_list(
+                    from_number,
+                    reply[:1024],
+                    "See options",
+                    [{"title": "Topics", "rows": menu_service.list_rows()}],
+                    header_text="LimkoBot",
                 )
                 is not None
             )
         if not sent:
-            whatsapp_service.send_message(from_number, reply)
+            if show_list:
+                topics = ", ".join(
+                    str(item["title"]) for item in menu_service.menu_items()
+                )
+                whatsapp_service.send_message(
+                    from_number, f"{reply}\n\nTopics: {topics}"
+                )
+            else:
+                whatsapp_service.send_message(from_number, reply)
     with timing.timed("attachments"):
         _deliver_attachments(from_number, result)
         _deliver_timetable_pdf(from_number, reply, result)

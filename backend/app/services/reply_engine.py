@@ -17,7 +17,7 @@ from app.services.rag_service import (
     last_sources,
     try_answer as rag_try_answer,
 )
-from app.services.reply_format import FLOW_END_TEXT, menu_block
+from app.services.reply_format import FLOW_END_TEXT
 
 # Routings whose text can be grounded in retrieved chunks, so files attached to
 # the cited documents may follow the answer.
@@ -138,30 +138,24 @@ def preferred_kind_for(message_text: str | None) -> str | None:
     return None
 
 
-def _menu_count() -> int:
-    return max(menu_service.option_count(), 1)
-
-
 def _support_hint() -> str:
-    for index, item in enumerate(menu_service.menu_items(), start=1):
+    for item in menu_service.menu_items():
         if item.get("mode") == "support":
-            return f"reply {index} for Support"
-    return "reply SUPPORT"
+            return "tap *See options* below and choose Support"
+    return "type SUPPORT"
 
 
 def welcome_text() -> str:
     return (
-        "Welcome to Limkokwing University! How can I help you today?\n\n"
-        + menu_block()
-        + "\n\nOr type your question and I will do my best to help."
+        "Welcome to Limkokwing University! How can I help you today? "
+        "Tap *See options* below to pick a topic, or type your question."
     )
 
 
 def clarify_text() -> str:
     return (
-        f"Sorry, I didn't catch that. Reply a number from 1 to {_menu_count()} "
-        "to pick a topic, or type your question (for example, \"How much are the "
-        "fees?\")."
+        "Sorry, I didn't catch that. Tap *See options* below to pick a topic, "
+        "or type your question."
     )
 
 
@@ -172,41 +166,24 @@ def distress_text() -> str:
     )
 
 
-_KRIO_MENU_TITLES = {
-    "fees": "Fees",
-    "exam_schedule": "Ɛksam shɛdul",
-    "registration": "Rɛjistrɛshɔn",
-    "faculty": "Fakɔlti",
-    "support": "Kɔntakt ɔfis",
-    "finance": "Fainans",
-    "hackathon": "Kakaton",
-    "field_trip": "Fil trip",
-    "limnight": "Limnayt",
-}
-
-
 def krio_welcome_text() -> str:
-    lines = [
-        f"{index}. {_KRIO_MENU_TITLES.get(item.get('key'), item.get('title', ''))}"
-        for index, item in enumerate(menu_service.menu_items(), start=1)
-    ]
     return (
-        "Kushɛ! Wɛlkɔm na Limkokwing University. Aw a go ɛp yu tide?\n\n"
-        "Riplai nɔmba:\n"
-        + "\n".join(lines)
-        + "\n\nƆ yu kin rait yu kwɛstyɔn ɛn a go ɛp yu."
+        "Kushɛ! Wɛlkɔm na Limkokwing University. Aw a go ɛp yu tide? "
+        "Tap *See options* bilɔ fɔ pik a tɔpik, ɔ rait yu kwɛstyɔn."
     )
 
 
 def welcome_back_text() -> str:
     return (
-        f"Welcome back! Reply a number from 1 to {_menu_count()} to pick a topic, "
-        "or type your question."
+        "Welcome back! Tap *See options* below to pick a topic, or type your "
+        "question."
     )
 
 
 def krio_welcome_back_text() -> str:
-    return f"Wɛlkɔm bak! Riplai nɔmba 1–{_menu_count()} ɔ rait yu kwɛstyɔn."
+    return (
+        "Wɛlkɔm bak! Tap *See options* bilɔ fɔ pik a tɔpik, ɔ rait yu kwɛstyɔn."
+    )
 
 
 def location_fallback_text() -> str:
@@ -1214,10 +1191,9 @@ def select_reply(
         return welcome_text(), "menu", "menu"
 
     if _MENU_OUT_OF_RANGE.match(text):
-        count = max(menu_service.option_count(), 1)
         return (
-            f"Please reply a number from 1 to {count} to choose a topic, or type "
-            "your question.",
+            "Please choose a topic from *See options* below, or type your "
+            "question.",
             None,
             "menu",
         )

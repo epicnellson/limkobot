@@ -123,9 +123,10 @@ def test_is_negative_matches_complaint_words():
     assert reply_engine.is_negative("Thank you very much") is False
 
 
-def test_welcome_text_lists_menu_options():
+def test_welcome_text_points_to_see_options():
     assert "Welcome to Limkokwing University" in reply_engine.WELCOME_TEXT
-    assert "1. Fees" in reply_engine.WELCOME_TEXT
+    assert "See options" in reply_engine.WELCOME_TEXT
+    assert "1. Fees" not in reply_engine.WELCOME_TEXT
 
 
 def test_repeated_greeting_after_welcome_uses_short_welcome_back(monkeypatch):
@@ -164,7 +165,9 @@ def test_menu_word_returns_welcome_text():
 
     assert routing == "menu"
     assert intent == "menu"
-    assert "1. Fees" in reply
+    assert reply == reply_engine.WELCOME_TEXT
+    assert "See options" in reply
+    assert "1. Fees" not in reply
 
 
 def test_greeting_uses_word_boundaries():
@@ -221,7 +224,7 @@ def test_out_of_range_menu_number_gets_guidance():
 
     assert routing == "menu"
     assert intent is None
-    assert "1 to 9" in reply
+    assert "See options" in reply
 
 
 def test_low_information_message_skips_llm(monkeypatch):
@@ -332,7 +335,7 @@ def test_ad_prefill_counts_as_greeting():
 
     assert intent == "greeting"
     assert routing == "rule"
-    assert "1. Fees" in reply
+    assert "See options" in reply
 
 
 def test_menu_registration_uses_portal_fallback_without_kb(monkeypatch):
@@ -579,56 +582,55 @@ def _set_menu_rows(monkeypatch, keys, contents=None):
     menu_service.invalidate_cache()
 
 
-def test_default_menu_hints_use_all_nine_items():
-    assert "1 to 9" in reply_engine.CLARIFY_TEXT
-    assert "1 to 5" not in reply_engine.CLARIFY_TEXT
-    assert "1 to 9" in reply_engine.WELCOME_BACK_TEXT
-    assert "1 to 9" in reply_engine.CLARIFY_TEXT
+def test_default_menu_hints_point_to_see_options():
+    assert "See options" in reply_engine.CLARIFY_TEXT
+    assert "See options" in reply_engine.WELCOME_BACK_TEXT
+    assert "1 to 9" not in reply_engine.CLARIFY_TEXT
 
     reply, _, _ = reply_engine.select_reply("??")
     assert reply == reply_engine.CLARIFY_TEXT
-    assert "1 to 9" in reply
+    assert "See options" in reply
 
     reply, _, _ = reply_engine.select_reply(
         "hi", conversation_history="LimkoBot: Welcome to Limkokwing University"
     )
     assert reply == reply_engine.WELCOME_BACK_TEXT
-    assert "1 to 9" in reply
+    assert "See options" in reply
 
 
-def test_menu_hints_follow_enabled_menu_items(monkeypatch):
+def test_menu_hints_point_to_see_options_regardless_of_enabled_items(monkeypatch):
     from app.services import menu_service
 
     _set_menu_rows(monkeypatch, ["fees", "support"])
     try:
         reply, _, _ = reply_engine.select_reply("??")
-        assert "1 to 2" in reply
-        assert "1 to 5" not in reply
+        assert "See options" in reply
+        assert "1 to 2" not in reply
 
         reply, _, _ = reply_engine.select_reply("12")
-        assert "1 to 2" in reply
+        assert "See options" in reply
+        assert "1 to 2" not in reply
 
         reply, _, _ = reply_engine.select_reply(
             "hi", conversation_history="LimkoBot: Welcome to Limkokwing University"
         )
-        assert "1 to 2" in reply
+        assert "See options" in reply
 
         reply, _, _ = reply_engine.select_reply(
             "kushɛ", conversation_history="LimkoBot: Wɛlkɔm na Limkokwing University"
         )
-        assert "1–2" in reply
+        assert "See options" in reply
 
-        assert "reply 2 for Support" in reply_engine.distress_text()
-        assert "reply 5 for Support" not in reply_engine.distress_text()
-        assert "reply 2 for Support" in reply_engine.location_fallback_text()
-        assert "reply 5 for Support" not in reply_engine.location_fallback_text()
+        support_hint = "tap *See options* below and choose Support"
+        assert support_hint in reply_engine.distress_text()
+        assert support_hint in reply_engine.location_fallback_text()
         monkeypatch.setattr(reply_engine, "_rag_call", lambda *args, **kwargs: None)
-        assert "reply 2 for Support" in reply_engine.location_reply()
+        assert support_hint in reply_engine.location_reply()
 
         welcome = reply_engine.welcome_text()
-        assert "1. Fees" in welcome
-        assert "2. Support" in welcome
-        assert "3." not in welcome
+        assert "See options" in welcome
+        assert "1. Fees" not in welcome
+        assert "2. Support" not in welcome
     finally:
         menu_service.invalidate_cache()
 

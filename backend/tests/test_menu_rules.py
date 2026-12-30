@@ -80,7 +80,8 @@ def test_menu_keyword_still_shows_full_menu(monkeypatch):
 
     assert (intent, routing) == ("menu", "menu")
     assert reply == reply_engine.WELCOME_TEXT
-    assert "1. Fees" in reply
+    assert "See options" in reply
+    assert "1. Fees" not in reply
 
 
 @pytest.mark.parametrize("message", ["thanks", "thank you"])
@@ -143,7 +144,8 @@ def test_quick_reply_shows_menu_once_then_free_chat(monkeypatch):
     phone = "232760000010"
 
     first, _, _ = chat_store.quick_reply(phone, "Hi")
-    assert "Reply a number:" in first
+    assert "See options" in first
+    assert "Reply a number:" not in first
     assert state_store.get(phone).state == state_store.MENU_SHOWN
 
     second, intent, routing = chat_store.quick_reply(phone, "Hi")

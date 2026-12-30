@@ -35,12 +35,19 @@ def test_webhook_interactive_button_reply_still_maps_suggestion():
     assert payload["text"] == reply_engine.suggestion_query("topic_fees")
 
 
-def test_welcome_menu_list_body_strips_numbered_block():
+def test_welcome_menu_list_body_has_no_numbered_block():
     reply = reply_engine.WELCOME_TEXT
 
-    assert reply_engine.shows_menu_block(reply)
+    assert not reply_engine.shows_menu_block(reply)
     body = reply_engine.menu_list_body(reply)
-    assert body
+    assert body == reply
+    assert "See options" in body
+    assert "Reply a number:" not in body
+
+
+def test_menu_list_body_strips_numbered_block_from_legacy_text():
+    body = reply_engine.menu_list_body("Pick a topic below.Reply a number:\n1. Fees")
+    assert body == "Pick a topic below."
     assert "Reply a number:" not in body
 
 

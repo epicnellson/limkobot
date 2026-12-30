@@ -14,7 +14,6 @@ from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from app.services import menu_service
 from app.services.reply_format import menu_block
 
 # Sierra Leone is UTC year-round; keep the datetime the model sees local.
@@ -133,8 +132,8 @@ SYSTEM_PROMPT = (
     "complete sentence. Do not cut off mid-sentence.\n"
     "- Do not dump long menus repeatedly or repeat the same fallback text.\n"
     "- For a greeting with no question, greet warmly and ask how you can help.\n"
-    "- For an out-of-range menu choice, say: Please reply a number from 1 to "
-    f"{max(menu_service.option_count(), 1)}, or type your question.\n"
+    "- For an out-of-range menu choice, say: Please choose a topic from "
+    "*See options* below, or type your question.\n"
     "- Return only the message to send to the student. No JSON, labels or "
     "internal reasoning.\n"
     "\n"

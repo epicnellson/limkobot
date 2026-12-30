@@ -66,7 +66,7 @@ def test_menu_digits_outside_menu_get_guidance():
     payload = _ask("12")
     assert payload["routing"] == "menu"
     assert payload["bot_message"]["intent_type"] is None
-    assert "1 to 9" in payload["bot_message"]["message_text"]
+    assert "See options" in payload["bot_message"]["message_text"]
 
 
 def test_menu_still_runs_rule_keywords():
