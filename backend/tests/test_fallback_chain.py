@@ -62,16 +62,50 @@ def test_generic_fallback_detection_covers_support_offer():
     )
 
 
-def test_clarify_reply_is_sent_with_suggestion_buttons(monkeypatch):
-    sent = {}
+def test_hello_sends_the_options_list(monkeypatch):
+    sent = []
 
-    def fake_buttons(to_number, body_text, buttons, footer=None):
-        sent["to"] = to_number
-        sent["body"] = body_text
-        sent["buttons"] = tuple(buttons)
+    def fake_list(to_number, body_text, button_title, sections, header_text=None):
+        sent.append((to_number, body_text, button_title, sections))
         return {"messages": [{"id": "m1"}]}
 
-    monkeypatch.setattr(webhook.whatsapp_service, "send_buttons", fake_buttons)
+    monkeypatch.setattr(webhook.whatsapp_service, "send_list", fake_list)
+    monkeypatch.setattr(
+        webhook.whatsapp_service,
+        "send_message",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("text should not send")),
+    )
+    monkeypatch.setattr(
+        webhook.chat_store,
+        "quick_reply",
+        lambda *a, **k: (reply_engine.WELCOME_TEXT, "greeting", "greeting"),
+    )
+    monkeypatch.setattr(webhook.chat_store, "record_exchange", lambda *a, **k: None)
+    monkeypatch.setattr(webhook.support_service, "bot_is_paused", lambda *a, **k: False)
+
+    webhook.process_message("155501234566", "hello")
+
+    assert sent == [
+        (
+            "155501234566",
+            reply_engine.WELCOME_TEXT,
+            "See options",
+            [{"title": "Topics", "rows": webhook.menu_service.list_rows()}],
+        )
+    ]
+
+
+def test_clarify_reply_is_sent_with_the_options_list(monkeypatch):
+    sent = {}
+
+    def fake_list(to_number, body_text, button_title, sections, header_text=None):
+        sent["to"] = to_number
+        sent["body"] = body_text
+        sent["button"] = button_title
+        sent["sections"] = sections
+        return {"messages": [{"id": "m1"}]}
+
+    monkeypatch.setattr(webhook.whatsapp_service, "send_list", fake_list)
     monkeypatch.setattr(
         webhook.whatsapp_service,
         "send_message",
@@ -93,13 +127,16 @@ def test_clarify_reply_is_sent_with_suggestion_buttons(monkeypatch):
 
     assert sent["to"] == "155501234567"
     assert sent["body"] == reply_engine.FALLBACK_CLARIFY_TEXT
-    assert sent["buttons"] == reply_engine.FALLBACK_SUGGESTIONS
+    assert sent["button"] == "See options"
+    assert sent["sections"] == [
+        {"title": "Topics", "rows": webhook.menu_service.list_rows()}
+    ]
 
 
-def test_clarify_falls_back_to_text_when_buttons_unavailable(monkeypatch):
+def test_clarify_falls_back_to_topics_text_when_list_unavailable(monkeypatch):
     sent = []
     monkeypatch.setattr(
-        webhook.whatsapp_service, "send_buttons", lambda *a, **k: None
+        webhook.whatsapp_service, "send_list", lambda *a, **k: None
     )
     monkeypatch.setattr(
         webhook.whatsapp_service,
@@ -120,7 +157,15 @@ def test_clarify_falls_back_to_text_when_buttons_unavailable(monkeypatch):
 
     webhook.process_message("155501234568", "hmm")
 
-    assert sent == [("155501234568", reply_engine.CLARIFY_TEXT)]
+    topics = ", ".join(
+        str(item["title"]) for item in webhook.menu_service.menu_items()
+    )
+    assert sent == [
+        (
+            "155501234568",
+            f"{reply_engine.CLARIFY_TEXT}\n\nTopics: {topics}",
+        )
+    ]
 
 
 def test_audio_clarify_does_not_send_buttons(monkeypatch):
