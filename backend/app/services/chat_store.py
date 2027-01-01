@@ -335,7 +335,12 @@ def _personal_reply(
     if exam_lookup.is_exam_question(message_text) or (
         reply_engine.menu_intent(message_text) == "exam_schedule"
     ):
-        return exam_lookup.answer(db, student, message_text)
+        reply = exam_lookup.answer(db, student, message_text)
+        if exam_lookup.needs_followup(reply[0]):
+            student.pending_intent = "exam_schedule"
+        elif getattr(student, "pending_intent", None) == "exam_schedule":
+            student.pending_intent = None
+        return reply
 
     if timetable_lookup.is_timetable_question(message_text):
         reply = timetable_lookup.answer(db, student, message_text)

@@ -492,6 +492,16 @@ def _ask_for_programme(docs: list) -> str:
     )
 
 
+def needs_followup(reply: str) -> bool:
+    """True when the reply asks for a programme, class code or student ID."""
+    text = (reply or "").strip()
+    return (
+        text == _NO_MATCH
+        or text == _ASK_CLASS_CODE
+        or text.startswith("I have the exam timetable.")
+    )
+
+
 def answer(db, student, message_text: str = "") -> tuple[str, str, str]:
     """Return (reply, intent, routing) with the matching exam block."""
     docs = _schedule_documents(db)

@@ -30,6 +30,14 @@ ROSTER = (
     "\n"
     "905004365  Moses Bangura  Male\n"
 )
+EXAM_SCHEDULE = (
+    "EXAMINATION TIMETABLE 2025/2026\n"
+    "\n"
+    "PROGRAMME: Business Management\n"
+    "SEMESTER 2\n"
+    "DATE: 20 October 2026  MODULE CODE: BSEM2201  TITLE: Business Law  "
+    "TIME: 09:00  VENUE: Hall A\n"
+)
 
 
 class _Query:
@@ -81,6 +89,12 @@ class _Query:
 
 
 def _matches(row, expr):
+    clauses = getattr(expr, "clauses", None)
+    if clauses is not None:
+        operator = getattr(expr.operator, "__name__", "")
+        if operator == "or_":
+            return any(_matches(row, clause) for clause in clauses)
+        return all(_matches(row, clause) for clause in clauses)
     key = getattr(expr.left, "key", None)
     value = getattr(expr.right, "value", expr.right)
     actual = getattr(row, key, None)
@@ -198,6 +212,28 @@ def test_timetable_question_answers_after_id_with_the_full_schedule(flow):
 
     assert routing == "timetable"
     assert "BSEM3101" in reply
+
+
+def test_exam_schedule_menu_answers_after_id_is_verified(flow):
+    flow.session.tables[Document].append(
+        Document(
+            title="Exam timetable 2025/2026",
+            category="Exams",
+            content=EXAM_SCHEDULE,
+        )
+    )
+
+    reply, _ = _send(PHONE, "2")
+
+    assert "which programme" in reply.lower()
+    assert flow.student.pending_intent == "exam_schedule"
+
+    reply, routing = _send(PHONE, "905004365")
+
+    assert routing == "exam"
+    assert "Thanks Moses Bangura! I verified your student ID 905004365." in reply
+    assert "BSEM2201" in reply
+    assert flow.student.pending_intent is None
 
 
 def test_saved_id_is_reused_without_asking_again_for_class(flow):
