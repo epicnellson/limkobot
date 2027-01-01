@@ -471,7 +471,13 @@ def step(student, message_text: str, db=None) -> tuple[str, str, str] | None:
     # A new student may volunteer their name without an ID; save it so later
     # personal questions can use it. Only clear introductions count, so a
     # greeting like "Hi again" is never stored as a name.
-    if state == NEW and name and _volunteered_name(body, name):
+    pending = (getattr(student, "pending_intent", None) or "").strip()
+    if (
+        state == NEW
+        and name
+        and _volunteered_name(body, name)
+        and pending != "exam_schedule"
+    ):
         student.full_name = name
         student.onboarding_state = COMPLETE
         return _reply(
